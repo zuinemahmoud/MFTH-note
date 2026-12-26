@@ -112,7 +112,10 @@ import com.example.ui.components.QuickActionsSheet
 import com.example.ui.components.QuickHelpDialog
 import com.example.ui.components.QuickThemeSheet
 import com.example.ui.components.SectionDotHeader
+import com.example.ui.components.SmartInsight
+import com.example.ui.components.SmartPopupSheet
 import com.example.ui.theme.AccentPalette
+import com.example.ui.theme.MfthThemeTokens
 import com.example.ui.viewmodel.ProjectViewModel
 import com.example.util.ClipboardHelper
 import kotlinx.coroutines.launch
@@ -639,10 +642,77 @@ fun ProjectScreen(
     }
 
     if (showQuickActions) {
-        QuickActionsSheet(
-            title = "Actions rapides — Projet",
+        val statusColors = MfthThemeTokens.status
+        val unsentCount = state.allBlocksUnfiltered.count { it.sendStatus == SendStatus.NOT_SENT }
+        val toVerifyCount = state.allBlocksUnfiltered.count { it.validityStatus == ValidityStatus.TO_VERIFY }
+        val modifiedCount = state.allBlocksUnfiltered.count { it.isModifiedSinceSent }
+        val insights = buildList {
+            if (unsentCount > 0) {
+                add(
+                    SmartInsight(
+                        "$unsentCount non envoyé(s)",
+                        Icons.Outlined.Send,
+                        statusColors.neutral.content,
+                        statusColors.neutral.container,
+                        onClick = { viewModel.updateFilter(BlockFilter(sendStatuses = setOf(SendStatus.NOT_SENT))) },
+                    )
+                )
+            }
+            if (toVerifyCount > 0) {
+                add(
+                    SmartInsight(
+                        "$toVerifyCount à vérifier",
+                        Icons.Outlined.HelpOutline,
+                        statusColors.toVerify.content,
+                        statusColors.toVerify.container,
+                        onClick = { viewModel.updateFilter(BlockFilter(validityStatuses = setOf(ValidityStatus.TO_VERIFY))) },
+                    )
+                )
+            }
+            if (modifiedCount > 0) {
+                add(
+                    SmartInsight(
+                        "$modifiedCount modifié(s)",
+                        Icons.Outlined.Edit,
+                        statusColors.toVerify.content,
+                        statusColors.toVerify.container,
+                        onClick = { viewModel.updateFilter(BlockFilter(onlyModifiedSinceSent = true)) },
+                    )
+                )
+            }
+        }
+        SmartPopupSheet(
+            title = "Popup intelligent — Projet",
+            subtitle = "${state.allBlocksUnfiltered.size} bloc(s) · ${state.sections.size} rubrique(s)",
+            insights = insights,
+            onPasteClipAsBlock = { clipText ->
+                viewModel.checkDuplicate(clipText) { isDup ->
+                    if (isDup) {
+                        duplicatePendingText = clipText
+                    } else {
+                        val info = com.example.util.ClipboardClassifier.classify(clipText)
+                        viewModel.createBlock(
+                            sectionId = null,
+                            title = info.title,
+                            content = clipText,
+                            type = info.category.suggestedBlockType,
+                            tags = info.autoTags,
+                        ) {
+                            showToast("Bloc créé (${info.category.labelFr}) depuis le presse-papiers.")
+                        }
+                    }
+                }
+            },
+            onOpenClipboard = onOpenClipboard,
+            onSplitClipWithAi = { clipText ->
+                viewModel.runSplitText(clipText)
+                showSplitDialog = true
+            },
+            onConfigureAi = onOpenProviders,
+            isOnline = state.isOnline,
+            activeModelCount = state.activeModelCount,
             actions = listOf(
-                QuickActionItem(Icons.Outlined.AutoAwesome, "Prompt final", "Assembler tout le projet") {
+                QuickActionItem(Icons.Outlined.AutoAwesome, "Prompt final", "IA ou Markdown hors ligne") {
                     showFinalPromptSheet = true
                 },
                 QuickActionItem(Icons.Outlined.CallSplit, "Découper avec l'IA", "Coller un long texte brut") {
@@ -665,9 +735,6 @@ fun ProjectScreen(
                 },
                 QuickActionItem(Icons.Outlined.Palette, "Changer de thème", "${com.example.data.model.ThemePalette.entries.size} palettes clair / sombre") {
                     showThemeSheet = true
-                },
-                QuickActionItem(Icons.Outlined.HelpOutline, "Guide rapide", "Astuces & raccourcis") {
-                    showHelpDialog = true
                 },
             ),
             onDismiss = { showQuickActions = false },
@@ -1000,6 +1067,8 @@ fun ProjectScreen(
         FinalPromptSheet(
             state = state,
             viewModel = viewModel,
+            onOpenProviders = onOpenProviders,
+            onCopiedRaw = { count -> showToast("Prompt Markdown brut copié ($count blocs).") },
             onDismiss = { showFinalPromptSheet = false; viewModel.clearContradictions() },
         )
     }
@@ -1017,6 +1086,9 @@ fun ProjectScreen(
         onCopy = { edited ->
             ClipboardHelper.copyText(context, state.aiStream.title, edited, vibrate = state.prefs.vibrateOnCopy)
             showToast("Réponse copiée.")
+        },
+        onShare = { edited ->
+            ClipboardHelper.shareText(context, state.aiStream.title, edited)
         },
         onRetryNext = { viewModel.retryAiStream(skipLastModel = true) },
         onRetrySame = { viewModel.retryAiStream(skipLastModel = false) },

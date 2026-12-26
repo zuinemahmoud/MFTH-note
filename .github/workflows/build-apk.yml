@@ -105,9 +105,11 @@ jobs:
           RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          EVENT_NAME: ${{ github.event_name }}
+          BUILD_TYPE: ${{ inputs.build_type }}
         run: |
           if [ -z "$RELEASE_KEYSTORE_BASE64" ] || [ -z "$STORE_PASSWORD" ] || [ -z "$KEY_PASSWORD" ]; then
-            if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.build_type }}" = "release" ]; then
+            if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ "$BUILD_TYPE" = "release" ]; then
               echo "::error::Secrets manquants pour l'APK Release : configurez RELEASE_KEYSTORE_BASE64, STORE_PASSWORD et KEY_PASSWORD (alias du keystore : upload)."
               exit 1
             fi

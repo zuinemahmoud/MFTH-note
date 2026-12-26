@@ -3,6 +3,7 @@ package com.example.data.repository
 import com.example.data.db.AiDao
 import com.example.data.db.BlockDao
 import com.example.data.db.ChatDao
+import com.example.data.db.ClipboardDao
 import com.example.data.db.ProjectDao
 import com.example.data.db.SectionDao
 import com.example.data.db.TemplateDao
@@ -22,6 +23,7 @@ class BackupRepository(
     private val aiDao: AiDao,
     private val templateDao: TemplateDao,
     private val chatDao: ChatDao,
+    private val clipboardDao: ClipboardDao? = null,
 ) {
     private val json = Json { prettyPrint = true; ignoreUnknownKeys = true }
 
@@ -43,6 +45,7 @@ class BackupRepository(
             actions = aiDao.getActionsOnce(),
             templates = templateDao.getAllOnce().filter { !it.isBuiltIn },
             chatMessages = chatDao.getAllOnce(),
+            clipboardEntries = clipboardDao?.getAllOnce().orEmpty(),
             providersMeta = providersMeta,
         )
         return json.encodeToString(payload)
@@ -121,8 +124,10 @@ class BackupRepository(
             if (payload.blocks.isNotEmpty()) blockDao.upsertAll(payload.blocks)
             if (payload.versions.isNotEmpty()) blockDao.insertVersions(payload.versions)
             if (payload.chatMessages.isNotEmpty()) chatDao.insertAll(payload.chatMessages)
+            if (payload.clipboardEntries.isNotEmpty()) clipboardDao?.upsertAll(payload.clipboardEntries)
 
-            "${payload.projects.size} projet(s), ${payload.sections.size} rubrique(s) et ${payload.blocks.size} bloc(s) importés."
+            val clipSuffix = if (payload.clipboardEntries.isNotEmpty()) ", ${payload.clipboardEntries.size} extrait(s) presse-papiers" else ""
+            "${payload.projects.size} projet(s), ${payload.sections.size} rubrique(s), ${payload.blocks.size} bloc(s)$clipSuffix importés."
         }
     }
 }

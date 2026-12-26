@@ -95,6 +95,8 @@ import com.example.ui.components.QuickActionItem
 import com.example.ui.components.QuickActionsSheet
 import com.example.ui.components.QuickHelpDialog
 import com.example.ui.components.QuickThemeSheet
+import com.example.ui.components.SmartInsight
+import com.example.ui.components.SmartPopupSheet
 import com.example.ui.components.StatusPill
 import com.example.ui.components.iconForKey
 import com.example.ui.theme.AccentPalette
@@ -429,29 +431,69 @@ fun HomeScreen(
 
     if (showQuickActions) {
         val lastId = state.prefs.lastProjectId ?: state.projects.firstOrNull()?.project?.id
-        QuickActionsSheet(
-            title = "Accès rapides",
+        val totalUnsent = state.projects.sumOf { it.unsentBlocks }
+        val totalToVerify = state.projects.sumOf { it.toVerifyBlocks }
+        val statusColors = MfthThemeTokens.status
+        val insights = buildList {
+            if (totalUnsent > 0) {
+                add(SmartInsight("$totalUnsent non envoyé(s)", Icons.Outlined.Upcoming, statusColors.neutral.content, statusColors.neutral.container))
+            }
+            if (totalToVerify > 0) {
+                add(SmartInsight("$totalToVerify à vérifier", Icons.Outlined.HelpOutline, statusColors.toVerify.content, statusColors.toVerify.container))
+            }
+            if (state.clipboardCount > 0) {
+                add(
+                    SmartInsight(
+                        "${state.clipboardCount} extrait(s) copiés",
+                        Icons.Outlined.ContentPaste,
+                        MaterialTheme.colorScheme.secondary,
+                        MaterialTheme.colorScheme.secondaryContainer,
+                        onClick = onOpenClipboard,
+                    )
+                )
+            }
+            if (state.trashCount > 0) {
+                add(
+                    SmartInsight(
+                        "${state.trashCount} corbeille",
+                        Icons.Outlined.DeleteOutline,
+                        MaterialTheme.colorScheme.error,
+                        MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.65f),
+                        onClick = onOpenTrash,
+                    )
+                )
+            }
+        }
+        SmartPopupSheet(
+            title = "Popup intelligent",
+            subtitle = "${state.projects.size} projet(s) · ${ThemePalette.entries.size} thèmes",
+            insights = insights,
+            quickProjects = state.projects.filter { !it.project.isArchived }.map { it.project },
+            onOpenProject = onOpenProject,
+            onPasteClipAsBlock = { clipText ->
+                if (lastId == null) {
+                    showCreateDialog = true
+                } else {
+                    viewModel.quickPasteIntoProject(lastId, clipText) { isDup ->
+                        scope.launch {
+                            snackbarHostState.showSnackbar(
+                                if (isDup) "Collé (doublon détecté !)" else "Collé dans Boîte de réception."
+                            )
+                        }
+                        onOpenProject(lastId)
+                    }
+                }
+            },
+            onOpenClipboard = onOpenClipboard,
+            onConfigureAi = onOpenProviders,
+            isOnline = state.isOnline,
+            activeModelCount = state.activeModelCount,
             actions = listOf(
                 QuickActionItem(Icons.Outlined.Add, "Nouveau projet", "Depuis un modèle ou libre") {
                     showCreateDialog = true
                 },
                 QuickActionItem(Icons.Outlined.ContentPaste, "Presse-papiers auto", "${state.clipboardCount} extrait(s) classé(s)") {
                     onOpenClipboard()
-                },
-                QuickActionItem(Icons.Outlined.ContentCopy, "Coller express", "Dans le dernier projet actif") {
-                    val clip = ClipboardHelper.readText(context)
-                    when {
-                        lastId == null -> showCreateDialog = true
-                        clip.isNullOrBlank() -> scope.launch { snackbarHostState.showSnackbar("Presse-papiers vide.") }
-                        else -> viewModel.quickPasteIntoProject(lastId, clip) { isDup ->
-                            scope.launch {
-                                snackbarHostState.showSnackbar(
-                                    if (isDup) "Collé (doublon détecté !)" else "Collé dans Boîte de réception."
-                                )
-                            }
-                            onOpenProject(lastId)
-                        }
-                    }
                 },
                 QuickActionItem(Icons.Outlined.Palette, "Changer de thème", "${ThemePalette.entries.size} palettes clair / sombre") {
                     showThemeSheet = true

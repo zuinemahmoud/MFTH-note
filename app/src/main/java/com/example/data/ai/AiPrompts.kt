@@ -35,6 +35,7 @@ object AiPrompts {
             - Fusionne TOUTES les informations utiles sans rien oublier.
             - Supprime les doublons.
             - Niveau de détail : ${length.labelFr} — ${length.guidance}
+            - N'invente aucune exigence absente des notes fournies.
             - Utilise EXACTEMENT cette structure avec des titres Markdown clairs :
               1. Rôle
               2. Objectif
@@ -183,4 +184,33 @@ object AiPrompts {
             }
         }.trim()
     }
+
+    /** Assemble instantanément un prompt structuré 100 % hors ligne sans modèle IA. */
+    fun buildRawMarkdownPrompt(
+        projectName: String,
+        objective: String,
+        sections: List<SectionEntity>,
+        blocks: List<BlockEntity>,
+        isUpdateMode: Boolean,
+    ): String {
+        val header = if (isUpdateMode) {
+            "# Prompt de mise à jour — $projectName"
+        } else {
+            "# Prompt final — $projectName"
+        }
+        return buildString {
+            appendLine(header)
+            if (objective.isNotBlank()) {
+                appendLine()
+                appendLine("> Objectif : $objective")
+            }
+            if (isUpdateMode) {
+                appendLine()
+                appendLine("Applique uniquement les nouveautés ci-dessous sans casser ce qui fonctionne déjà.")
+            }
+            appendLine()
+            append(formatBlocksForContext(sections, blocks, includeIds = false))
+        }.trim()
+    }
 }
+

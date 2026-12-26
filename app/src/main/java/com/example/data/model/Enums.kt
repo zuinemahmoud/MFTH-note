@@ -64,6 +64,8 @@ enum class ThemePalette(val labelFr: String, val previewHex: Long, val subtitleF
     MONO("Mono Carbone", 0xFF2E333CL, "Contraste sobre & net"),
     CORAL("Corail Atelier", 0xFFBA4A4FL, "Rosé terre & crème"),
     LAGOON("Lagune Menthe", 0xFF0B7A75L, "Turquoise vif & ardoise"),
+    SUNSET("Coucher d'ambre", 0xFFC4512DL, "Terre cuite & or rose"),
+    NORD("Nordique Ardoise", 0xFF3E6487L, "Bleu givre & sauge"),
 }
 
 @Serializable

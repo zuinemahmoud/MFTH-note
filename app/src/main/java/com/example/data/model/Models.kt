@@ -53,6 +53,7 @@ data class BackupPayload(
     val actions: List<AiActionEntity> = emptyList(),
     val templates: List<ProjectTemplateEntity> = emptyList(),
     val chatMessages: List<ChatMessageEntity> = emptyList(),
+    val clipboardEntries: List<ClipboardEntryEntity> = emptyList(),
     val providersMeta: List<ProviderMetaExport> = emptyList(),
 )
 

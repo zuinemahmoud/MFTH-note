@@ -25,6 +25,7 @@ import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.StopCircle
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -87,13 +88,14 @@ fun AiStreamBottomSheet(
     onRetryNext: () -> Unit,
     onRetrySame: () -> Unit,
     onOpenProviders: (() -> Unit)? = null,
+    onShare: ((String) -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
     if (!state.isVisible) return
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var tabIndex by remember(state.isVisible, state.originalText) { mutableIntStateOf(0) }
     var isEditingResult by remember(state.isVisible, state.isStreaming) { mutableStateOf(false) }
-    var editableText by remember(state.isVisible) { mutableStateOf(state.streamedText) }
+    var editableText by remember(state.isVisible, state.isStreaming) { mutableStateOf(state.streamedText) }
     val streamScroll = rememberScrollState()
 
     LaunchedEffect(state.streamedText.length, state.isStreaming) {
@@ -358,13 +360,20 @@ fun AiStreamBottomSheet(
                         Spacer(modifier = Modifier.width(4.dp))
                         Text("Copier")
                     }
+                    if (onShare != null) {
+                        TextButton(onClick = { onShare(effectiveText) }, enabled = effectiveText.isNotBlank()) {
+                            Icon(Icons.Outlined.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Partager")
+                        }
+                    }
                     TextButton(onClick = onRetrySame) {
                         Icon(Icons.Outlined.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(4.dp))
                         Text("Relancer")
                     }
                     TextButton(onClick = onDismiss) {
-                        Text("Annuler")
+                        Text("Fermer")
                     }
                 }
             }

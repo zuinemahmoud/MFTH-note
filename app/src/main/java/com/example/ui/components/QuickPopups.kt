@@ -280,12 +280,13 @@ fun QuickHelpDialog(onDismiss: () -> Unit) {
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                HelpRow(Icons.Outlined.ContentPaste, "Collage intelligent", "Le gros bouton « Coller » crée un bloc en 1 toucher avec titre auto et détecte les doublons.")
-                HelpRow(Icons.Outlined.TouchApp, "Sélection multiple", "Appui long sur un bloc pour sélectionner plusieurs blocs : copier ensemble, fusionner, changer les statuts, déplacer ou lancer une action IA.")
+                HelpRow(Icons.Outlined.Bolt, "Popup intelligent", "Touchez l'éclair en haut pour analyser instantanément votre presse-papiers, voir vos alertes et lancer vos raccourcis.")
+                HelpRow(Icons.Outlined.ContentPaste, "Presse-papiers auto", "Récupère et classe automatiquement vos copies dès le retour sur l'app, hors ligne et sans permission sensible.")
+                HelpRow(Icons.Outlined.TouchApp, "Sélection multiple", "Appui long sur un bloc ou un extrait pour copier ensemble, fusionner, changer les statuts, déplacer ou lancer une action IA.")
                 HelpRow(Icons.Outlined.CheckCircle, "3 statuts indépendants", "Touchez chaque pastille (Envoi, Validité, Avancement) pour changer son état en un seul geste.")
-                HelpRow(Icons.Outlined.ContentCopy, "Après chaque copie", "Une vibration légère et un raccourci permettent de marquer le bloc « Envoyé » (ou activez l'option auto dans Réglages).")
-                HelpRow(Icons.Outlined.AutoAwesome, "IA & chaîne de secours", "Configurez vos propres fournisseurs dans Réglages. Si le 1er modèle échoue, le suivant prend le relais automatiquement.")
-                HelpRow(Icons.Outlined.Palette, "8 thèmes & hors ligne", "Changez de palette à tout moment. Tout fonctionne sans Internet sauf les requêtes IA.")
+                HelpRow(Icons.Outlined.ContentCopy, "Après chaque copie", "Vibration légère et raccourci pour marquer « Envoyé » (ou mode auto dans Réglages).")
+                HelpRow(Icons.Outlined.AutoAwesome, "IA & mode hors ligne", "Configurez vos fournisseurs (OpenAI, Anthropic, Groq, Ollama…). Même sans IA, assemblez et copiez un prompt final Markdown brut.")
+                HelpRow(Icons.Outlined.Palette, "${ThemePalette.entries.size} thèmes clair / sombre", "Changez de palette à tout moment. Tout fonctionne sans Internet sauf les requêtes IA distantes.")
             }
         },
         confirmButton = {

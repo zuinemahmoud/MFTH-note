@@ -437,6 +437,9 @@ fun BlockEditorScreen(
             ClipboardHelper.copyText(context, state.aiStream.title, edited, vibrate = state.vibrateOnCopy)
             scope.launch { snackbarHostState.showSnackbar("Réponse copiée.") }
         },
+        onShare = { edited ->
+            ClipboardHelper.shareText(context, state.aiStream.title, edited)
+        },
         onRetryNext = { viewModel.retryAiStream(skipLast = true) },
         onRetrySame = { viewModel.retryAiStream(skipLast = false) },
         onOpenProviders = onOpenProviders,

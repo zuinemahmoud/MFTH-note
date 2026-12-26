@@ -19,7 +19,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.FindReplace
+import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -41,8 +43,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import com.example.data.ai.AiPrompts
 import com.example.data.model.FinalPromptDestination
 import com.example.data.model.FinalPromptLength
 import com.example.data.model.SendStatus
@@ -51,6 +55,7 @@ import com.example.ui.components.OfflineBanner
 import com.example.ui.theme.MonoFontFamily
 import com.example.ui.viewmodel.ProjectUiState
 import com.example.ui.viewmodel.ProjectViewModel
+import com.example.util.ClipboardHelper
 import com.example.util.TokenEstimator
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -58,8 +63,11 @@ import com.example.util.TokenEstimator
 fun FinalPromptSheet(
     state: ProjectUiState,
     viewModel: ProjectViewModel,
+    onOpenProviders: (() -> Unit)? = null,
+    onCopiedRaw: ((Int) -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
+    val context = LocalContext.current
     var sourceMode by remember { mutableStateOf("project") } // project | sections | selection
     var isUpdateMode by remember { mutableStateOf(false) }
     var length by remember { mutableStateOf(FinalPromptLength.DETAILED) }
@@ -105,6 +113,35 @@ fun FinalPromptSheet(
 
             if (!state.isOnline) OfflineBanner()
 
+            if (state.activeModelCount == 0) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.5f),
+                    border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.45f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            if (onOpenProviders != null) {
+                                onDismiss()
+                                onOpenProviders()
+                            }
+                        },
+                ) {
+                    Row(
+                        modifier = Modifier.padding(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(Icons.Outlined.Key, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary, modifier = Modifier.size(18.dp))
+                        Text(
+                            text = "Aucun modèle IA actif : utilisez « Copier brut (hors ligne) » ci-dessous ou touchez ici pour configurer un fournisseur.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onTertiaryContainer,
+                        )
+                    }
+                }
+            }
+
             Text("Mode", style = MaterialTheme.typography.labelLarge)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(selected = !isUpdateMode, onClick = { isUpdateMode = false }, label = { Text("Prompt complet") })
@@ -124,8 +161,24 @@ fun FinalPromptSheet(
             }
 
             if (sourceMode == "sections") {
+                val eligibleSections = state.sections.filter { !it.isFinalPrompts }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                ) {
+                    FilterChip(
+                        selected = selectedSectionIds.size == eligibleSections.size && eligibleSections.isNotEmpty(),
+                        onClick = {
+                            selectedSectionIds = if (selectedSectionIds.size == eligibleSections.size) emptySet()
+                            else eligibleSections.map { it.id }.toSet()
+                        },
+                        label = {
+                            Text(if (selectedSectionIds.size == eligibleSections.size) "Aucune rubrique" else "Toutes les rubriques")
+                        },
+                    )
+                }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    state.sections.filter { !it.isFinalPrompts }.forEach { sec ->
+                    eligibleSections.forEach { sec ->
                         FilterChip(
                             selected = sec.id in selectedSectionIds,
                             onClick = {
@@ -205,10 +258,38 @@ fun FinalPromptSheet(
 
             HorizontalDivider()
 
+            OutlinedButton(
+                onClick = {
+                    val raw = AiPrompts.buildRawMarkdownPrompt(
+                        projectName = state.project?.name ?: "Projet",
+                        objective = state.project?.objective.orEmpty(),
+                        sections = state.sections,
+                        blocks = sourceBlocks,
+                        isUpdateMode = isUpdateMode,
+                    )
+                    ClipboardHelper.copyText(
+                        context = context,
+                        label = "Prompt brut MFTH",
+                        text = raw,
+                        vibrate = state.prefs.vibrateOnCopy,
+                    )
+                    onDismiss()
+                    onCopiedRaw?.invoke(sourceBlocks.size)
+                },
+                enabled = sourceBlocks.isNotEmpty(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("copy_raw_final_prompt_button"),
+            ) {
+                Icon(Icons.Outlined.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Copier brut Markdown (hors ligne)")
+            }
+
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(
                     onClick = { viewModel.checkContradictionsForFinalPrompt(sourceBlocks) },
-                    enabled = sourceBlocks.size >= 2 && !state.isCheckingContradictions,
+                    enabled = sourceBlocks.size >= 2 && !state.isCheckingContradictions && state.activeModelCount > 0,
                     modifier = Modifier.weight(1f),
                 ) {
                     if (state.isCheckingContradictions) {
@@ -228,12 +309,12 @@ fun FinalPromptSheet(
                         onDismiss()
                         viewModel.launchFinalPromptGeneration(sourceBlocks, length, destination, isUpdateMode, guidance)
                     },
-                    enabled = sourceBlocks.isNotEmpty(),
+                    enabled = sourceBlocks.isNotEmpty() && state.activeModelCount > 0,
                     modifier = Modifier
                         .weight(1.3f)
                         .testTag("launch_final_prompt_button"),
                 ) {
-                    Text(if (isUpdateMode) "Générer mise à jour" else "Générer")
+                    Text(if (isUpdateMode) "Générer mise à jour" else "Générer par IA")
                 }
             }
             Spacer(modifier = Modifier.height(6.dp))

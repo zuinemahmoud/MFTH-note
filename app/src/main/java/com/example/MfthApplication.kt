@@ -34,6 +34,7 @@ class AppContainer(application: Application) {
         aiDao = database.aiDao(),
         templateDao = database.templateDao(),
         chatDao = database.chatDao(),
+        clipboardDao = database.clipboardDao(),
     )
     val clipboardRepository = com.example.data.repository.ClipboardRepository(
         clipboardDao = database.clipboardDao(),
