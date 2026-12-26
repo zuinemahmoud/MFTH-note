@@ -279,9 +279,17 @@ class PlannerRepository(
     }
 
     suspend fun checkDuplicateContent(projectId: String, content: String): Boolean {
-        if (content.isBlank()) return false
-        return blockDao.countDuplicateContent(projectId, content) > 0
+        val normalized = normalizeForDuplicate(content)
+        if (normalized.isBlank()) return false
+        val exact = blockDao.countDuplicateContent(projectId, content) > 0
+        if (exact) return true
+        return blockDao.getActiveByProjectOnce(projectId).any {
+            normalizeForDuplicate(it.content) == normalized
+        }
     }
+
+    private fun normalizeForDuplicate(text: String): String =
+        text.trim().lowercase().replace(Regex("\\s+"), " ")
 
     suspend fun createBlock(
         projectId: String,
@@ -384,22 +392,47 @@ class PlannerRepository(
         blockDao.upsert(block.copy(isPinned = !block.isPinned, updatedAt = System.currentTimeMillis()))
     }
 
+    suspend fun updateStatuses(
+        blockId: String,
+        sendStatus: SendStatus? = null,
+        sendDestination: SendDestination? = null,
+        validityStatus: ValidityStatus? = null,
+        progressStatus: ProgressStatus? = null,
+    ) {
+        val current = blockDao.getById(blockId) ?: return
+        val now = System.currentTimeMillis()
+        val nextSend = sendStatus ?: current.sendStatus
+        val sentAt = when {
+            sendStatus == null -> current.sentAt
+            sendStatus == SendStatus.SENT -> now
+            else -> null
+        }
+        val dest = when {
+            sendStatus == null -> current.sentDestination
+            sendStatus == SendStatus.SENT -> sendDestination ?: current.sentDestination ?: SendDestination.GEMINI_STUDIO
+            else -> null
+        }
+        val lastEdit = if (sendStatus == SendStatus.SENT) now else current.lastContentEditAt
+        blockDao.upsert(
+            current.copy(
+                sendStatus = nextSend,
+                sentAt = sentAt,
+                sentDestination = dest,
+                validityStatus = validityStatus ?: current.validityStatus,
+                progressStatus = progressStatus ?: current.progressStatus,
+                lastContentEditAt = lastEdit,
+                updatedAt = now,
+            )
+        )
+        touchProject(current.projectId)
+    }
+
     suspend fun updateSendStatus(
         block: BlockEntity,
         status: SendStatus,
         destination: SendDestination? = block.sentDestination ?: SendDestination.GEMINI_STUDIO,
     ) {
-        val now = System.currentTimeMillis()
-        blockDao.upsert(
-            block.copy(
-                sendStatus = status,
-                sentAt = if (status == SendStatus.SENT) now else null,
-                sentDestination = if (status == SendStatus.SENT) destination else null,
-                lastContentEditAt = if (status == SendStatus.SENT) now else block.lastContentEditAt,
-                updatedAt = now,
-            )
-        )
-        touchProject(block.projectId)
+        updateStatuses(block.id, sendStatus = status, sendDestination = destination)
     }
 
     suspend fun cycleValidity(block: BlockEntity) {
@@ -408,11 +441,11 @@ class PlannerRepository(
             ValidityStatus.VALID -> ValidityStatus.INVALID
             ValidityStatus.INVALID -> ValidityStatus.TO_VERIFY
         }
-        blockDao.upsert(block.copy(validityStatus = next, updatedAt = System.currentTimeMillis()))
+        updateStatuses(block.id, validityStatus = next)
     }
 
     suspend fun setValidity(block: BlockEntity, validity: ValidityStatus) {
-        blockDao.upsert(block.copy(validityStatus = validity, updatedAt = System.currentTimeMillis()))
+        updateStatuses(block.id, validityStatus = validity)
     }
 
     suspend fun cycleProgress(block: BlockEntity) {
@@ -421,13 +454,11 @@ class PlannerRepository(
             ProgressStatus.IN_PROGRESS -> ProgressStatus.DONE
             ProgressStatus.DONE -> ProgressStatus.TODO
         }
-        blockDao.upsert(block.copy(progressStatus = next, updatedAt = System.currentTimeMillis()))
-        touchProject(block.projectId)
+        updateStatuses(block.id, progressStatus = next)
     }
 
     suspend fun setProgress(block: BlockEntity, progress: ProgressStatus) {
-        blockDao.upsert(block.copy(progressStatus = progress, updatedAt = System.currentTimeMillis()))
-        touchProject(block.projectId)
+        updateStatuses(block.id, progressStatus = progress)
     }
 
     suspend fun duplicateBlock(block: BlockEntity): BlockEntity {

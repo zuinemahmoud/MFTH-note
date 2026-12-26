@@ -7,8 +7,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -21,6 +21,7 @@ import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.StopCircle
@@ -34,6 +35,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
@@ -43,6 +45,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -76,9 +79,9 @@ data class AiStreamUiState(
 fun AiStreamBottomSheet(
     state: AiStreamUiState,
     onStop: () -> Unit,
-    onReplace: () -> Unit,
-    onSaveAsNew: () -> Unit,
-    onCopy: () -> Unit,
+    onReplace: (String) -> Unit,
+    onSaveAsNew: (String) -> Unit,
+    onCopy: (String) -> Unit,
     onRetryNext: () -> Unit,
     onRetrySame: () -> Unit,
     onDismiss: () -> Unit,
@@ -86,6 +89,11 @@ fun AiStreamBottomSheet(
     if (!state.isVisible) return
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var tabIndex by remember(state.isVisible, state.originalText) { mutableIntStateOf(0) }
+    var isEditingResult by remember(state.isVisible, state.isStreaming) { mutableStateOf(false) }
+    var editableText by remember(state.isVisible) { mutableStateOf(state.streamedText) }
+
+    // Synchronise tant que l'utilisateur n'est pas en mode édition
+    val effectiveText = if (isEditingResult) editableText else state.streamedText
 
     ModalBottomSheet(
         onDismissRequest = { if (!state.isStreaming) onDismiss() },
@@ -94,8 +102,9 @@ fun AiStreamBottomSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .navigationBarsPadding()
                 .padding(horizontal = 18.dp)
-                .padding(bottom = 24.dp),
+                .padding(bottom = 20.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Row(
@@ -125,6 +134,18 @@ fun AiStreamBottomSheet(
                             text = state.statusLine,
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                if (!state.isStreaming && state.streamedText.isNotBlank()) {
+                    IconButton(onClick = {
+                        if (!isEditingResult) editableText = state.streamedText
+                        isEditingResult = !isEditingResult
+                    }) {
+                        Icon(
+                            Icons.Outlined.Edit,
+                            contentDescription = "Ajuster la réponse",
+                            tint = if (isEditingResult) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 }
@@ -180,45 +201,54 @@ fun AiStreamBottomSheet(
                 }
             }
 
-            // Onglets Comparaison Avant / Après si on agit sur un bloc
             if (state.originalText.isNotBlank() && !state.isFinalPrompt) {
                 TabRow(selectedTabIndex = tabIndex) {
-                    Tab(selected = tabIndex == 0, onClick = { tabIndex = 0 }, text = { Text("Après (IA)") })
+                    Tab(selected = tabIndex == 0, onClick = { tabIndex = 0 }, text = { Text(if (isEditingResult) "Après (édité)" else "Après (IA)") })
                     Tab(selected = tabIndex == 1, onClick = { tabIndex = 1 }, text = { Text("Avant") })
                 }
             }
 
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 120.dp, max = 320.dp),
-                shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.surfaceContainer,
-                border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant),
-            ) {
-                SelectionContainer {
-                    val displayed = if (tabIndex == 1 && state.originalText.isNotBlank()) state.originalText
-                    else state.streamedText.ifBlank { if (state.isStreaming) "En attente du premier mot…" else "Aucun texte reçu." }
-                    Text(
-                        text = displayed,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier
-                            .verticalScroll(rememberScrollState())
-                            .padding(14.dp),
-                    )
+            if (isEditingResult && tabIndex == 0) {
+                OutlinedTextField(
+                    value = editableText,
+                    onValueChange = { editableText = it },
+                    label = { Text("Ajustez la réponse avant d'enregistrer") },
+                    minLines = 6,
+                    maxLines = 12,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            } else {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 120.dp, max = 320.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant),
+                ) {
+                    SelectionContainer {
+                        val displayed = if (tabIndex == 1 && state.originalText.isNotBlank()) state.originalText
+                        else effectiveText.ifBlank { if (state.isStreaming) "En attente du premier mot…" else "Aucun texte reçu." }
+                        Text(
+                            text = displayed,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier
+                                .verticalScroll(rememberScrollState())
+                                .padding(14.dp),
+                        )
+                    }
                 }
             }
 
-            if (state.streamedText.isNotBlank()) {
+            if (effectiveText.isNotBlank()) {
                 Text(
-                    text = TokenEstimator.formatStats(state.streamedText),
+                    text = TokenEstimator.formatStats(effectiveText),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
 
-            // Journal des essais (fallback chain transparent)
             AnimatedVisibility(visible = state.attemptLog.isNotEmpty()) {
                 Surface(
                     shape = RoundedCornerShape(10.dp),
@@ -260,7 +290,6 @@ fun AiStreamBottomSheet(
 
             HorizontalDivider()
 
-            // Boutons d'action : l'IA n'écrase jamais sans accord
             if (!state.isStreaming) {
                 if (state.isPartialCut) {
                     Button(
@@ -274,14 +303,14 @@ fun AiStreamBottomSheet(
                         Text("Relancer avec le modèle suivant")
                     }
                 }
-                if (state.streamedText.isNotBlank()) {
+                if (effectiveText.isNotBlank()) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         if (!state.isFinalPrompt && state.targetBlockIds.size == 1) {
                             Button(
-                                onClick = onReplace,
+                                onClick = { onReplace(effectiveText) },
                                 modifier = Modifier
                                     .weight(1f)
                                     .testTag("ai_replace_button"),
@@ -290,7 +319,7 @@ fun AiStreamBottomSheet(
                             }
                         }
                         FilledTonalButton(
-                            onClick = onSaveAsNew,
+                            onClick = { onSaveAsNew(effectiveText) },
                             modifier = Modifier
                                 .weight(1f)
                                 .testTag("ai_save_new_button"),
@@ -303,7 +332,7 @@ fun AiStreamBottomSheet(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    TextButton(onClick = onCopy, enabled = state.streamedText.isNotBlank()) {
+                    TextButton(onClick = { onCopy(effectiveText) }, enabled = effectiveText.isNotBlank()) {
                         Icon(Icons.Outlined.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(4.dp))
                         Text("Copier")

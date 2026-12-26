@@ -8,6 +8,9 @@ import com.example.data.model.BlockType
 import com.example.data.model.ProjectEntity
 import com.example.data.model.ProjectSummary
 import com.example.data.model.ProjectTemplateEntity
+import com.example.data.model.ThemeMode
+import com.example.data.model.ThemePalette
+import com.example.data.prefs.UserPrefs
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -22,19 +25,33 @@ data class HomeUiState(
     val searchQuery: String = "",
     val showArchived: Boolean = false,
     val globalSearchHits: List<Pair<ProjectEntity, BlockEntity>> = emptyList(),
+    val isOnline: Boolean = true,
+    val activeModelCount: Int = 0,
+    val prefs: UserPrefs = UserPrefs(),
 )
 
 class HomeViewModel(private val container: AppContainer) : ViewModel() {
     private val searchQuery = MutableStateFlow("")
     private val showArchived = MutableStateFlow(false)
 
+    private val metaFlow = combine(
+        container.networkMonitor.isOnlineFlow,
+        container.aiSettingsRepository.models,
+        container.aiSettingsRepository.providers,
+        container.prefs.prefsFlow,
+    ) { online, models, providers, prefs ->
+        val enabledProviders = providers.filter { it.isEnabled }.map { it.id }.toSet()
+        val activeModels = models.count { it.isEnabled && it.providerId in enabledProviders }
+        Triple(online, activeModels, prefs)
+    }
+
     val uiState: StateFlow<HomeUiState> = combine(
         container.plannerRepository.projectSummaries,
         container.plannerRepository.allTemplates,
         container.plannerRepository.trashCount,
         container.plannerRepository.allActiveBlocks,
-        combine(searchQuery, showArchived) { q, a -> q to a },
-    ) { summaries, templates, trashCount, allBlocks, (query, archived) ->
+        combine(searchQuery, showArchived, metaFlow) { q, a, m -> Triple(q, a, m) },
+    ) { summaries, templates, trashCount, allBlocks, (query, archived, meta) ->
         val trimmed = query.trim().lowercase()
         val filteredProjects = summaries.filter { s ->
             (archived || !s.project.isArchived) &&
@@ -61,15 +78,21 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
             searchQuery = query,
             showArchived = archived,
             globalSearchHits = blockHits,
+            isOnline = meta.first,
+            activeModelCount = meta.second,
+            prefs = meta.third,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), HomeUiState())
 
-    fun onSearchChange(q: String) {
-        searchQuery.value = q
+    fun onSearchChange(q: String) { searchQuery.value = q }
+    fun toggleShowArchived() { showArchived.value = !showArchived.value }
+
+    fun setThemeMode(mode: ThemeMode) {
+        viewModelScope.launch { container.prefs.setThemeMode(mode) }
     }
 
-    fun toggleShowArchived() {
-        showArchived.value = !showArchived.value
+    fun setThemePalette(palette: ThemePalette) {
+        viewModelScope.launch { container.prefs.setThemePalette(palette) }
     }
 
     fun createProject(
@@ -83,6 +106,19 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         viewModelScope.launch {
             val created = container.plannerRepository.createProject(name, objective, iconKey, colorHex, template)
             onCreated(created)
+        }
+    }
+
+    fun updateProject(project: ProjectEntity, name: String, objective: String, iconKey: String, colorHex: Long) {
+        viewModelScope.launch {
+            container.plannerRepository.updateProject(
+                project.copy(
+                    name = name.trim().ifBlank { project.name },
+                    objective = objective.trim(),
+                    iconKey = iconKey,
+                    colorHex = colorHex,
+                )
+            )
         }
     }
 

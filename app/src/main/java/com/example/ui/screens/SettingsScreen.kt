@@ -1,8 +1,12 @@
 package com.example.ui.screens
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -10,19 +14,25 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.DashboardCustomize
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Key
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Upload
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -51,15 +61,23 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.model.ThemeMode
+import com.example.data.model.ThemePalette
 import com.example.ui.viewmodel.SettingsViewModel
 import com.example.util.ClipboardHelper
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -76,6 +94,61 @@ fun SettingsScreen(
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     var showImportDialog by remember { mutableStateOf(false) }
+    var pendingImportText by remember { mutableStateOf("") }
+
+    // Sélecteurs de fichiers natifs Android (SAF — zéro permission de stockage requise)
+    val exportJsonLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val content = viewModel.exportAllJson()
+            val ok = withContext(Dispatchers.IO) {
+                runCatching {
+                    context.contentResolver.openOutputStream(uri)?.use { it.write(content.toByteArray(Charsets.UTF_8)) }
+                }.isSuccess
+            }
+            snackbarHostState.showSnackbar(if (ok) "Sauvegarde JSON enregistrée (sans clés API)." else "Erreur d'écriture du fichier.")
+        }
+    }
+
+    val exportMdLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("text/markdown"),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val content = viewModel.exportAllMarkdown()
+            val ok = withContext(Dispatchers.IO) {
+                runCatching {
+                    context.contentResolver.openOutputStream(uri)?.use { it.write(content.toByteArray(Charsets.UTF_8)) }
+                }.isSuccess
+            }
+            snackbarHostState.showSnackbar(if (ok) "Export Markdown enregistré." else "Erreur d'écriture du fichier.")
+        }
+    }
+
+    val importFileLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val raw = withContext(Dispatchers.IO) {
+                runCatching {
+                    context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                }.getOrNull()
+            }
+            if (!raw.isNullOrBlank()) {
+                pendingImportText = raw
+                showImportDialog = true
+            } else {
+                snackbarHostState.showSnackbar("Impossible de lire ce fichier JSON.")
+            }
+        }
+    }
+
+    val dateStamp = remember {
+        SimpleDateFormat("yyyyMMdd-HHmm", Locale.FRANCE).format(Date())
+    }
 
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -94,11 +167,12 @@ fun SettingsScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
+                .navigationBarsPadding()
                 .padding(horizontal = 16.dp)
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Text("Apparence", style = MaterialTheme.typography.titleMedium)
+            Text("Apparence & thèmes", style = MaterialTheme.typography.titleMedium)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ThemeMode.entries.forEach { mode ->
                     FilterChip(
@@ -109,30 +183,71 @@ fun SettingsScreen(
                 }
             }
 
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Row(
-                    modifier = Modifier.padding(14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Marquer « Envoyé » auto après copie", style = MaterialTheme.typography.titleSmall)
-                        Text(
-                            "Désactivé : propose un raccourci après chaque copie.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                ThemePalette.entries.chunked(2).forEach { pair ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        pair.forEach { palette ->
+                            val selected = state.prefs.themePalette == palette
+                            Surface(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clickable { viewModel.setThemePalette(palette) },
+                                shape = RoundedCornerShape(12.dp),
+                                color = if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
+                                else MaterialTheme.colorScheme.surface,
+                                border = BorderStroke(
+                                    if (selected) 2.dp else 0.5.dp,
+                                    if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                                ),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(24.dp)
+                                            .clip(CircleShape)
+                                            .background(Color(palette.previewHex)),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        if (selected) Icon(Icons.Outlined.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
+                                    }
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(palette.labelFr, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                                        Text(palette.subtitleFr, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                                    }
+                                }
+                            }
+                        }
+                        if (pair.size == 1) Spacer(modifier = Modifier.weight(1f))
                     }
-                    Switch(
-                        checked = state.prefs.autoMarkSentOnCopy,
-                        onCheckedChange = viewModel::setAutoMarkSent,
-                    )
                 }
             }
+
+            HorizontalDivider()
+            Text("Confort & copie", style = MaterialTheme.typography.titleMedium)
+
+            SettingsToggleCard(
+                title = "Marquer « Envoyé » auto après copie",
+                subtitle = "Désactivé : propose un raccourci après chaque copie.",
+                checked = state.prefs.autoMarkSentOnCopy,
+                onCheckedChange = viewModel::setAutoMarkSent,
+            )
+
+            SettingsToggleCard(
+                title = "Vibration légère à la copie",
+                subtitle = "Retour haptique discret lors de la copie d'un bloc.",
+                checked = state.prefs.vibrateOnCopy,
+                onCheckedChange = viewModel::setVibrateOnCopy,
+            )
+
+            HorizontalDivider()
+            Text("Paramètres IA", style = MaterialTheme.typography.titleMedium)
 
             Surface(
                 shape = RoundedCornerShape(14.dp),
@@ -140,7 +255,7 @@ fun SettingsScreen(
                 border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant),
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Column(modifier = Modifier.padding(14.dp)) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
                         "Délai d'attente IA : ${state.prefs.defaultTimeoutSec} s",
                         style = MaterialTheme.typography.titleSmall,
@@ -150,6 +265,33 @@ fun SettingsScreen(
                         onValueChange = { viewModel.setTimeoutSec(it.toInt()) },
                         valueRange = 15f..180f,
                         steps = 10,
+                    )
+
+                    Text(
+                        "Température créative : ${"%.1f".format(state.prefs.aiTemperature)}",
+                        style = MaterialTheme.typography.titleSmall,
+                    )
+                    Text(
+                        "Bas (0.0–0.3) = précis & fidèle · Élevé (0.7–1.2) = plus créatif.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Slider(
+                        value = state.prefs.aiTemperature,
+                        onValueChange = { viewModel.setAiTemperature((it * 10).toInt() / 10f) },
+                        valueRange = 0f..1.2f,
+                        steps = 11,
+                    )
+
+                    Text(
+                        "Longueur max. de réponse : ${state.prefs.aiMaxTokens} tokens",
+                        style = MaterialTheme.typography.titleSmall,
+                    )
+                    Slider(
+                        value = state.prefs.aiMaxTokens.toFloat(),
+                        onValueChange = { viewModel.setAiMaxTokens((it / 512).toInt() * 512) },
+                        valueRange = 1024f..12288f,
+                        steps = 21,
                     )
                 }
             }
@@ -191,39 +333,56 @@ fun SettingsScreen(
 
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(
-                    onClick = {
-                        scope.launch {
-                            val json = viewModel.exportAllJson()
-                            ClipboardHelper.shareText(context, "mfth-planner-backup.json", json)
-                        }
-                    },
+                    onClick = { exportJsonLauncher.launch("mfth-planner-$dateStamp.json") },
                     modifier = Modifier.weight(1f),
                 ) {
-                    Icon(Icons.Outlined.Download, contentDescription = null)
+                    Icon(Icons.Outlined.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("JSON")
+                    Text("Sauver JSON")
+                }
+                OutlinedButton(
+                    onClick = { exportMdLauncher.launch("mfth-planner-$dateStamp.md") },
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Icon(Icons.Outlined.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Sauver MD")
+                }
+            }
+
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    onClick = { importFileLauncher.launch(arrayOf("application/json", "text/*")) },
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Icon(Icons.Outlined.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Importer fichier")
                 }
                 OutlinedButton(
                     onClick = {
-                        scope.launch {
-                            val md = viewModel.exportAllMarkdown()
-                            ClipboardHelper.shareText(context, "mfth-planner-export.md", md)
-                        }
+                        pendingImportText = ClipboardHelper.readText(context).orEmpty()
+                        showImportDialog = true
                     },
                     modifier = Modifier.weight(1f),
                 ) {
-                    Icon(Icons.Outlined.Download, contentDescription = null)
+                    Icon(Icons.Outlined.Upload, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Markdown")
+                    Text("Coller JSON")
                 }
-                Button(
-                    onClick = { showImportDialog = true },
-                    modifier = Modifier.weight(1f),
-                ) {
-                    Icon(Icons.Outlined.Upload, contentDescription = null)
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Importer")
-                }
+            }
+
+            TextButton(
+                onClick = {
+                    scope.launch {
+                        ClipboardHelper.shareText(context, "mfth-planner-$dateStamp.json", viewModel.exportAllJson())
+                    }
+                },
+                modifier = Modifier.align(Alignment.CenterHorizontally),
+            ) {
+                Icon(Icons.Outlined.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Partager la sauvegarde JSON via une appli")
             }
 
             Spacer(modifier = Modifier.padding(bottom = 16.dp))
@@ -231,8 +390,7 @@ fun SettingsScreen(
     }
 
     if (showImportDialog) {
-        val context = LocalContext.current
-        var jsonInput by remember { mutableStateOf(ClipboardHelper.readText(context).orEmpty()) }
+        var jsonInput by remember(pendingImportText) { mutableStateOf(pendingImportText) }
         var replaceAll by remember { mutableStateOf(false) }
 
         AlertDialog(
@@ -243,7 +401,7 @@ fun SettingsScreen(
                     OutlinedTextField(
                         value = jsonInput,
                         onValueChange = { jsonInput = it },
-                        label = { Text("Collez le contenu JSON") },
+                        label = { Text("Contenu JSON") },
                         minLines = 5,
                         maxLines = 10,
                         modifier = Modifier.fillMaxWidth(),
@@ -274,6 +432,32 @@ fun SettingsScreen(
             },
             dismissButton = { TextButton(onClick = { showImportDialog = false }) { Text("Annuler") } },
         )
+    }
+}
+
+@Composable
+private fun SettingsToggleCard(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier.padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleSmall)
+                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Switch(checked = checked, onCheckedChange = onCheckedChange)
+        }
     }
 }
 

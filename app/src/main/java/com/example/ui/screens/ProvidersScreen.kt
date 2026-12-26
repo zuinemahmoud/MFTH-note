@@ -134,6 +134,9 @@ fun ProvidersScreen(
             contentPadding = PaddingValues(bottom = 32.dp),
         ) {
             item {
+                if (!state.isOnline) {
+                    com.example.ui.components.OfflineBanner(modifier = Modifier.padding(bottom = 8.dp))
+                }
                 Surface(
                     shape = RoundedCornerShape(12.dp),
                     color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
@@ -247,7 +250,28 @@ fun ProvidersScreen(
             // Chaîne de secours (fallback) ordonnée par priorité
             item {
                 HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
-                Text("Chaîne de secours (ordre de priorité)", style = MaterialTheme.typography.titleMedium)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text("Chaîne de secours (priorité)", style = MaterialTheme.typography.titleMedium)
+                    if (state.models.isNotEmpty()) {
+                        FilledTonalButton(
+                            onClick = viewModel::testAllActiveModels,
+                            enabled = !state.isTestingChain && state.isOnline,
+                            modifier = Modifier.testTag("test_chain_button"),
+                        ) {
+                            if (state.isTestingChain) {
+                                CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
+                            } else {
+                                Icon(Icons.Outlined.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
+                            }
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Tester tout")
+                        }
+                    }
+                }
                 Text(
                     text = "En cas d'erreur ou de quota, l'application essaie le modèle suivant automatiquement. Sur erreur 429, un seul nouvel essai après courte attente.",
                     style = MaterialTheme.typography.bodySmall,
@@ -475,6 +499,16 @@ fun ProvidersScreen(
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth(),
                             )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text("${filtered.size} modèle(s) trouvé(s)", style = MaterialTheme.typography.labelSmall)
+                                TextButton(onClick = { viewModel.selectAllDiscovered(filtered.map { it.modelId }.toSet()) }) {
+                                    Text("Tout cocher")
+                                }
+                            }
                             Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                                 filtered.forEach { m ->
                                     Row(
@@ -503,6 +537,24 @@ fun ProvidersScreen(
                 ) { Text("Ajouter") }
             },
             dismissButton = { TextButton(onClick = viewModel::closeDiscovery) { Text("Fermer") } },
+        )
+    }
+
+    state.chainTestSummary?.let { summary ->
+        AlertDialog(
+            onDismissRequest = viewModel::clearChainSummary,
+            title = { Text("Résultat du test complet") },
+            text = {
+                Text(
+                    text = summary,
+                    style = MaterialTheme.typography.bodySmall,
+                    fontFamily = MonoFontFamily,
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = viewModel::clearChainSummary) { Text("Fermer") }
+            },
         )
     }
 }

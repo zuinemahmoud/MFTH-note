@@ -204,10 +204,11 @@ class AiClient(private val context: Context) {
             val out = streamCompletion(
                 provider = provider,
                 modelId = model.modelId,
-                systemPrompt = "Réponds uniquement par : OK",
-                userPrompt = "Test de connexion. Réponds OK.",
+                systemPrompt = "Réponds brièvement en un mot : OK",
+                userPrompt = "Test de connexion.",
                 timeoutSec = timeoutSec,
-                maxTokens = 16,
+                maxTokens = 128,
+                temperature = 0.0f,
                 handle = null,
                 onToken = {},
             )
@@ -233,6 +234,7 @@ class AiClient(private val context: Context) {
         userPrompt: String,
         timeoutSec: Int,
         maxTokens: Int = 4096,
+        temperature: Float? = null,
         handle: ActiveStreamHandle?,
         onToken: (String) -> Unit,
     ): String = withContext(Dispatchers.IO) {
@@ -255,6 +257,7 @@ class AiClient(private val context: Context) {
                 put("model", modelId)
                 put("stream", true)
                 put("max_tokens", maxTokens)
+                if (temperature != null) put("temperature", temperature.toDouble())
                 put("messages", buildJsonArray {
                     if (systemPrompt.isNotBlank()) {
                         add(buildJsonObject {
@@ -272,6 +275,7 @@ class AiClient(private val context: Context) {
                 put("model", modelId)
                 put("stream", true)
                 put("max_tokens", maxTokens)
+                if (temperature != null) put("temperature", temperature.coerceIn(0f, 1f).toDouble())
                 if (systemPrompt.isNotBlank()) {
                     put("system", systemPrompt)
                 }
@@ -311,6 +315,10 @@ class AiClient(private val context: Context) {
                 // Certains serveurs locaux renvoient du JSON non-streamé malgré stream=true
                 if (!contentType.contains("event-stream")) {
                     val fullBody = body.string()
+                    val maybeErr = extractEmbeddedError(fullBody)
+                    if (maybeErr != null) {
+                        throw AiCallException("Erreur renvoyée par le serveur : $maybeErr")
+                    }
                     val text = extractNonStreamingText(fullBody, provider.type)
                     if (text.isBlank()) {
                         throw AiCallException("Réponse vide ou illisible du modèle.")
@@ -389,6 +397,18 @@ class AiClient(private val context: Context) {
                 }
             }
         }.getOrDefault("")
+    }
+
+    private fun extractEmbeddedError(body: String): String? {
+        return runCatching {
+            val obj = json.parseToJsonElement(body).jsonObject
+            val errObj = obj["error"] ?: return null
+            when (errObj) {
+                is JsonObject -> errObj["message"]?.jsonPrimitive?.contentOrNull
+                is JsonPrimitive -> errObj.contentOrNull
+                else -> null
+            }?.takeIf { it.isNotBlank() }?.take(200)
+        }.getOrNull()
     }
 
     private fun extractNonStreamingText(body: String, type: ProviderType): String {

@@ -55,6 +55,16 @@ enum class ThemeMode(val labelFr: String) {
 }
 
 @Serializable
+enum class ThemePalette(val labelFr: String, val previewHex: Long, val subtitleFr: String) {
+    INDIGO("Indigo Éditorial", 0xFF2B3A67L, "Papier chaud & indigo"),
+    FOREST("Forêt Sauge", 0xFF1F6A52L, "Vert apaisant & minéral"),
+    OCEAN("Océan Profond", 0xFF0E6480L, "Bleu pétrole & cyan"),
+    AMBER("Ambre Studio", 0xFFB85D19L, "Sable chaud & terre cuite"),
+    PLUM("Prune Nocturne", 0xFF5E3F8CL, "Violet ardoise & or doux"),
+    MONO("Mono Carbone", 0xFF2E333CL, "Contraste sobre & net"),
+}
+
+@Serializable
 enum class FinalPromptLength(val labelFr: String, val guidance: String) {
     CONCISE("Concis", "Va droit à l'essentiel, dense et directement exploitable."),
     DETAILED("Détaillé", "Couvre chaque point de façon complète, structurée et précise."),

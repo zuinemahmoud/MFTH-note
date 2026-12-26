@@ -13,6 +13,7 @@ import com.example.data.model.DiscoveredModel
 import com.example.data.model.ProjectTemplateEntity
 import com.example.data.model.ProviderType
 import com.example.data.model.ThemeMode
+import com.example.data.model.ThemePalette
 import com.example.data.prefs.UserPrefs
 import com.example.data.security.CryptoManager
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -21,6 +22,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.Json
 import java.util.UUID
 
 data class SettingsUiState(
@@ -34,15 +36,27 @@ data class SettingsUiState(
     val discoveredModels: List<DiscoveredModel> = emptyList(),
     val discoveryResultMeta: DiscoverModelsResult? = null,
     val testingModelId: String? = null,
+    val isTestingChain: Boolean = false,
+    val chainTestSummary: String? = null,
+    val isOnline: Boolean = true,
     val statusMessage: String? = null,
 )
 
 class SettingsViewModel(private val container: AppContainer) : ViewModel() {
+    private val json = Json { ignoreUnknownKeys = true }
     private val discoveringProviderId = MutableStateFlow<String?>(null)
     private val discoveredModels = MutableStateFlow<List<DiscoveredModel>>(emptyList())
     private val discoveryMeta = MutableStateFlow<DiscoverModelsResult?>(null)
     private val testingModelId = MutableStateFlow<String?>(null)
+    private val isTestingChain = MutableStateFlow(false)
+    private val chainTestSummary = MutableStateFlow<String?>(null)
     private val statusMessage = MutableStateFlow<String?>(null)
+
+    private val chainFlow = combine(
+        isTestingChain,
+        chainTestSummary,
+        container.networkMonitor.isOnlineFlow,
+    ) { testing, sum, online -> Triple(testing, sum, online) }
 
     val uiState: StateFlow<SettingsUiState> = combine(
         container.prefs.prefsFlow,
@@ -54,9 +68,11 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
             container.plannerRepository.trashBlocks,
             discoveringProviderId,
             discoveredModels,
-            combine(discoveryMeta, testingModelId, statusMessage) { m, t, s -> Triple(m, t, s) },
-        ) { tpls, trash, discId, discList, (meta, testId, msg) ->
-            ExtraBundle(tpls, trash, discId, discList, meta, testId, msg)
+            combine(discoveryMeta, testingModelId, statusMessage, chainFlow) { m, t, s, c ->
+                MetaBundle(m, t, s, c)
+            },
+        ) { tpls, trash, discId, discList, meta ->
+            ExtraBundle(tpls, trash, discId, discList, meta)
         },
     ) { prefs, providers, models, actions, extra ->
         SettingsUiState(
@@ -68,35 +84,40 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
             trashBlocks = extra.trash,
             discoveringProviderId = extra.discId,
             discoveredModels = extra.discList,
-            discoveryResultMeta = extra.meta,
-            testingModelId = extra.testId,
-            statusMessage = extra.msg,
+            discoveryResultMeta = extra.meta.discMeta,
+            testingModelId = extra.meta.testId,
+            statusMessage = extra.meta.msg,
+            isTestingChain = extra.meta.chain.first,
+            chainTestSummary = extra.meta.chain.second,
+            isOnline = extra.meta.chain.third,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), SettingsUiState())
+
+    private data class MetaBundle(
+        val discMeta: DiscoverModelsResult?,
+        val testId: String?,
+        val msg: String?,
+        val chain: Triple<Boolean, String?, Boolean>,
+    )
 
     private data class ExtraBundle(
         val templates: List<ProjectTemplateEntity>,
         val trash: List<BlockEntity>,
         val discId: String?,
         val discList: List<DiscoveredModel>,
-        val meta: DiscoverModelsResult?,
-        val testId: String?,
-        val msg: String?,
+        val meta: MetaBundle,
     )
 
     fun clearMessage() { statusMessage.value = null }
+    fun clearChainSummary() { chainTestSummary.value = null }
 
-    fun setThemeMode(mode: ThemeMode) {
-        viewModelScope.launch { container.prefs.setThemeMode(mode) }
-    }
-
-    fun setAutoMarkSent(enabled: Boolean) {
-        viewModelScope.launch { container.prefs.setAutoMarkSentOnCopy(enabled) }
-    }
-
-    fun setTimeoutSec(sec: Int) {
-        viewModelScope.launch { container.prefs.setTimeoutSec(sec) }
-    }
+    fun setThemeMode(mode: ThemeMode) { viewModelScope.launch { container.prefs.setThemeMode(mode) } }
+    fun setThemePalette(palette: ThemePalette) { viewModelScope.launch { container.prefs.setThemePalette(palette) } }
+    fun setAutoMarkSent(enabled: Boolean) { viewModelScope.launch { container.prefs.setAutoMarkSentOnCopy(enabled) } }
+    fun setVibrateOnCopy(enabled: Boolean) { viewModelScope.launch { container.prefs.setVibrateOnCopy(enabled) } }
+    fun setTimeoutSec(sec: Int) { viewModelScope.launch { container.prefs.setTimeoutSec(sec) } }
+    fun setAiTemperature(temp: Float) { viewModelScope.launch { container.prefs.setAiTemperature(temp) } }
+    fun setAiMaxTokens(tokens: Int) { viewModelScope.launch { container.prefs.setAiMaxTokens(tokens) } }
 
     fun setPreferredModel(slot: AiActionSlot, modelId: String?) {
         viewModelScope.launch { container.prefs.setPreferredModel(slot, modelId) }
@@ -105,6 +126,12 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
     fun maskedKey(provider: AiProviderEntity): String {
         val plain = CryptoManager.decrypt(provider.encryptedApiKey)
         return CryptoManager.maskForDisplay(plain)
+    }
+
+    fun validateHeadersJson(raw: String): Boolean {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty() || trimmed == "{}") return true
+        return runCatching { json.decodeFromString<Map<String, String>>(trimmed) }.isSuccess
     }
 
     fun saveProvider(
@@ -116,6 +143,10 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
         customHeadersJson: String,
         onSaved: (AiProviderEntity) -> Unit = {},
     ) {
+        if (!validateHeadersJson(customHeadersJson)) {
+            statusMessage.value = "En-têtes personnalisés JSON invalides (format attendu : {\"Clé\":\"Valeur\"})."
+            return
+        }
         viewModelScope.launch {
             val saved = container.aiSettingsRepository.saveProvider(id, name, type, baseUrl, plainApiKey, customHeadersJson)
             statusMessage.value = "Fournisseur « ${saved.name} » enregistré (clé chiffrée Keystore)."
@@ -177,6 +208,12 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
+    fun selectAllDiscovered(filteredIds: Set<String>) {
+        discoveredModels.value = discoveredModels.value.map {
+            if (it.modelId in filteredIds) it.copy(selected = true) else it
+        }
+    }
+
     fun addSelectedDiscoveredModels() {
         val pId = discoveringProviderId.value ?: return
         val chosen = discoveredModels.value.filter { it.selected }
@@ -228,6 +265,41 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
             )
             statusMessage.value = "${model.displayName} : ${latencyAndMsg.second}"
             testingModelId.value = null
+        }
+    }
+
+    fun testAllActiveModels() {
+        val current = uiState.value
+        val providerMap = current.providers.filter { it.isEnabled }.associateBy { it.id }
+        val activeModels = current.models.filter { it.isEnabled && it.providerId in providerMap }
+        if (activeModels.isEmpty()) {
+            statusMessage.value = "Aucun modèle actif à tester."
+            return
+        }
+        isTestingChain.value = true
+        chainTestSummary.value = null
+        viewModelScope.launch {
+            val lines = mutableListOf<String>()
+            var okCount = 0
+            activeModels.forEach { m ->
+                val p = providerMap[m.providerId] ?: return@forEach
+                testingModelId.value = m.id
+                val (ok, latAndMsg) = container.aiClient.testModel(p, m, timeoutSec = 25)
+                if (ok) okCount++
+                container.aiSettingsRepository.updateModel(
+                    m.copy(
+                        lastTestSuccess = ok,
+                        lastTestLatencyMs = latAndMsg.first,
+                        lastTestMessage = latAndMsg.second,
+                        lastTestAt = System.currentTimeMillis(),
+                    )
+                )
+                val icon = if (ok) "OK" else "ÉCHEC"
+                lines.add("[$icon] ${m.displayName} (${p.name}) — ${latAndMsg.second}")
+            }
+            testingModelId.value = null
+            isTestingChain.value = false
+            chainTestSummary.value = "Bilan : $okCount/${activeModels.size} modèle(s) opérationnel(s)\n\n" + lines.joinToString("\n")
         }
     }
 

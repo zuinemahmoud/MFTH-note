@@ -55,7 +55,10 @@ class MainActivity : ComponentActivity() {
             val prefs by container.prefs.prefsFlow.collectAsStateWithLifecycle(
                 initialValue = com.example.data.prefs.UserPrefs()
             )
-            MfthTheme(themeMode = prefs.themeMode) {
+            MfthTheme(
+                themeMode = prefs.themeMode,
+                themePalette = prefs.themePalette,
+            ) {
                 MfthNavHost(
                     container = container,
                     pendingSharedText = sharedTextState,

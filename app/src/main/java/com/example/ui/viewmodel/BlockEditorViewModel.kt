@@ -3,6 +3,9 @@ package com.example.ui.viewmodel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.AppContainer
+import com.example.data.ai.ActiveStreamHandle
+import com.example.data.model.AiActionEntity
+import com.example.data.model.AiActionSlot
 import com.example.data.model.BlockEntity
 import com.example.data.model.BlockType
 import com.example.data.model.BlockVersionEntity
@@ -11,6 +14,8 @@ import com.example.data.model.SectionEntity
 import com.example.data.model.SendDestination
 import com.example.data.model.SendStatus
 import com.example.data.model.ValidityStatus
+import com.example.ui.components.AiStreamUiState
+import com.example.util.TokenEstimator
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -19,6 +24,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 data class BlockEditorUiState(
@@ -31,6 +37,9 @@ data class BlockEditorUiState(
     val tagsText: String = "",
     val sections: List<SectionEntity> = emptyList(),
     val versions: List<BlockVersionEntity> = emptyList(),
+    val actions: List<AiActionEntity> = emptyList(),
+    val isOnline: Boolean = true,
+    val aiStream: AiStreamUiState = AiStreamUiState(),
     val saveIndicator: String = "Sauvegarde auto prête",
 )
 
@@ -46,16 +55,28 @@ class BlockEditorViewModel(
     private val tagsText = MutableStateFlow("")
     private val initialized = MutableStateFlow(false)
     private val saveIndicator = MutableStateFlow("Sauvegardé")
+    private val aiStream = MutableStateFlow(AiStreamUiState())
+
     private var autoSaveJob: Job? = null
     private var baselineSnapshotted = false
+    private var activeHandle: ActiveStreamHandle? = null
+    private var lastSystemPrompt = ""
+    private var lastUserPrompt = ""
+    private var lastSlot = AiActionSlot.DEFAULT
+
+    private val aiBundle = combine(
+        container.aiSettingsRepository.actions,
+        container.networkMonitor.isOnlineFlow,
+        aiStream,
+    ) { acts, online, stream -> Triple(acts, online, stream) }
 
     val uiState: StateFlow<BlockEditorUiState> = combine(
         container.plannerRepository.observeBlock(blockId),
         container.plannerRepository.observeSections(projectId),
         container.plannerRepository.observeVersions(blockId),
         combine(title, content, type, sectionId, tagsText) { t, c, ty, s, tg -> EditorDraft(t, c, ty, s, tg) },
-        combine(initialized, saveIndicator) { init, ind -> init to ind },
-    ) { block, sections, versions, draft, (isInit, ind) ->
+        combine(initialized, saveIndicator, aiBundle) { init, ind, ai -> Triple(init, ind, ai) },
+    ) { block, sections, versions, draft, (isInit, ind, ai) ->
         if (block != null && !isInit) {
             title.value = block.title
             content.value = block.content
@@ -74,6 +95,9 @@ class BlockEditorViewModel(
             tagsText = draft.tagsText,
             sections = sections,
             versions = versions,
+            actions = ai.first,
+            isOnline = ai.second,
+            aiStream = ai.third,
             saveIndicator = ind,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), BlockEditorUiState())
@@ -96,7 +120,7 @@ class BlockEditorViewModel(
         saveIndicator.value = "Modification…"
         autoSaveJob?.cancel()
         autoSaveJob = viewModelScope.launch {
-            delay(500L)
+            delay(450L)
             persistNow()
         }
     }
@@ -104,13 +128,23 @@ class BlockEditorViewModel(
     fun persistNow(onComplete: (() -> Unit)? = null) {
         autoSaveJob?.cancel()
         viewModelScope.launch {
-            val current = container.plannerRepository.observeBlock(blockId).first() ?: return@launch
+            if (!initialized.value) {
+                onComplete?.invoke()
+                return@launch
+            }
+            val current = container.plannerRepository.observeBlock(blockId).first() ?: run {
+                onComplete?.invoke()
+                return@launch
+            }
+            val resolvedTitle = title.value.trim().ifBlank {
+                TokenEstimator.autoTitleFromText(content.value).ifBlank { current.title }
+            }
             val shouldSnapshot = !baselineSnapshotted &&
-                (current.content != content.value || current.title != title.value)
+                (current.content != content.value || current.title != resolvedTitle)
             val tagsCsv = tagsText.value.split(",").map { it.trim() }.filter { it.isNotEmpty() }.distinct().joinToString(",")
             container.plannerRepository.saveBlockWithVersion(
                 updated = current.copy(
-                    title = title.value.trim().ifBlank { current.title },
+                    title = resolvedTitle,
                     content = content.value,
                     type = type.value,
                     sectionId = sectionId.value ?: current.sectionId,
@@ -126,20 +160,17 @@ class BlockEditorViewModel(
     }
 
     fun setSendStatus(status: SendStatus, destination: SendDestination = SendDestination.GEMINI_STUDIO) {
-        val block = uiState.value.block ?: return
         viewModelScope.launch {
-            container.plannerRepository.updateSendStatus(block, status, destination)
+            container.plannerRepository.updateStatuses(blockId, sendStatus = status, sendDestination = destination)
         }
     }
 
     fun setValidity(status: ValidityStatus) {
-        val block = uiState.value.block ?: return
-        viewModelScope.launch { container.plannerRepository.setValidity(block, status) }
+        viewModelScope.launch { container.plannerRepository.updateStatuses(blockId, validityStatus = status) }
     }
 
     fun setProgress(status: ProgressStatus) {
-        val block = uiState.value.block ?: return
-        viewModelScope.launch { container.plannerRepository.setProgress(block, status) }
+        viewModelScope.launch { container.plannerRepository.updateStatuses(blockId, progressStatus = status) }
     }
 
     fun restoreVersion(version: BlockVersionEntity) {
@@ -149,6 +180,115 @@ class BlockEditorViewModel(
             content.value = version.content
             saveIndicator.value = "Version restaurée"
         }
+    }
+
+    fun runAiAction(action: AiActionEntity) {
+        val text = content.value
+        if (text.isBlank()) return
+        lastSystemPrompt = action.instruction
+        lastUserPrompt = text
+        lastSlot = AiActionSlot.entries.firstOrNull { it.key == action.preferredSlot } ?: AiActionSlot.DEFAULT
+        launchAiStream(action.name, text, emptySet())
+    }
+
+    fun runCustomAi(instruction: String) {
+        val text = content.value
+        if (text.isBlank() || instruction.isBlank()) return
+        lastSystemPrompt = "${instruction.trim()}\nRéponds clairement en français."
+        lastUserPrompt = text
+        lastSlot = AiActionSlot.DEFAULT
+        launchAiStream("Instruction rapide", text, emptySet())
+    }
+
+    private fun launchAiStream(label: String, original: String, skip: Set<String>) {
+        activeHandle?.cancel()
+        val handle = ActiveStreamHandle()
+        activeHandle = handle
+        aiStream.value = AiStreamUiState(
+            isVisible = true,
+            title = label,
+            originalText = original,
+            isStreaming = true,
+            statusLine = "Préparation…",
+            targetBlockIds = listOf(blockId),
+        )
+        viewModelScope.launch {
+            val res = container.aiOrchestrator.runWithFallback(
+                slot = lastSlot,
+                systemPrompt = lastSystemPrompt,
+                userPrompt = lastUserPrompt,
+                handle = handle,
+                skipModelIds = skip,
+                onAttemptChanged = { modelLabel, log ->
+                    aiStream.update { it.copy(statusLine = "Appel : $modelLabel…", attemptLog = log) }
+                },
+                onToken = { chunk ->
+                    aiStream.update { it.copy(streamedText = it.streamedText + chunk) }
+                },
+                onResetPartial = { aiStream.update { it.copy(streamedText = "") } },
+            )
+            aiStream.update { cur ->
+                cur.copy(
+                    isStreaming = false,
+                    streamedText = if (res.text.isNotBlank()) res.text else cur.streamedText,
+                    modelUsedLabel = res.modelUsedLabel,
+                    lastModelEntityId = res.modelEntityId,
+                    attemptLog = res.attemptLog,
+                    isPartialCut = res.isPartialCut,
+                    errorFr = res.errorFr,
+                )
+            }
+        }
+    }
+
+    fun stopAiStream() {
+        activeHandle?.cancel()
+        aiStream.update { it.copy(isStreaming = false, statusLine = "Arrêté") }
+    }
+
+    fun retryAiStream(skipLast: Boolean) {
+        val cur = aiStream.value
+        val skip = if (skipLast && cur.lastModelEntityId.isNotBlank()) setOf(cur.lastModelEntityId) else emptySet()
+        launchAiStream(cur.title, cur.originalText, skip)
+    }
+
+    fun applyAiReplace(newText: String) {
+        val cleaned = newText.trim()
+        if (cleaned.isBlank()) return
+        viewModelScope.launch {
+            val current = container.plannerRepository.observeBlock(blockId).first() ?: return@launch
+            container.plannerRepository.saveBlockWithVersion(
+                updated = current.copy(content = cleaned),
+                saveVersionSnapshot = true,
+                versionReason = "Avant IA : ${aiStream.value.title}",
+            )
+            content.value = cleaned
+            saveIndicator.value = "Remplacé (ancienne version conservée)"
+            dismissAiStream()
+        }
+    }
+
+    fun applyAiSaveAsNew(newText: String, onDone: (String) -> Unit) {
+        val cleaned = newText.trim()
+        if (cleaned.isBlank()) return
+        viewModelScope.launch {
+            container.plannerRepository.createBlock(
+                projectId = projectId,
+                sectionId = sectionId.value,
+                title = "${aiStream.value.title} — ${title.value}".take(60),
+                content = cleaned,
+                type = BlockType.AI_RESPONSE,
+                tags = listOf("ia"),
+                isCollapsed = false,
+            )
+            dismissAiStream()
+            onDone("Nouveau bloc créé.")
+        }
+    }
+
+    fun dismissAiStream() {
+        activeHandle?.cancel()
+        aiStream.value = AiStreamUiState()
     }
 
     fun deleteBlock(onDeleted: () -> Unit) {

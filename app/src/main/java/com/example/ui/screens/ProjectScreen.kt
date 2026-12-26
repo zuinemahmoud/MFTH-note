@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -27,6 +28,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.BarChart
+import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.BookmarkAdd
 import androidx.compose.material.icons.outlined.CallSplit
 import androidx.compose.material.icons.outlined.Chat
@@ -40,8 +43,10 @@ import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.FilterList
+import androidx.compose.material.icons.outlined.HelpOutline
 import androidx.compose.material.icons.outlined.Merge
 import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.SelectAll
 import androidx.compose.material.icons.outlined.Send
@@ -87,7 +92,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.example.data.model.AiActionEntity
 import com.example.data.model.BlockEntity
 import com.example.data.model.BlockFilter
 import com.example.data.model.BlockType
@@ -102,6 +106,11 @@ import com.example.ui.components.ColorDotPicker
 import com.example.ui.components.ConfirmDangerDialog
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.OfflineBanner
+import com.example.ui.components.ProjectStatsDialog
+import com.example.ui.components.QuickActionItem
+import com.example.ui.components.QuickActionsSheet
+import com.example.ui.components.QuickHelpDialog
+import com.example.ui.components.QuickThemeSheet
 import com.example.ui.components.SectionDotHeader
 import com.example.ui.theme.AccentPalette
 import com.example.ui.viewmodel.ProjectViewModel
@@ -135,6 +144,11 @@ fun ProjectScreen(
     var showSendDestFor by remember { mutableStateOf<BlockEntity?>(null) }
     var showBulkStatusSheet by remember { mutableStateOf(false) }
     var showSaveTemplateDialog by remember { mutableStateOf(false) }
+    var showStatsDialog by remember { mutableStateOf(false) }
+    var showQuickActions by remember { mutableStateOf(false) }
+    var showThemeSheet by remember { mutableStateOf(false) }
+    var showHelpDialog by remember { mutableStateOf(false) }
+    var showEditProject by remember { mutableStateOf(false) }
     var duplicatePendingText by remember { mutableStateOf<String?>(null) }
 
     val isSelectionMode = state.selectedBlockIds.isNotEmpty()
@@ -145,7 +159,7 @@ fun ProjectScreen(
     }
 
     fun copySingleBlock(block: BlockEntity) {
-        ClipboardHelper.copyText(context, block.title, block.content, vibrate = true)
+        ClipboardHelper.copyText(context, block.title, block.content, vibrate = state.prefs.vibrateOnCopy)
         if (state.autoMarkSentOnCopy) {
             viewModel.markSent(block, true)
             showToast("Copié et marqué comme envoyé.")
@@ -180,7 +194,7 @@ fun ProjectScreen(
                         }
                         IconButton(onClick = {
                             val chosen = state.blocks.filter { it.id in state.selectedBlockIds }
-                            ClipboardHelper.copyText(context, "Sélection", viewModel.formatBlocksForCopy(chosen))
+                            ClipboardHelper.copyText(context, "Sélection", viewModel.formatBlocksForCopy(chosen), vibrate = state.prefs.vibrateOnCopy)
                             showToast("${chosen.size} bloc(s) copiés ensemble.")
                         }) {
                             Icon(Icons.Outlined.ContentCopy, contentDescription = "Copier ensemble")
@@ -201,25 +215,25 @@ fun ProjectScreen(
                         }
                     },
                     title = {
-                        Column {
+                        Column(modifier = Modifier.clickable { showEditProject = true }) {
                             Text(
                                 text = project?.name ?: "Projet",
                                 style = MaterialTheme.typography.titleLarge,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
-                            if (!project?.objective.isNullOrBlank()) {
-                                Text(
-                                    text = project!!.objective,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
+                            Text(
+                                text = "${state.allBlocksUnfiltered.size} bloc(s) · ${state.sections.size} rubrique(s)",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                            )
                         }
                     },
                     actions = {
+                        IconButton(onClick = { showQuickActions = true }, modifier = Modifier.testTag("project_quick_actions_button")) {
+                            Icon(Icons.Outlined.Bolt, contentDescription = "Actions rapides", tint = MaterialTheme.colorScheme.tertiary)
+                        }
                         IconButton(onClick = { showSearch = !showSearch }, modifier = Modifier.testTag("project_search_toggle")) {
                             Icon(Icons.Outlined.Search, contentDescription = "Rechercher")
                         }
@@ -235,6 +249,16 @@ fun ProjectScreen(
                                 Icon(Icons.Outlined.MoreVert, contentDescription = "Plus d'options")
                             }
                             DropdownMenu(expanded = showMoreMenu, onDismissRequest = { showMoreMenu = false }) {
+                                DropdownMenuItem(
+                                    text = { Text("Modifier le projet") },
+                                    leadingIcon = { Icon(Icons.Outlined.Edit, contentDescription = null) },
+                                    onClick = { showMoreMenu = false; showEditProject = true },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Statistiques") },
+                                    leadingIcon = { Icon(Icons.Outlined.BarChart, contentDescription = null) },
+                                    onClick = { showMoreMenu = false; showStatsDialog = true },
+                                )
                                 DropdownMenuItem(
                                     text = { Text("Tout réduire") },
                                     leadingIcon = { Icon(Icons.Outlined.UnfoldLess, contentDescription = null) },
@@ -260,7 +284,7 @@ fun ProjectScreen(
                                     leadingIcon = { Icon(Icons.Outlined.ContentCopy, contentDescription = null) },
                                     onClick = {
                                         showMoreMenu = false
-                                        ClipboardHelper.copyText(context, project?.name ?: "Projet", viewModel.formatProjectForCopy())
+                                        ClipboardHelper.copyText(context, project?.name ?: "Projet", viewModel.formatProjectForCopy(), vibrate = state.prefs.vibrateOnCopy)
                                         showToast("Projet copié.")
                                     },
                                 )
@@ -330,7 +354,6 @@ fun ProjectScreen(
                     }
                 }
             } else {
-                // Barre d'action rapide utilisable d'une seule main
                 Surface(
                     tonalElevation = 4.dp,
                     shadowElevation = 6.dp,
@@ -352,9 +375,8 @@ fun ProjectScreen(
                                     showToast("Presse-papiers vide.")
                                 } else {
                                     viewModel.checkDuplicate(text) { isDup ->
-                                        if (isDup) {
-                                            duplicatePendingText = text
-                                        } else {
+                                        if (isDup) duplicatePendingText = text
+                                        else {
                                             viewModel.createBlock(null, "", text, BlockType.NOTE, emptyList())
                                             showToast("Collé dans Boîte de réception !")
                                         }
@@ -427,27 +449,74 @@ fun ProjectScreen(
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(bottom = 8.dp)
+                        .padding(bottom = 6.dp)
                         .testTag("project_search_input"),
                 )
             }
 
-            if (state.filter.isActive) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text(
-                        text = "${state.filter.activeCount} filtre(s) actif(s) · ${state.blocks.size} bloc(s)",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary,
+            // Puces de filtres rapides en 1 toucher
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 6.dp),
+            ) {
+                item {
+                    FilterChip(
+                        selected = !state.filter.isActive,
+                        onClick = viewModel::clearFilters,
+                        label = { Text("Tous (${state.allBlocksUnfiltered.size})") },
                     )
-                    TextButton(onClick = viewModel::clearFilters) {
-                        Text("Réinitialiser")
-                    }
+                }
+                item {
+                    val active = state.filter.sendStatuses == setOf(SendStatus.NOT_SENT)
+                    FilterChip(
+                        selected = active,
+                        onClick = {
+                            viewModel.updateFilter(if (active) BlockFilter() else BlockFilter(sendStatuses = setOf(SendStatus.NOT_SENT)))
+                        },
+                        label = { Text("Non envoyés") },
+                    )
+                }
+                item {
+                    val active = state.filter.validityStatuses == setOf(ValidityStatus.TO_VERIFY)
+                    FilterChip(
+                        selected = active,
+                        onClick = {
+                            viewModel.updateFilter(if (active) BlockFilter() else BlockFilter(validityStatuses = setOf(ValidityStatus.TO_VERIFY)))
+                        },
+                        label = { Text("À vérifier") },
+                    )
+                }
+                item {
+                    val active = state.filter.onlyModifiedSinceSent
+                    FilterChip(
+                        selected = active,
+                        onClick = {
+                            viewModel.updateFilter(if (active) BlockFilter() else BlockFilter(onlyModifiedSinceSent = true))
+                        },
+                        label = { Text("Modifiés") },
+                    )
+                }
+                item {
+                    val active = state.filter.validityStatuses == setOf(ValidityStatus.VALID)
+                    FilterChip(
+                        selected = active,
+                        onClick = {
+                            viewModel.updateFilter(if (active) BlockFilter() else BlockFilter(validityStatuses = setOf(ValidityStatus.VALID)))
+                        },
+                        label = { Text("Valides") },
+                    )
+                }
+                item {
+                    val active = state.filter.progressStatuses == setOf(ProgressStatus.TODO)
+                    FilterChip(
+                        selected = active,
+                        onClick = {
+                            viewModel.updateFilter(if (active) BlockFilter() else BlockFilter(progressStatuses = setOf(ProgressStatus.TODO)))
+                        },
+                        label = { Text("À faire") },
+                    )
                 }
             }
 
@@ -456,7 +525,7 @@ fun ProjectScreen(
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
-                contentPadding = PaddingValues(top = 4.dp, bottom = 24.dp),
+                contentPadding = PaddingValues(top = 2.dp, bottom = 24.dp),
             ) {
                 if (state.blocks.isEmpty() && state.filter.isActive) {
                     item {
@@ -483,7 +552,7 @@ fun ProjectScreen(
                                 Row {
                                     if (secBlocks.isNotEmpty()) {
                                         IconButton(onClick = {
-                                            ClipboardHelper.copyText(context, section.name, viewModel.formatSectionForCopy(section.id))
+                                            ClipboardHelper.copyText(context, section.name, viewModel.formatSectionForCopy(section.id), vibrate = state.prefs.vibrateOnCopy)
                                             showToast("Rubrique « ${section.name} » copiée.")
                                         }) {
                                             Icon(Icons.Outlined.ContentCopy, contentDescription = "Copier la rubrique", modifier = Modifier.size(18.dp))
@@ -548,11 +617,8 @@ fun ProjectScreen(
                                     onShare = { ClipboardHelper.shareText(context, block.title, block.content) },
                                     onDelete = { showDeleteConfirm = setOf(block.id) },
                                     onCycleSend = {
-                                        if (block.sendStatus == SendStatus.SENT) {
-                                            viewModel.markSent(block, false)
-                                        } else {
-                                            showSendDestFor = block
-                                        }
+                                        if (block.sendStatus == SendStatus.SENT) viewModel.markSent(block, false)
+                                        else showSendDestFor = block
                                     },
                                     onCycleValidity = { viewModel.cycleValidity(block) },
                                     onCycleProgress = { viewModel.cycleProgress(block) },
@@ -570,12 +636,78 @@ fun ProjectScreen(
         }
     }
 
-    // Alerte doublon au collage
+    if (showQuickActions) {
+        QuickActionsSheet(
+            title = "Actions rapides — Projet",
+            actions = listOf(
+                QuickActionItem(Icons.Outlined.AutoAwesome, "Prompt final", "Assembler tout le projet") {
+                    showFinalPromptSheet = true
+                },
+                QuickActionItem(Icons.Outlined.CallSplit, "Découper avec l'IA", "Coller un long texte brut") {
+                    showSplitDialog = true
+                },
+                QuickActionItem(Icons.Outlined.Chat, "Assistant IA", "Planifier & réorganiser") {
+                    onOpenAssistant()
+                },
+                QuickActionItem(Icons.Outlined.BarChart, "Statistiques", "Tokens, mots et statuts") {
+                    showStatsDialog = true
+                },
+                QuickActionItem(Icons.Outlined.UnfoldLess, "Tout réduire", "Vue compacte") {
+                    viewModel.setAllCollapsed(true)
+                },
+                QuickActionItem(Icons.Outlined.UnfoldMore, "Tout agrandir", "Vue détaillée") {
+                    viewModel.setAllCollapsed(false)
+                },
+                QuickActionItem(Icons.Outlined.Palette, "Changer de thème", "6 palettes clair / sombre") {
+                    showThemeSheet = true
+                },
+                QuickActionItem(Icons.Outlined.HelpOutline, "Guide rapide", "Astuces & raccourcis") {
+                    showHelpDialog = true
+                },
+            ),
+            onDismiss = { showQuickActions = false },
+        )
+    }
+
+    if (showStatsDialog) {
+        ProjectStatsDialog(
+            projectName = project?.name ?: "Projet",
+            blocks = state.allBlocksUnfiltered,
+            onDismiss = { showStatsDialog = false },
+        )
+    }
+
+    if (showThemeSheet) {
+        QuickThemeSheet(
+            currentMode = state.prefs.themeMode,
+            currentPalette = state.prefs.themePalette,
+            onSelectMode = viewModel::setThemeMode,
+            onSelectPalette = viewModel::setThemePalette,
+            onDismiss = { showThemeSheet = false },
+        )
+    }
+
+    if (showHelpDialog) {
+        QuickHelpDialog(onDismiss = { showHelpDialog = false })
+    }
+
+    if (showEditProject && project != null) {
+        ProjectFormDialog(
+            existing = project,
+            templates = emptyList(),
+            onDismiss = { showEditProject = false },
+            onSave = { name, obj, icon, color, _ ->
+                viewModel.updateProject(name, obj, icon, color)
+                showEditProject = false
+            },
+        )
+    }
+
     duplicatePendingText?.let { dupText ->
         AlertDialog(
             onDismissRequest = { duplicatePendingText = null },
             title = { Text("Contenu déjà présent") },
-            text = { Text("Un bloc contenant exactement ce texte existe déjà dans ce projet. Voulez-vous tout de même l'ajouter ?") },
+            text = { Text("Un bloc contenant exactement (ou presque) ce texte existe déjà dans ce projet. Voulez-vous tout de même l'ajouter ?") },
             confirmButton = {
                 Button(onClick = {
                     viewModel.createBlock(null, "", dupText, BlockType.NOTE, emptyList())
@@ -589,7 +721,6 @@ fun ProjectScreen(
         )
     }
 
-    // Dialogue Nouveau Bloc
     if (showNewBlockDialog) {
         NewBlockDialog(
             sections = state.sections,
@@ -601,7 +732,6 @@ fun ProjectScreen(
         )
     }
 
-    // Dialogue Nouvelle Rubrique / Édition
     if (showNewSectionDialog) {
         SectionEditDialog(
             existing = null,
@@ -630,7 +760,6 @@ fun ProjectScreen(
         )
     }
 
-    // Déplacer vers une rubrique
     showMoveTargets?.let { ids ->
         AlertDialog(
             onDismissRequest = { showMoveTargets = null },
@@ -665,7 +794,6 @@ fun ProjectScreen(
         )
     }
 
-    // Confirmation suppression vers corbeille
     showDeleteConfirm?.let { ids ->
         ConfirmDangerDialog(
             title = "Déplacer vers la corbeille ?",
@@ -680,7 +808,6 @@ fun ProjectScreen(
         )
     }
 
-    // Choix destination d'envoi
     showSendDestFor?.let { block ->
         AlertDialog(
             onDismissRequest = { showSendDestFor = null },
@@ -709,8 +836,9 @@ fun ProjectScreen(
         )
     }
 
-    // Sélecteur d'action IA
+    // Sélecteur d'action IA enrichi + champ instruction rapide personnalisée
     showAiPickerFor?.let { targets ->
+        var customInstruction by remember { mutableStateOf("") }
         ModalBottomSheet(
             onDismissRequest = { showAiPickerFor = null },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -718,19 +846,42 @@ fun ProjectScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .navigationBarsPadding()
                     .padding(horizontal = 16.dp)
                     .padding(bottom = 24.dp)
                     .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Text(
                     text = "Actions IA (${targets.size} bloc(s))",
                     style = MaterialTheme.typography.titleLarge,
-                    modifier = Modifier.padding(bottom = 6.dp),
+                    modifier = Modifier.padding(bottom = 4.dp),
                 )
                 if (!state.isOnline) {
-                    OfflineBanner(modifier = Modifier.padding(bottom = 8.dp))
+                    OfflineBanner(modifier = Modifier.padding(bottom = 6.dp))
                 }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    OutlinedTextField(
+                        value = customInstruction,
+                        onValueChange = { customInstruction = it },
+                        placeholder = { Text("Instruction rapide libre…") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Button(
+                        onClick = {
+                            val instr = customInstruction.trim()
+                            showAiPickerFor = null
+                            viewModel.runCustomAiInstruction(instr, targets)
+                        },
+                        enabled = customInstruction.isNotBlank(),
+                    ) { Text("Go") }
+                }
+                HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
                 state.actions.forEach { action ->
                     Surface(
                         shape = RoundedCornerShape(12.dp),
@@ -765,7 +916,6 @@ fun ProjectScreen(
         }
     }
 
-    // Feuille de filtres combinables
     if (showFilterSheet) {
         FilterBottomSheet(
             current = state.filter,
@@ -778,12 +928,12 @@ fun ProjectScreen(
         )
     }
 
-    // Changement de statuts groupé
     if (showBulkStatusSheet) {
         ModalBottomSheet(onDismissRequest = { showBulkStatusSheet = false }) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .navigationBarsPadding()
                     .padding(horizontal = 16.dp)
                     .padding(bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -807,7 +957,6 @@ fun ProjectScreen(
         }
     }
 
-    // Enregistrer comme modèle
     if (showSaveTemplateDialog) {
         var tplName by remember { mutableStateOf(project?.name.orEmpty()) }
         var tplDesc by remember { mutableStateOf(project?.objective.orEmpty()) }
@@ -853,10 +1002,15 @@ fun ProjectScreen(
     AiStreamBottomSheet(
         state = state.aiStream,
         onStop = viewModel::stopAiStream,
-        onReplace = { viewModel.applyAiReplace(); showToast("Bloc mis à jour (ancienne version conservée).") },
-        onSaveAsNew = { viewModel.applyAiSaveAsNew { msg -> showToast(msg) } },
-        onCopy = {
-            ClipboardHelper.copyText(context, state.aiStream.title, state.aiStream.streamedText)
+        onReplace = { edited ->
+            viewModel.applyAiReplace(edited)
+            showToast("Bloc mis à jour (ancienne version conservée).")
+        },
+        onSaveAsNew = { edited ->
+            viewModel.applyAiSaveAsNew(edited) { msg -> showToast(msg) }
+        },
+        onCopy = { edited ->
+            ClipboardHelper.copyText(context, state.aiStream.title, edited, vibrate = state.prefs.vibrateOnCopy)
             showToast("Réponse copiée.")
         },
         onRetryNext = { viewModel.retryAiStream(skipLastModel = true) },
@@ -967,6 +1121,7 @@ private fun FilterBottomSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .navigationBarsPadding()
                 .padding(horizontal = 16.dp)
                 .padding(bottom = 24.dp)
                 .verticalScroll(rememberScrollState()),
@@ -1038,10 +1193,7 @@ private fun FilterBottomSheet(
 
             HorizontalDivider()
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(
-                    onClick = { onApply(BlockFilter()) },
-                    modifier = Modifier.weight(1f),
-                ) { Text("Tout effacer") }
+                OutlinedButton(onClick = { onApply(BlockFilter()) }, modifier = Modifier.weight(1f)) { Text("Tout effacer") }
                 Button(
                     onClick = { onApply(BlockFilter(sendSet, validSet, progSet, typeSet, tagSet, onlyMod)) },
                     modifier = Modifier.weight(1f),

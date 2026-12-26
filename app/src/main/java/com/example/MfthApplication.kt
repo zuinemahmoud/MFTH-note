@@ -37,6 +37,7 @@ class AppContainer(application: Application) {
     )
     val aiClient = AiClient(application)
     val aiOrchestrator = AiOrchestrator(aiClient, aiSettingsRepository, prefs)
+    val networkMonitor = com.example.util.NetworkMonitor(application)
 
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 

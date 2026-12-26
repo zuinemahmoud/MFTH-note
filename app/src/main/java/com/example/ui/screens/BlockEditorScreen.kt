@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -19,11 +20,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Restore
 import androidx.compose.material.icons.outlined.Save
+import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -56,8 +59,10 @@ import com.example.data.model.BlockType
 import com.example.data.model.ProgressStatus
 import com.example.data.model.SendStatus
 import com.example.data.model.ValidityStatus
+import com.example.ui.components.AiStreamBottomSheet
 import com.example.ui.components.ConfirmDangerDialog
 import com.example.ui.components.ModifiedSinceSentBadge
+import com.example.ui.components.OfflineBanner
 import com.example.ui.components.ProgressStatusPill
 import com.example.ui.components.SendStatusPill
 import com.example.ui.components.ValidityStatusPill
@@ -80,6 +85,12 @@ fun BlockEditorScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     var showHistory by remember { mutableStateOf(false) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
+    var showAiSheet by remember { mutableStateOf(false) }
+
+    // Sauvegarde automatique garantie même via le geste Retour système
+    BackHandler {
+        viewModel.persistNow { onBack() }
+    }
 
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -104,6 +115,12 @@ fun BlockEditorScreen(
                     }
                 },
                 actions = {
+                    IconButton(
+                        onClick = { showAiSheet = true },
+                        modifier = Modifier.testTag("editor_ai_button"),
+                    ) {
+                        Icon(Icons.Outlined.AutoAwesome, contentDescription = "Actions IA", tint = MaterialTheme.colorScheme.secondary)
+                    }
                     IconButton(onClick = {
                         ClipboardHelper.copyText(context, state.title, state.content)
                         scope.launch { snackbarHostState.showSnackbar("Texte copié.") }
@@ -254,6 +271,73 @@ fun BlockEditorScreen(
         }
     }
 
+    if (showAiSheet) {
+        var customInstruction by remember { mutableStateOf("") }
+        ModalBottomSheet(
+            onDismissRequest = { showAiSheet = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = 24.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text("Actions IA sur ce bloc", style = MaterialTheme.typography.titleLarge)
+                if (!state.isOnline) OfflineBanner(modifier = Modifier.padding(vertical = 4.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    OutlinedTextField(
+                        value = customInstruction,
+                        onValueChange = { customInstruction = it },
+                        placeholder = { Text("Instruction rapide libre…") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Button(
+                        onClick = {
+                            val instr = customInstruction.trim()
+                            showAiSheet = false
+                            viewModel.runCustomAi(instr)
+                        },
+                        enabled = customInstruction.isNotBlank() && state.content.isNotBlank(),
+                    ) { Text("Go") }
+                }
+                HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                state.actions.forEach { act ->
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                showAiSheet = false
+                                viewModel.runAiAction(act)
+                            },
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(Icons.Outlined.AutoAwesome, contentDescription = null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(act.name, style = MaterialTheme.typography.titleSmall)
+                                Text(act.instruction, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     if (showHistory) {
         ModalBottomSheet(
             onDismissRequest = { showHistory = false },
@@ -262,6 +346,7 @@ fun BlockEditorScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .navigationBarsPadding()
                     .padding(horizontal = 16.dp)
                     .padding(bottom = 24.dp)
                     .verticalScroll(rememberScrollState()),
@@ -327,4 +412,25 @@ fun BlockEditorScreen(
             onDismiss = { showDeleteConfirm = false },
         )
     }
+
+    AiStreamBottomSheet(
+        state = state.aiStream,
+        onStop = viewModel::stopAiStream,
+        onReplace = { edited ->
+            viewModel.applyAiReplace(edited)
+            scope.launch { snackbarHostState.showSnackbar("Texte remplacé (ancienne version conservée).") }
+        },
+        onSaveAsNew = { edited ->
+            viewModel.applyAiSaveAsNew(edited) { msg ->
+                scope.launch { snackbarHostState.showSnackbar(msg) }
+            }
+        },
+        onCopy = { edited ->
+            ClipboardHelper.copyText(context, state.aiStream.title, edited)
+            scope.launch { snackbarHostState.showSnackbar("Réponse copiée.") }
+        },
+        onRetryNext = { viewModel.retryAiStream(skipLast = true) },
+        onRetrySame = { viewModel.retryAiStream(skipLast = false) },
+        onDismiss = viewModel::dismissAiStream,
+    )
 }

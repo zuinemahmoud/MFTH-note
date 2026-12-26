@@ -10,8 +10,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -100,13 +102,13 @@ fun BlockCard(
         border = BorderStroke(if (isSelected) 2.dp else 1.dp, borderColor),
         elevation = CardDefaults.cardElevation(defaultElevation = if (block.isCollapsed) 0.5.dp else 2.dp),
     ) {
-        Row(modifier = Modifier.fillMaxWidth()) {
-            // Liseré couleur latéral style post-it intelligent
+        Row(modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
+            // Liseré couleur latéral style post-it intelligent (hauteur complète fluide)
             Box(
                 modifier = Modifier
-                    .width(4.dp)
-                    .height(if (block.isCollapsed) 76.dp else 120.dp)
-                    .background(accentColor.copy(alpha = 0.85f)),
+                    .width(5.dp)
+                    .fillMaxHeight()
+                    .background(accentColor.copy(alpha = 0.88f)),
             )
 
             Column(

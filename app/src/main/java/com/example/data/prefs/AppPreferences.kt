@@ -5,11 +5,13 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.data.model.AiActionSlot
 import com.example.data.model.ThemeMode
+import com.example.data.model.ThemePalette
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.encodeToString
@@ -19,10 +21,14 @@ private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(na
 
 data class UserPrefs(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val themePalette: ThemePalette = ThemePalette.INDIGO,
     val autoMarkSentOnCopy: Boolean = false,
     val defaultTimeoutSec: Int = 60,
+    val aiTemperature: Float = 0.4f,
+    val aiMaxTokens: Int = 4096,
     val preferredModelsBySlot: Map<String, String> = emptyMap(),
     val lastProjectId: String? = null,
+    val vibrateOnCopy: Boolean = true,
 )
 
 class AppPreferences(private val context: Context) {
@@ -30,8 +36,12 @@ class AppPreferences(private val context: Context) {
 
     private object Keys {
         val THEME_MODE = stringPreferencesKey("theme_mode")
+        val THEME_PALETTE = stringPreferencesKey("theme_palette")
         val AUTO_MARK_SENT = booleanPreferencesKey("auto_mark_sent_on_copy")
+        val VIBRATE_ON_COPY = booleanPreferencesKey("vibrate_on_copy")
         val TIMEOUT_SEC = intPreferencesKey("default_timeout_sec")
+        val AI_TEMPERATURE = floatPreferencesKey("ai_temperature")
+        val AI_MAX_TOKENS = intPreferencesKey("ai_max_tokens")
         val PREFERRED_MODELS = stringPreferencesKey("preferred_models_json")
         val LAST_PROJECT_ID = stringPreferencesKey("last_project_id")
     }
@@ -40,6 +50,10 @@ class AppPreferences(private val context: Context) {
         val theme = prefs[Keys.THEME_MODE]?.let { name ->
             ThemeMode.entries.firstOrNull { it.name == name }
         } ?: ThemeMode.SYSTEM
+
+        val palette = prefs[Keys.THEME_PALETTE]?.let { name ->
+            ThemePalette.entries.firstOrNull { it.name == name }
+        } ?: ThemePalette.INDIGO
 
         val preferredJson = prefs[Keys.PREFERRED_MODELS].orEmpty()
         val preferredMap = if (preferredJson.isBlank()) {
@@ -51,8 +65,12 @@ class AppPreferences(private val context: Context) {
 
         UserPrefs(
             themeMode = theme,
+            themePalette = palette,
             autoMarkSentOnCopy = prefs[Keys.AUTO_MARK_SENT] ?: false,
+            vibrateOnCopy = prefs[Keys.VIBRATE_ON_COPY] ?: true,
             defaultTimeoutSec = (prefs[Keys.TIMEOUT_SEC] ?: 60).coerceIn(10, 300),
+            aiTemperature = (prefs[Keys.AI_TEMPERATURE] ?: 0.4f).coerceIn(0f, 1.5f),
+            aiMaxTokens = (prefs[Keys.AI_MAX_TOKENS] ?: 4096).coerceIn(512, 16384),
             preferredModelsBySlot = preferredMap,
             lastProjectId = prefs[Keys.LAST_PROJECT_ID],
         )
@@ -62,12 +80,28 @@ class AppPreferences(private val context: Context) {
         context.dataStore.edit { it[Keys.THEME_MODE] = mode.name }
     }
 
+    suspend fun setThemePalette(palette: ThemePalette) {
+        context.dataStore.edit { it[Keys.THEME_PALETTE] = palette.name }
+    }
+
     suspend fun setAutoMarkSentOnCopy(enabled: Boolean) {
         context.dataStore.edit { it[Keys.AUTO_MARK_SENT] = enabled }
     }
 
+    suspend fun setVibrateOnCopy(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.VIBRATE_ON_COPY] = enabled }
+    }
+
     suspend fun setTimeoutSec(seconds: Int) {
         context.dataStore.edit { it[Keys.TIMEOUT_SEC] = seconds.coerceIn(10, 300) }
+    }
+
+    suspend fun setAiTemperature(temp: Float) {
+        context.dataStore.edit { it[Keys.AI_TEMPERATURE] = temp.coerceIn(0f, 1.5f) }
+    }
+
+    suspend fun setAiMaxTokens(tokens: Int) {
+        context.dataStore.edit { it[Keys.AI_MAX_TOKENS] = tokens.coerceIn(512, 16384) }
     }
 
     suspend fun setPreferredModel(slot: AiActionSlot, modelEntityId: String?) {

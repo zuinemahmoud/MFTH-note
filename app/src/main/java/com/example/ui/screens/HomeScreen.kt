@@ -26,11 +26,15 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Archive
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.HelpOutline
+import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Unarchive
@@ -80,15 +84,21 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.model.ProjectEntity
 import com.example.data.model.ProjectSummary
 import com.example.data.model.ProjectTemplateEntity
+import com.example.ui.components.AiStatusChip
 import com.example.ui.components.ColorDotPicker
 import com.example.ui.components.ConfirmDangerDialog
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.ProjectIcons
+import com.example.ui.components.QuickActionItem
+import com.example.ui.components.QuickActionsSheet
+import com.example.ui.components.QuickHelpDialog
+import com.example.ui.components.QuickThemeSheet
 import com.example.ui.components.StatusPill
 import com.example.ui.components.iconForKey
 import com.example.ui.theme.AccentPalette
 import com.example.ui.theme.MfthThemeTokens
 import com.example.ui.viewmodel.HomeViewModel
+import com.example.util.ClipboardHelper
 import com.example.util.DateFormatHelper
 import kotlinx.coroutines.launch
 
@@ -105,10 +115,16 @@ fun HomeScreen(
     onOpenProviders: () -> Unit,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+
     var showCreateDialog by remember { mutableStateOf(false) }
+    var projectToEdit by remember { mutableStateOf<ProjectEntity?>(null) }
     var projectToDelete by remember { mutableStateOf<ProjectEntity?>(null) }
+    var showQuickActions by remember { mutableStateOf(false) }
+    var showThemeSheet by remember { mutableStateOf(false) }
+    var showHelpDialog by remember { mutableStateOf(false) }
 
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -134,12 +150,9 @@ fun HomeScreen(
                         }
                         Spacer(modifier = Modifier.width(10.dp))
                         Column {
+                            Text(text = "MFTH Planner", style = MaterialTheme.typography.titleLarge)
                             Text(
-                                text = "MFTH Planner",
-                                style = MaterialTheme.typography.titleLarge,
-                            )
-                            Text(
-                                text = "Hors ligne · Vos projets & prompts",
+                                text = "Hors ligne · ${state.prefs.themePalette.labelFr}",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -148,16 +161,16 @@ fun HomeScreen(
                 },
                 actions = {
                     IconButton(
-                        onClick = onOpenProviders,
-                        modifier = Modifier.testTag("home_ai_providers_button"),
+                        onClick = { showQuickActions = true },
+                        modifier = Modifier.testTag("home_quick_actions_button"),
                     ) {
-                        Icon(Icons.Outlined.AutoAwesome, contentDescription = "Fournisseurs IA", tint = MaterialTheme.colorScheme.secondary)
+                        Icon(Icons.Outlined.Bolt, contentDescription = "Actions rapides", tint = MaterialTheme.colorScheme.tertiary)
                     }
                     IconButton(
-                        onClick = onOpenTrash,
-                        modifier = Modifier.testTag("home_trash_button"),
+                        onClick = { showThemeSheet = true },
+                        modifier = Modifier.testTag("home_theme_button"),
                     ) {
-                        Icon(Icons.Outlined.DeleteOutline, contentDescription = "Corbeille (${state.trashCount})")
+                        Icon(Icons.Outlined.Palette, contentDescription = "Thèmes", tint = MaterialTheme.colorScheme.primary)
                     }
                     IconButton(
                         onClick = onOpenSettings,
@@ -183,7 +196,28 @@ fun HomeScreen(
                 .padding(padding)
                 .padding(horizontal = 16.dp),
         ) {
-            // Bannière de texte partagé depuis une autre application
+            // Barre d'état rapide : statut IA, aide, corbeille
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                AiStatusChip(
+                    isOnline = state.isOnline,
+                    activeModelCount = state.activeModelCount,
+                    onClick = onOpenProviders,
+                )
+                Spacer(modifier = Modifier.weight(1f))
+                IconButton(onClick = { showHelpDialog = true }) {
+                    Icon(Icons.Outlined.HelpOutline, contentDescription = "Guide & astuces", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                IconButton(onClick = onOpenTrash, modifier = Modifier.testTag("home_trash_button")) {
+                    Icon(Icons.Outlined.DeleteOutline, contentDescription = "Corbeille (${state.trashCount})")
+                }
+            }
+
             if (!pendingSharedText.isNullOrBlank()) {
                 Surface(
                     shape = RoundedCornerShape(14.dp),
@@ -198,14 +232,12 @@ fun HomeScreen(
                             Icon(Icons.Outlined.ContentPaste, contentDescription = null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = "Texte partagé reçu — choisissez un projet",
+                                text = "Texte partagé reçu — touchez un projet",
                                 style = MaterialTheme.typography.titleSmall,
                                 color = MaterialTheme.colorScheme.onSecondaryContainer,
                                 modifier = Modifier.weight(1f),
                             )
-                            TextButton(onClick = onConsumeSharedText) {
-                                Text("Ignorer")
-                            }
+                            TextButton(onClick = onConsumeSharedText) { Text("Ignorer") }
                         }
                         Text(
                             text = pendingSharedText.take(140),
@@ -218,24 +250,17 @@ fun HomeScreen(
                 }
             }
 
-            // Recherche globale + filtre archivés
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                OutlinedTextField(
-                    value = state.searchQuery,
-                    onValueChange = viewModel::onSearchChange,
-                    placeholder = { Text("Rechercher projets ou blocs…") },
-                    leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
-                    singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("home_search_input"),
-                )
-            }
+            OutlinedTextField(
+                value = state.searchQuery,
+                onValueChange = viewModel::onSearchChange,
+                placeholder = { Text("Rechercher projets ou blocs…") },
+                leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("home_search_input"),
+            )
 
             Row(
                 modifier = Modifier
@@ -344,13 +369,12 @@ fun HomeScreen(
                                     onOpenProject(summary.project.id)
                                 }
                             },
+                            onEdit = { projectToEdit = summary.project },
                             onDuplicate = {
                                 viewModel.duplicateProject(summary.project.id)
                                 scope.launch { snackbarHostState.showSnackbar("Projet dupliqué") }
                             },
-                            onToggleArchive = {
-                                viewModel.toggleArchive(summary.project)
-                            },
+                            onToggleArchive = { viewModel.toggleArchive(summary.project) },
                             onDelete = { projectToDelete = summary.project },
                         )
                     }
@@ -359,15 +383,82 @@ fun HomeScreen(
         }
     }
 
+    if (showQuickActions) {
+        val lastId = state.prefs.lastProjectId ?: state.projects.firstOrNull()?.project?.id
+        QuickActionsSheet(
+            title = "Accès rapides",
+            actions = listOf(
+                QuickActionItem(Icons.Outlined.Add, "Nouveau projet", "Depuis un modèle ou libre") {
+                    showCreateDialog = true
+                },
+                QuickActionItem(Icons.Outlined.ContentPaste, "Coller express", "Dans le dernier projet actif") {
+                    val clip = ClipboardHelper.readText(context)
+                    when {
+                        lastId == null -> showCreateDialog = true
+                        clip.isNullOrBlank() -> scope.launch { snackbarHostState.showSnackbar("Presse-papiers vide.") }
+                        else -> viewModel.quickPasteIntoProject(lastId, clip) { isDup ->
+                            scope.launch {
+                                snackbarHostState.showSnackbar(
+                                    if (isDup) "Collé (doublon détecté !)" else "Collé dans Boîte de réception."
+                                )
+                            }
+                            onOpenProject(lastId)
+                        }
+                    }
+                },
+                QuickActionItem(Icons.Outlined.Palette, "Changer de thème", "6 palettes clair / sombre") {
+                    showThemeSheet = true
+                },
+                QuickActionItem(Icons.Outlined.Key, "Fournisseurs IA", "${state.activeModelCount} modèle(s) actif(s)") {
+                    onOpenProviders()
+                },
+                QuickActionItem(Icons.Outlined.DeleteOutline, "Corbeille", "${state.trashCount} bloc(s)") {
+                    onOpenTrash()
+                },
+                QuickActionItem(Icons.Outlined.HelpOutline, "Guide & astuces", "Raccourcis et bonnes pratiques") {
+                    showHelpDialog = true
+                },
+            ),
+            onDismiss = { showQuickActions = false },
+        )
+    }
+
+    if (showThemeSheet) {
+        QuickThemeSheet(
+            currentMode = state.prefs.themeMode,
+            currentPalette = state.prefs.themePalette,
+            onSelectMode = viewModel::setThemeMode,
+            onSelectPalette = viewModel::setThemePalette,
+            onDismiss = { showThemeSheet = false },
+        )
+    }
+
+    if (showHelpDialog) {
+        QuickHelpDialog(onDismiss = { showHelpDialog = false })
+    }
+
     if (showCreateDialog) {
-        CreateProjectDialog(
+        ProjectFormDialog(
+            existing = null,
             templates = state.templates,
             onDismiss = { showCreateDialog = false },
-            onCreate = { name, objective, iconKey, colorHex, tpl ->
+            onSave = { name, objective, iconKey, colorHex, tpl ->
                 showCreateDialog = false
                 viewModel.createProject(name, objective, iconKey, colorHex, tpl) { created ->
                     onOpenProject(created.id)
                 }
+            },
+        )
+    }
+
+    projectToEdit?.let { proj ->
+        ProjectFormDialog(
+            existing = proj,
+            templates = state.templates,
+            onDismiss = { projectToEdit = null },
+            onSave = { name, objective, iconKey, colorHex, _ ->
+                viewModel.updateProject(proj, name, objective, iconKey, colorHex)
+                projectToEdit = null
             },
         )
     }
@@ -390,6 +481,7 @@ private fun ProjectSummaryCard(
     summary: ProjectSummary,
     highlightForShare: Boolean,
     onClick: () -> Unit,
+    onEdit: () -> Unit,
     onDuplicate: () -> Unit,
     onToggleArchive: () -> Unit,
     onDelete: () -> Unit,
@@ -465,6 +557,11 @@ private fun ProjectSummaryCard(
                     }
                     DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
                         DropdownMenuItem(
+                            text = { Text("Modifier") },
+                            leadingIcon = { Icon(Icons.Outlined.Edit, contentDescription = null) },
+                            onClick = { menuExpanded = false; onEdit() },
+                        )
+                        DropdownMenuItem(
                             text = { Text("Dupliquer") },
                             leadingIcon = { Icon(Icons.Outlined.ContentCopy, contentDescription = null) },
                             onClick = { menuExpanded = false; onDuplicate() },
@@ -483,7 +580,6 @@ private fun ProjectSummaryCard(
                 }
             }
 
-            // Barre de progression
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text(
@@ -509,7 +605,6 @@ private fun ProjectSummaryCard(
                 )
             }
 
-            // Compteurs rapides : non envoyés & à vérifier
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 val colors = MfthThemeTokens.status
                 StatusPill(
@@ -532,20 +627,21 @@ private fun ProjectSummaryCard(
 }
 
 @Composable
-private fun CreateProjectDialog(
+fun ProjectFormDialog(
+    existing: ProjectEntity?,
     templates: List<ProjectTemplateEntity>,
     onDismiss: () -> Unit,
-    onCreate: (String, String, String, Long, ProjectTemplateEntity?) -> Unit,
+    onSave: (String, String, String, Long, ProjectTemplateEntity?) -> Unit,
 ) {
-    var name by remember { mutableStateOf("") }
-    var objective by remember { mutableStateOf("") }
+    var name by remember { mutableStateOf(existing?.name.orEmpty()) }
+    var objective by remember { mutableStateOf(existing?.objective.orEmpty()) }
     var selectedTemplate by remember(templates) { mutableStateOf(templates.firstOrNull()) }
-    var selectedIcon by remember { mutableStateOf(templates.firstOrNull()?.iconKey ?: "android") }
-    var selectedColor by remember { mutableLongStateOf(templates.firstOrNull()?.colorHex ?: AccentPalette.first()) }
+    var selectedIcon by remember { mutableStateOf(existing?.iconKey ?: templates.firstOrNull()?.iconKey ?: "android") }
+    var selectedColor by remember { mutableLongStateOf(existing?.colorHex ?: templates.firstOrNull()?.colorHex ?: AccentPalette.first()) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Nouveau projet") },
+        title = { Text(if (existing == null) "Nouveau projet" else "Modifier le projet") },
         text = {
             Column(
                 modifier = Modifier
@@ -569,18 +665,20 @@ private fun CreateProjectDialog(
                     maxLines = 2,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                Text("Modèle", style = MaterialTheme.typography.labelLarge)
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(templates, key = { it.id }) { tpl ->
-                        FilterChip(
-                            selected = selectedTemplate?.id == tpl.id,
-                            onClick = {
-                                selectedTemplate = tpl
-                                selectedIcon = tpl.iconKey
-                                selectedColor = tpl.colorHex
-                            },
-                            label = { Text(tpl.name) },
-                        )
+                if (existing == null) {
+                    Text("Modèle", style = MaterialTheme.typography.labelLarge)
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(templates, key = { it.id }) { tpl ->
+                            FilterChip(
+                                selected = selectedTemplate?.id == tpl.id,
+                                onClick = {
+                                    selectedTemplate = tpl
+                                    selectedIcon = tpl.iconKey
+                                    selectedColor = tpl.colorHex
+                                },
+                                label = { Text(tpl.name) },
+                            )
+                        }
                     }
                 }
                 Text("Couleur", style = MaterialTheme.typography.labelLarge)
@@ -611,11 +709,12 @@ private fun CreateProjectDialog(
         confirmButton = {
             Button(
                 onClick = {
-                    onCreate(name.ifBlank { selectedTemplate?.name ?: "Nouveau projet" }, objective, selectedIcon, selectedColor, selectedTemplate)
+                    val finalName = name.ifBlank { existing?.name ?: selectedTemplate?.name ?: "Nouveau projet" }
+                    onSave(finalName, objective, selectedIcon, selectedColor, selectedTemplate)
                 },
                 modifier = Modifier.testTag("confirm_create_project_button"),
             ) {
-                Text("Créer")
+                Text(if (existing == null) "Créer" else "Enregistrer")
             }
         },
         dismissButton = {

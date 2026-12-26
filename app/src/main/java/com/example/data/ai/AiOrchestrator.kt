@@ -101,7 +101,10 @@ class AiOrchestrator(
             )
         }
 
-        val timeoutSec = prefs.prefsFlow.first().defaultTimeoutSec
+        val userPrefs = prefs.prefsFlow.first()
+        val timeoutSec = userPrefs.defaultTimeoutSec
+        val configuredTemp = userPrefs.aiTemperature
+        val effectiveMaxTokens = maxOf(maxTokens, userPrefs.aiMaxTokens.takeIf { maxTokens >= 4096 } ?: maxTokens)
         val logs = mutableListOf<AttemptLogEntry>()
 
         for ((provider, model) in candidates) {
@@ -121,7 +124,8 @@ class AiOrchestrator(
                         systemPrompt = systemPrompt,
                         userPrompt = userPrompt,
                         timeoutSec = timeoutSec,
-                        maxTokens = maxTokens,
+                        maxTokens = effectiveMaxTokens,
+                        temperature = configuredTemp,
                         handle = handle,
                         onToken = onToken,
                     )

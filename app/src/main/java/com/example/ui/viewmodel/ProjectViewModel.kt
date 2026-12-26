@@ -21,13 +21,15 @@ import com.example.data.model.SectionEntity
 import com.example.data.model.SendDestination
 import com.example.data.model.SendStatus
 import com.example.data.model.SplitBlockProposal
+import com.example.data.model.ThemeMode
+import com.example.data.model.ThemePalette
 import com.example.data.model.UndoSnapshot
 import com.example.data.model.ValidityStatus
+import com.example.data.prefs.UserPrefs
 import com.example.ui.components.AiStreamUiState
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
@@ -40,6 +42,7 @@ import java.util.UUID
 data class ProjectUiState(
     val project: ProjectEntity? = null,
     val sections: List<SectionEntity> = emptyList(),
+    val allBlocksUnfiltered: List<BlockEntity> = emptyList(),
     val blocks: List<BlockEntity> = emptyList(),
     val allTags: List<String> = emptyList(),
     val actions: List<AiActionEntity> = emptyList(),
@@ -47,6 +50,8 @@ data class ProjectUiState(
     val filter: BlockFilter = BlockFilter(),
     val selectedBlockIds: Set<String> = emptySet(),
     val isOnline: Boolean = true,
+    val activeModelCount: Int = 0,
+    val prefs: UserPrefs = UserPrefs(),
     val autoMarkSentOnCopy: Boolean = false,
     val aiStream: AiStreamUiState = AiStreamUiState(),
     val isSplitting: Boolean = false,
@@ -93,7 +98,7 @@ class ProjectViewModel(
         container.aiSettingsRepository.actions,
         container.prefs.prefsFlow,
     ) { project, sections, blocks, actions, prefs ->
-        BaseBundle(project, sections, blocks, actions, prefs.autoMarkSentOnCopy)
+        BaseBundle(project, sections, blocks, actions, prefs)
     }
 
     private data class BaseBundle(
@@ -101,12 +106,29 @@ class ProjectViewModel(
         val sections: List<SectionEntity>,
         val blocks: List<BlockEntity>,
         val actions: List<AiActionEntity>,
-        val autoMarkSent: Boolean,
+        val prefs: UserPrefs,
     )
 
-    private val filterState = combine(searchQuery, filter, selectedBlockIds) { q, f, s ->
-        Triple(q, f, s)
+    private val liveStatusFlow = combine(
+        container.networkMonitor.isOnlineFlow,
+        container.aiSettingsRepository.models,
+        container.aiSettingsRepository.providers,
+    ) { online, models, providers ->
+        val enabledIds = providers.filter { it.isEnabled }.map { it.id }.toSet()
+        online to models.count { it.isEnabled && it.providerId in enabledIds }
     }
+
+    private val filterState = combine(searchQuery, filter, selectedBlockIds, liveStatusFlow) { q, f, s, live ->
+        FilterBundle(q, f, s, live.first, live.second)
+    }
+
+    private data class FilterBundle(
+        val q: String,
+        val f: BlockFilter,
+        val sel: Set<String>,
+        val online: Boolean,
+        val activeModels: Int,
+    )
 
     private val extraAiState = combine(
         aiStream,
@@ -135,33 +157,36 @@ class ProjectViewModel(
         val meta: AssistantMeta,
     )
 
-    val uiState: StateFlow<ProjectUiState> = combine(baseData, filterState, extraAiState) { base, (q, f, sel), ai ->
-        val trimmed = q.trim().lowercase()
+    val uiState: StateFlow<ProjectUiState> = combine(baseData, filterState, extraAiState) { base, fb, ai ->
+        val trimmed = fb.q.trim().lowercase()
         val filteredBlocks = base.blocks.filter { b ->
             val matchQuery = trimmed.isEmpty() ||
                 b.title.lowercase().contains(trimmed) ||
                 b.content.lowercase().contains(trimmed) ||
                 b.tagsCsv.lowercase().contains(trimmed)
-            val matchSend = f.sendStatuses.isEmpty() || b.sendStatus in f.sendStatuses
-            val matchValid = f.validityStatuses.isEmpty() || b.validityStatus in f.validityStatuses
-            val matchProg = f.progressStatuses.isEmpty() || b.progressStatus in f.progressStatuses
-            val matchType = f.types.isEmpty() || b.type in f.types
-            val matchTags = f.tags.isEmpty() || b.tags.any { it in f.tags }
-            val matchMod = !f.onlyModifiedSinceSent || b.isModifiedSinceSent
+            val matchSend = fb.f.sendStatuses.isEmpty() || b.sendStatus in fb.f.sendStatuses
+            val matchValid = fb.f.validityStatuses.isEmpty() || b.validityStatus in fb.f.validityStatuses
+            val matchProg = fb.f.progressStatuses.isEmpty() || b.progressStatus in fb.f.progressStatuses
+            val matchType = fb.f.types.isEmpty() || b.type in fb.f.types
+            val matchTags = fb.f.tags.isEmpty() || b.tags.any { it in fb.f.tags }
+            val matchMod = !fb.f.onlyModifiedSinceSent || b.isModifiedSinceSent
             matchQuery && matchSend && matchValid && matchProg && matchType && matchTags && matchMod
         }
         val allTags = base.blocks.flatMap { it.tags }.distinct().sorted()
         ProjectUiState(
             project = base.project,
             sections = base.sections,
+            allBlocksUnfiltered = base.blocks,
             blocks = filteredBlocks,
             allTags = allTags,
             actions = base.actions,
-            searchQuery = q,
-            filter = f,
-            selectedBlockIds = sel.intersect(base.blocks.map { it.id }.toSet()),
-            isOnline = container.aiClient.isNetworkAvailable(),
-            autoMarkSentOnCopy = base.autoMarkSent,
+            searchQuery = fb.q,
+            filter = fb.f,
+            selectedBlockIds = fb.sel.intersect(base.blocks.map { it.id }.toSet()),
+            isOnline = fb.online,
+            activeModelCount = fb.activeModels,
+            prefs = base.prefs,
+            autoMarkSentOnCopy = base.prefs.autoMarkSentOnCopy,
             aiStream = ai.stream,
             isSplitting = ai.split.first,
             splitProposals = ai.split.second,
@@ -184,6 +209,8 @@ class ProjectViewModel(
     fun onSearchChange(q: String) { searchQuery.value = q }
     fun updateFilter(newFilter: BlockFilter) { filter.value = newFilter }
     fun clearFilters() { filter.value = BlockFilter() }
+    fun setThemeMode(mode: ThemeMode) { viewModelScope.launch { container.prefs.setThemeMode(mode) } }
+    fun setThemePalette(palette: ThemePalette) { viewModelScope.launch { container.prefs.setThemePalette(palette) } }
 
     fun toggleSelection(blockId: String) {
         selectedBlockIds.update { cur -> if (blockId in cur) cur - blockId else cur + blockId }
@@ -277,10 +304,10 @@ class ProjectViewModel(
 
     fun markSent(block: BlockEntity, sent: Boolean, destination: SendDestination = SendDestination.GEMINI_STUDIO) {
         viewModelScope.launch {
-            container.plannerRepository.updateSendStatus(
-                block,
-                if (sent) SendStatus.SENT else SendStatus.NOT_SENT,
-                destination,
+            container.plannerRepository.updateStatuses(
+                blockId = block.id,
+                sendStatus = if (sent) SendStatus.SENT else SendStatus.NOT_SENT,
+                sendDestination = destination,
             )
         }
     }
@@ -315,13 +342,15 @@ class ProjectViewModel(
         validity: ValidityStatus? = null,
         progress: ProgressStatus? = null,
     ) {
-        val blocks = uiState.value.blocks.filter { it.id in selectedBlockIds.value }
+        val ids = selectedBlockIds.value
         viewModelScope.launch {
-            blocks.forEach { b ->
-                var cur = b
-                if (send != null) container.plannerRepository.updateSendStatus(cur, send)
-                if (validity != null) container.plannerRepository.setValidity(cur, validity)
-                if (progress != null) container.plannerRepository.setProgress(cur, progress)
+            ids.forEach { id ->
+                container.plannerRepository.updateStatuses(
+                    blockId = id,
+                    sendStatus = send,
+                    validityStatus = validity,
+                    progressStatus = progress,
+                )
             }
             clearSelection()
         }
@@ -358,7 +387,7 @@ class ProjectViewModel(
 
     fun formatProjectForCopy(): String {
         val state = uiState.value
-        return AiPrompts.formatBlocksForContext(state.sections, state.blocks, includeIds = false)
+        return AiPrompts.formatBlocksForContext(state.sections, state.allBlocksUnfiltered, includeIds = false)
     }
 
     suspend fun exportProjectJson(): String = container.backupRepository.exportProjectJson(projectId)
@@ -379,6 +408,25 @@ class ProjectViewModel(
 
         startAiStream(
             title = action.name,
+            originalText = combinedText,
+            targetBlockIds = blocks.map { it.id },
+            isFinalPrompt = false,
+            isUpdateMode = false,
+            finalLengthLabel = "",
+            skipModelIds = emptySet(),
+        )
+    }
+
+    fun runCustomAiInstruction(instruction: String, blocks: List<BlockEntity>) {
+        if (blocks.isEmpty() || instruction.isBlank()) return
+        val combinedText = if (blocks.size == 1) blocks.first().content else formatBlocksForCopy(blocks)
+        lastAiSystemPrompt = "${instruction.trim()}\nRéponds clairement en français."
+        lastAiUserPrompt = combinedText
+        lastAiSlot = AiActionSlot.DEFAULT
+        lastAiSourceTextForChunk = null
+        lastAiUsedIds = blocks.map { it.id }
+        startAiStream(
+            title = "Instruction rapide",
             originalText = combinedText,
             targetBlockIds = blocks.map { it.id },
             isFinalPrompt = false,
@@ -486,10 +534,10 @@ class ProjectViewModel(
         )
     }
 
-    fun applyAiReplace() {
+    fun applyAiReplace(overrideText: String? = null) {
         val cur = aiStream.value
         val id = cur.targetBlockIds.firstOrNull() ?: return
-        val newText = cur.streamedText.trim()
+        val newText = (overrideText ?: cur.streamedText).trim()
         if (newText.isBlank()) return
         viewModelScope.launch {
             val block = container.plannerRepository.observeBlock(id).first() ?: return@launch
@@ -502,9 +550,9 @@ class ProjectViewModel(
         }
     }
 
-    fun applyAiSaveAsNew(onDone: (String) -> Unit = {}) {
+    fun applyAiSaveAsNew(overrideText: String? = null, onDone: (String) -> Unit = {}) {
         val cur = aiStream.value
-        val newText = cur.streamedText.trim()
+        val newText = (overrideText ?: cur.streamedText).trim()
         if (newText.isBlank()) return
         viewModelScope.launch {
             if (cur.isFinalPrompt) {
@@ -582,7 +630,7 @@ class ProjectViewModel(
         splitState.value = Triple(false, emptyList(), null)
     }
 
-    // --- Prompt Final (fonction vedette) ---
+    // --- Prompt Final ---
     fun checkContradictionsForFinalPrompt(blocks: List<BlockEntity>) {
         contradictionState.value = Triple(true, emptyList(), null)
         viewModelScope.launch {
@@ -634,7 +682,7 @@ class ProjectViewModel(
         assistantError.value = null
 
         viewModelScope.launch {
-            val contextBlocks = state.blocks.filter { it.validityStatus != ValidityStatus.INVALID }
+            val contextBlocks = state.allBlocksUnfiltered.filter { it.validityStatus != ValidityStatus.INVALID }
             val contextText = AiPrompts.formatBlocksForContext(state.sections, contextBlocks, includeIds = true)
             val contextSummary = "${state.sections.size} rubrique(s), ${contextBlocks.size} bloc(s) envoyé(s)"
             lastUsedContextPreview.value = contextText
@@ -754,21 +802,15 @@ class ProjectViewModel(
                     "update_status" -> {
                         val target = prop.targetBlockId?.let { allBlocks[it] } ?: return@forEach
                         prevBlocks.add(target)
-                        prop.validityStatus?.let { v ->
-                            ValidityStatus.entries.firstOrNull { it.name.equals(v, true) }?.let {
-                                container.plannerRepository.setValidity(target, it)
-                            }
-                        }
-                        prop.progressStatus?.let { p ->
-                            ProgressStatus.entries.firstOrNull { it.name.equals(p, true) }?.let {
-                                container.plannerRepository.setProgress(target, it)
-                            }
-                        }
-                        prop.sendStatus?.let { s ->
-                            SendStatus.entries.firstOrNull { it.name.equals(s, true) }?.let {
-                                container.plannerRepository.updateSendStatus(target, it)
-                            }
-                        }
+                        val v = prop.validityStatus?.let { s -> ValidityStatus.entries.firstOrNull { it.name.equals(s, true) } }
+                        val p = prop.progressStatus?.let { s -> ProgressStatus.entries.firstOrNull { it.name.equals(s, true) } }
+                        val snd = prop.sendStatus?.let { s -> SendStatus.entries.firstOrNull { it.name.equals(s, true) } }
+                        container.plannerRepository.updateStatuses(
+                            blockId = target.id,
+                            sendStatus = snd,
+                            validityStatus = v,
+                            progressStatus = p,
+                        )
                     }
                 }
             }
