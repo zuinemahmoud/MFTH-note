@@ -1,0 +1,154 @@
+package com.example.data.model
+
+import kotlinx.serialization.Serializable
+
+data class ProjectSummary(
+    val project: ProjectEntity,
+    val totalBlocks: Int,
+    val doneBlocks: Int,
+    val unsentBlocks: Int,
+    val toVerifyBlocks: Int,
+    val sectionCount: Int,
+) {
+    val progress: Float
+        get() = if (totalBlocks == 0) 0f else doneBlocks.toFloat() / totalBlocks.toFloat()
+}
+
+data class BlockFilter(
+    val sendStatuses: Set<SendStatus> = emptySet(),
+    val validityStatuses: Set<ValidityStatus> = emptySet(),
+    val progressStatuses: Set<ProgressStatus> = emptySet(),
+    val types: Set<BlockType> = emptySet(),
+    val tags: Set<String> = emptySet(),
+    val onlyModifiedSinceSent: Boolean = false,
+) {
+    val isActive: Boolean
+        get() = sendStatuses.isNotEmpty() ||
+            validityStatuses.isNotEmpty() ||
+            progressStatuses.isNotEmpty() ||
+            types.isNotEmpty() ||
+            tags.isNotEmpty() ||
+            onlyModifiedSinceSent
+
+    val activeCount: Int
+        get() = sendStatuses.size + validityStatuses.size + progressStatuses.size +
+            types.size + tags.size + if (onlyModifiedSinceSent) 1 else 0
+}
+
+@Serializable
+data class TemplateSectionDef(
+    val name: String,
+    val colorHex: Long = 0xFF0E7C7BL,
+    val isFinalPrompts: Boolean = false,
+)
+
+@Serializable
+data class BackupPayload(
+    val formatVersion: Int = 1,
+    val exportedAt: Long = System.currentTimeMillis(),
+    val projects: List<ProjectEntity> = emptyList(),
+    val sections: List<SectionEntity> = emptyList(),
+    val blocks: List<BlockEntity> = emptyList(),
+    val versions: List<BlockVersionEntity> = emptyList(),
+    val actions: List<AiActionEntity> = emptyList(),
+    val templates: List<ProjectTemplateEntity> = emptyList(),
+    val chatMessages: List<ChatMessageEntity> = emptyList(),
+    val providersMeta: List<ProviderMetaExport> = emptyList(),
+)
+
+/** Métadonnées de fournisseurs sans AUCUNE clé API ni en-tête sensible. */
+@Serializable
+data class ProviderMetaExport(
+    val id: String,
+    val name: String,
+    val type: ProviderType,
+    val baseUrl: String,
+    val isEnabled: Boolean,
+)
+
+@Serializable
+data class SplitBlockProposal(
+    val title: String,
+    val content: String,
+    val sectionName: String = "Boîte de réception",
+    val type: String = "NOTE",
+    val tags: List<String> = emptyList(),
+    val selected: Boolean = true,
+)
+
+@Serializable
+data class AssistantActionProposal(
+    val id: String = "",
+    val action: String, // create_block, create_section, rename_block, rename_section, move_block, merge_blocks, update_status
+    val description: String = "",
+    val title: String? = null,
+    val content: String? = null,
+    val sectionName: String? = null,
+    val targetBlockId: String? = null,
+    val targetBlockIds: List<String> = emptyList(),
+    val targetSectionId: String? = null,
+    val newName: String? = null,
+    val blockType: String? = null,
+    val validityStatus: String? = null,
+    val progressStatus: String? = null,
+    val sendStatus: String? = null,
+    val tags: List<String> = emptyList(),
+    val selected: Boolean = true,
+)
+
+@Serializable
+data class AssistantStructuredReply(
+    val message: String = "",
+    val actions: List<AssistantActionProposal> = emptyList(),
+)
+
+data class UndoSnapshot(
+    val label: String,
+    val createdBlockIds: List<String> = emptyList(),
+    val createdSectionIds: List<String> = emptyList(),
+    val previousBlocks: List<BlockEntity> = emptyList(),
+    val previousSections: List<SectionEntity> = emptyList(),
+)
+
+data class ProviderPreset(
+    val name: String,
+    val type: ProviderType,
+    val baseUrl: String,
+    val hint: String,
+)
+
+object ProviderPresets {
+    val ALL = listOf(
+        ProviderPreset("OpenAI", ProviderType.OPENAI_COMPATIBLE, "https://api.openai.com/v1", "Clé sk-..."),
+        ProviderPreset("OpenRouter", ProviderType.OPENAI_COMPATIBLE, "https://openrouter.ai/api/v1", "Clé sk-or-..."),
+        ProviderPreset("Groq", ProviderType.OPENAI_COMPATIBLE, "https://api.groq.com/openai/v1", "Clé gsk_..."),
+        ProviderPreset("Mistral", ProviderType.OPENAI_COMPATIBLE, "https://api.mistral.ai/v1", "Clé Mistral"),
+        ProviderPreset("Gemini (OpenAI)", ProviderType.OPENAI_COMPATIBLE, "https://generativelanguage.googleapis.com/v1beta/openai", "Clé AI Studio"),
+        ProviderPreset("Anthropic", ProviderType.ANTHROPIC, "https://api.anthropic.com/v1", "Clé sk-ant-..."),
+        ProviderPreset("Ollama (local)", ProviderType.OPENAI_COMPATIBLE, "http://192.168.1.10:11434/v1", "HTTP local, clé souvent vide"),
+        ProviderPreset("LM Studio (local)", ProviderType.OPENAI_COMPATIBLE, "http://192.168.1.10:1234/v1", "HTTP local, clé optionnelle"),
+        ProviderPreset("Personnalisé", ProviderType.OPENAI_COMPATIBLE, "https://", "Votre URL compatible OpenAI ou Anthropic"),
+    )
+}
+
+data class AttemptLogEntry(
+    val modelLabel: String,
+    val providerName: String,
+    val succeeded: Boolean,
+    val errorFr: String? = null,
+    val durationMs: Long = 0,
+    val retried429: Boolean = false,
+)
+
+data class DiscoveredModel(
+    val modelId: String,
+    val displayName: String,
+    val selected: Boolean = false,
+)
+
+data class DiscoverModelsResult(
+    val models: List<DiscoveredModel>,
+    val usedFallbackV1: Boolean = false,
+    val suggestedBaseUrl: String? = null,
+    val errorFr: String? = null,
+)

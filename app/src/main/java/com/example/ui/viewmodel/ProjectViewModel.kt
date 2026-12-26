@@ -1,0 +1,799 @@
+package com.example.ui.viewmodel
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.AppContainer
+import com.example.data.ai.ActiveStreamHandle
+import com.example.data.ai.AiPrompts
+import com.example.data.ai.ContradictionItem
+import com.example.data.model.AiActionEntity
+import com.example.data.model.AiActionSlot
+import com.example.data.model.AssistantActionProposal
+import com.example.data.model.BlockEntity
+import com.example.data.model.BlockFilter
+import com.example.data.model.BlockType
+import com.example.data.model.ChatMessageEntity
+import com.example.data.model.FinalPromptDestination
+import com.example.data.model.FinalPromptLength
+import com.example.data.model.ProgressStatus
+import com.example.data.model.ProjectEntity
+import com.example.data.model.SectionEntity
+import com.example.data.model.SendDestination
+import com.example.data.model.SendStatus
+import com.example.data.model.SplitBlockProposal
+import com.example.data.model.UndoSnapshot
+import com.example.data.model.ValidityStatus
+import com.example.ui.components.AiStreamUiState
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import java.util.UUID
+
+data class ProjectUiState(
+    val project: ProjectEntity? = null,
+    val sections: List<SectionEntity> = emptyList(),
+    val blocks: List<BlockEntity> = emptyList(),
+    val allTags: List<String> = emptyList(),
+    val actions: List<AiActionEntity> = emptyList(),
+    val searchQuery: String = "",
+    val filter: BlockFilter = BlockFilter(),
+    val selectedBlockIds: Set<String> = emptySet(),
+    val isOnline: Boolean = true,
+    val autoMarkSentOnCopy: Boolean = false,
+    val aiStream: AiStreamUiState = AiStreamUiState(),
+    val isSplitting: Boolean = false,
+    val splitProposals: List<SplitBlockProposal> = emptyList(),
+    val splitError: String? = null,
+    val isCheckingContradictions: Boolean = false,
+    val contradictions: List<ContradictionItem> = emptyList(),
+    val contradictionError: String? = null,
+    val chatMessages: List<ChatMessageEntity> = emptyList(),
+    val isAssistantBusy: Boolean = false,
+    val assistantError: String? = null,
+    val lastUndoSnapshot: UndoSnapshot? = null,
+    val lastUsedContextPreview: String = "",
+)
+
+class ProjectViewModel(
+    private val container: AppContainer,
+    private val projectId: String,
+) : ViewModel() {
+    private val json = Json { ignoreUnknownKeys = true; isLenient = true }
+    private val searchQuery = MutableStateFlow("")
+    private val filter = MutableStateFlow(BlockFilter())
+    private val selectedBlockIds = MutableStateFlow<Set<String>>(emptySet())
+    private val aiStream = MutableStateFlow(AiStreamUiState())
+    private val splitState = MutableStateFlow(Triple(false, emptyList<SplitBlockProposal>(), null as String?))
+    private val contradictionState = MutableStateFlow(Triple(false, emptyList<ContradictionItem>(), null as String?))
+    private val assistantBusy = MutableStateFlow(false)
+    private val assistantError = MutableStateFlow<String?>(null)
+    private val lastUndoSnapshot = MutableStateFlow<UndoSnapshot?>(null)
+    private val lastUsedContextPreview = MutableStateFlow("")
+
+    private var activeHandle: ActiveStreamHandle? = null
+    private var lastAiSystemPrompt: String = ""
+    private var lastAiUserPrompt: String = ""
+    private var lastAiSlot: AiActionSlot = AiActionSlot.DEFAULT
+    private var lastAiSourceTextForChunk: String? = null
+    private var lastAiExtraGuidance: String = ""
+    private var lastAiUsedIds: List<String> = emptyList()
+
+    private val baseData = combine(
+        container.plannerRepository.observeProject(projectId),
+        container.plannerRepository.observeSections(projectId),
+        container.plannerRepository.observeBlocks(projectId),
+        container.aiSettingsRepository.actions,
+        container.prefs.prefsFlow,
+    ) { project, sections, blocks, actions, prefs ->
+        BaseBundle(project, sections, blocks, actions, prefs.autoMarkSentOnCopy)
+    }
+
+    private data class BaseBundle(
+        val project: ProjectEntity?,
+        val sections: List<SectionEntity>,
+        val blocks: List<BlockEntity>,
+        val actions: List<AiActionEntity>,
+        val autoMarkSent: Boolean,
+    )
+
+    private val filterState = combine(searchQuery, filter, selectedBlockIds) { q, f, s ->
+        Triple(q, f, s)
+    }
+
+    private val extraAiState = combine(
+        aiStream,
+        splitState,
+        contradictionState,
+        container.aiSettingsRepository.observeChat(projectId),
+        combine(assistantBusy, assistantError, lastUndoSnapshot, lastUsedContextPreview) { b, e, u, c ->
+            AssistantMeta(b, e, u, c)
+        },
+    ) { stream, split, contra, chats, meta ->
+        AiBundle(stream, split, contra, chats, meta)
+    }
+
+    private data class AssistantMeta(
+        val busy: Boolean,
+        val error: String?,
+        val undo: UndoSnapshot?,
+        val contextPreview: String,
+    )
+
+    private data class AiBundle(
+        val stream: AiStreamUiState,
+        val split: Triple<Boolean, List<SplitBlockProposal>, String?>,
+        val contra: Triple<Boolean, List<ContradictionItem>, String?>,
+        val chats: List<ChatMessageEntity>,
+        val meta: AssistantMeta,
+    )
+
+    val uiState: StateFlow<ProjectUiState> = combine(baseData, filterState, extraAiState) { base, (q, f, sel), ai ->
+        val trimmed = q.trim().lowercase()
+        val filteredBlocks = base.blocks.filter { b ->
+            val matchQuery = trimmed.isEmpty() ||
+                b.title.lowercase().contains(trimmed) ||
+                b.content.lowercase().contains(trimmed) ||
+                b.tagsCsv.lowercase().contains(trimmed)
+            val matchSend = f.sendStatuses.isEmpty() || b.sendStatus in f.sendStatuses
+            val matchValid = f.validityStatuses.isEmpty() || b.validityStatus in f.validityStatuses
+            val matchProg = f.progressStatuses.isEmpty() || b.progressStatus in f.progressStatuses
+            val matchType = f.types.isEmpty() || b.type in f.types
+            val matchTags = f.tags.isEmpty() || b.tags.any { it in f.tags }
+            val matchMod = !f.onlyModifiedSinceSent || b.isModifiedSinceSent
+            matchQuery && matchSend && matchValid && matchProg && matchType && matchTags && matchMod
+        }
+        val allTags = base.blocks.flatMap { it.tags }.distinct().sorted()
+        ProjectUiState(
+            project = base.project,
+            sections = base.sections,
+            blocks = filteredBlocks,
+            allTags = allTags,
+            actions = base.actions,
+            searchQuery = q,
+            filter = f,
+            selectedBlockIds = sel.intersect(base.blocks.map { it.id }.toSet()),
+            isOnline = container.aiClient.isNetworkAvailable(),
+            autoMarkSentOnCopy = base.autoMarkSent,
+            aiStream = ai.stream,
+            isSplitting = ai.split.first,
+            splitProposals = ai.split.second,
+            splitError = ai.split.third,
+            isCheckingContradictions = ai.contra.first,
+            contradictions = ai.contra.second,
+            contradictionError = ai.contra.third,
+            chatMessages = ai.chats,
+            isAssistantBusy = ai.meta.busy,
+            assistantError = ai.meta.error,
+            lastUndoSnapshot = ai.meta.undo,
+            lastUsedContextPreview = ai.meta.contextPreview,
+        )
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), ProjectUiState())
+
+    init {
+        viewModelScope.launch { container.prefs.setLastProjectId(projectId) }
+    }
+
+    fun onSearchChange(q: String) { searchQuery.value = q }
+    fun updateFilter(newFilter: BlockFilter) { filter.value = newFilter }
+    fun clearFilters() { filter.value = BlockFilter() }
+
+    fun toggleSelection(blockId: String) {
+        selectedBlockIds.update { cur -> if (blockId in cur) cur - blockId else cur + blockId }
+    }
+
+    fun clearSelection() { selectedBlockIds.value = emptySet() }
+
+    fun selectAllVisible() {
+        selectedBlockIds.value = uiState.value.blocks.map { it.id }.toSet()
+    }
+
+    fun toggleSectionCollapsed(section: SectionEntity) {
+        viewModelScope.launch {
+            container.plannerRepository.updateSection(section.copy(isCollapsed = !section.isCollapsed))
+        }
+    }
+
+    fun createSection(name: String, colorHex: Long) {
+        viewModelScope.launch { container.plannerRepository.createSection(projectId, name, colorHex) }
+    }
+
+    fun renameSection(section: SectionEntity, newName: String, colorHex: Long) {
+        viewModelScope.launch {
+            container.plannerRepository.updateSection(section.copy(name = newName.trim().ifBlank { section.name }, colorHex = colorHex))
+        }
+    }
+
+    fun deleteSection(sectionId: String) {
+        viewModelScope.launch { container.plannerRepository.deleteSectionMoveBlocksToInbox(sectionId) }
+    }
+
+    fun updateProject(name: String, objective: String, iconKey: String, colorHex: Long) {
+        val current = uiState.value.project ?: return
+        viewModelScope.launch {
+            container.plannerRepository.updateProject(
+                current.copy(
+                    name = name.trim().ifBlank { current.name },
+                    objective = objective.trim(),
+                    iconKey = iconKey,
+                    colorHex = colorHex,
+                )
+            )
+        }
+    }
+
+    fun saveAsTemplate(templateName: String, description: String) {
+        viewModelScope.launch {
+            container.plannerRepository.saveProjectAsTemplate(projectId, templateName, description)
+        }
+    }
+
+    fun setAllCollapsed(collapsed: Boolean) {
+        viewModelScope.launch { container.plannerRepository.setAllCollapsed(projectId, collapsed) }
+    }
+
+    fun toggleBlockCollapsed(block: BlockEntity) {
+        viewModelScope.launch { container.plannerRepository.toggleCollapsed(block) }
+    }
+
+    fun toggleBlockPinned(block: BlockEntity) {
+        viewModelScope.launch { container.plannerRepository.togglePinned(block) }
+    }
+
+    fun createBlock(
+        sectionId: String?,
+        title: String,
+        content: String,
+        type: BlockType,
+        tags: List<String>,
+        onCreated: (BlockEntity) -> Unit = {},
+    ) {
+        viewModelScope.launch {
+            val block = container.plannerRepository.createBlock(
+                projectId = projectId,
+                sectionId = sectionId,
+                title = title,
+                content = content,
+                type = type,
+                tags = tags,
+                isCollapsed = false,
+            )
+            onCreated(block)
+        }
+    }
+
+    fun checkDuplicate(content: String, onResult: (Boolean) -> Unit) {
+        viewModelScope.launch {
+            onResult(container.plannerRepository.checkDuplicateContent(projectId, content))
+        }
+    }
+
+    fun markSent(block: BlockEntity, sent: Boolean, destination: SendDestination = SendDestination.GEMINI_STUDIO) {
+        viewModelScope.launch {
+            container.plannerRepository.updateSendStatus(
+                block,
+                if (sent) SendStatus.SENT else SendStatus.NOT_SENT,
+                destination,
+            )
+        }
+    }
+
+    fun cycleValidity(block: BlockEntity) {
+        viewModelScope.launch { container.plannerRepository.cycleValidity(block) }
+    }
+
+    fun cycleProgress(block: BlockEntity) {
+        viewModelScope.launch { container.plannerRepository.cycleProgress(block) }
+    }
+
+    fun duplicateBlock(block: BlockEntity) {
+        viewModelScope.launch { container.plannerRepository.duplicateBlock(block) }
+    }
+
+    fun moveBlock(blockId: String, targetSectionId: String) {
+        viewModelScope.launch { container.plannerRepository.moveBlocksToSection(setOf(blockId), targetSectionId) }
+    }
+
+    fun moveSelectedToSection(targetSectionId: String) {
+        val ids = selectedBlockIds.value
+        if (ids.isEmpty()) return
+        viewModelScope.launch {
+            container.plannerRepository.moveBlocksToSection(ids, targetSectionId)
+            clearSelection()
+        }
+    }
+
+    fun bulkUpdateStatus(
+        send: SendStatus? = null,
+        validity: ValidityStatus? = null,
+        progress: ProgressStatus? = null,
+    ) {
+        val blocks = uiState.value.blocks.filter { it.id in selectedBlockIds.value }
+        viewModelScope.launch {
+            blocks.forEach { b ->
+                var cur = b
+                if (send != null) container.plannerRepository.updateSendStatus(cur, send)
+                if (validity != null) container.plannerRepository.setValidity(cur, validity)
+                if (progress != null) container.plannerRepository.setProgress(cur, progress)
+            }
+            clearSelection()
+        }
+    }
+
+    fun mergeSelected() {
+        val blocks = uiState.value.blocks.filter { it.id in selectedBlockIds.value }
+        if (blocks.size < 2) return
+        viewModelScope.launch {
+            container.plannerRepository.mergeBlocks(blocks)
+            clearSelection()
+        }
+    }
+
+    fun deleteBlocks(ids: Set<String>) {
+        if (ids.isEmpty()) return
+        viewModelScope.launch {
+            container.plannerRepository.softDeleteBlocks(ids)
+            selectedBlockIds.update { it - ids }
+        }
+    }
+
+    fun moveBlockRelative(block: BlockEntity, direction: Int) {
+        viewModelScope.launch { container.plannerRepository.moveBlockRelative(block, direction) }
+    }
+
+    fun formatBlocksForCopy(blocks: List<BlockEntity>): String =
+        container.plannerRepository.formatBlocksForCopy(blocks)
+
+    fun formatSectionForCopy(sectionId: String): String {
+        val list = uiState.value.blocks.filter { it.sectionId == sectionId }
+        return formatBlocksForCopy(list)
+    }
+
+    fun formatProjectForCopy(): String {
+        val state = uiState.value
+        return AiPrompts.formatBlocksForContext(state.sections, state.blocks, includeIds = false)
+    }
+
+    suspend fun exportProjectJson(): String = container.backupRepository.exportProjectJson(projectId)
+    suspend fun exportProjectMarkdown(): String = container.backupRepository.exportProjectMarkdown(projectId)
+
+    // --- Actions IA sur 1 bloc ou sélection ---
+    fun runAiAction(action: AiActionEntity, blocks: List<BlockEntity>) {
+        if (blocks.isEmpty()) return
+        val combinedText = if (blocks.size == 1) blocks.first().content
+        else formatBlocksForCopy(blocks)
+        val slot = AiActionSlot.entries.firstOrNull { it.key == action.preferredSlot } ?: AiActionSlot.DEFAULT
+
+        lastAiSystemPrompt = action.instruction
+        lastAiUserPrompt = combinedText
+        lastAiSlot = slot
+        lastAiSourceTextForChunk = null
+        lastAiUsedIds = blocks.map { it.id }
+
+        startAiStream(
+            title = action.name,
+            originalText = combinedText,
+            targetBlockIds = blocks.map { it.id },
+            isFinalPrompt = false,
+            isUpdateMode = false,
+            finalLengthLabel = "",
+            skipModelIds = emptySet(),
+        )
+    }
+
+    private fun startAiStream(
+        title: String,
+        originalText: String,
+        targetBlockIds: List<String>,
+        isFinalPrompt: Boolean,
+        isUpdateMode: Boolean,
+        finalLengthLabel: String,
+        skipModelIds: Set<String>,
+    ) {
+        activeHandle?.cancel()
+        val handle = ActiveStreamHandle()
+        activeHandle = handle
+
+        aiStream.value = AiStreamUiState(
+            isVisible = true,
+            title = title,
+            originalText = originalText,
+            streamedText = "",
+            statusLine = "Préparation de la requête…",
+            isStreaming = true,
+            targetBlockIds = targetBlockIds,
+            isFinalPrompt = isFinalPrompt,
+            isUpdateMode = isUpdateMode,
+            finalPromptLengthLabel = finalLengthLabel,
+        )
+
+        viewModelScope.launch {
+            val res = if (isFinalPrompt && lastAiSourceTextForChunk != null && skipModelIds.isEmpty()) {
+                container.aiOrchestrator.generateFinalPromptChunked(
+                    systemPrompt = lastAiSystemPrompt,
+                    sourceText = lastAiSourceTextForChunk!!,
+                    extraGuidance = lastAiExtraGuidance,
+                    handle = handle,
+                    onStatus = { status -> aiStream.update { it.copy(statusLine = status) } },
+                    onAttemptChanged = { modelLabel, log ->
+                        aiStream.update { it.copy(statusLine = "Appel : $modelLabel…", attemptLog = log) }
+                    },
+                    onToken = { chunk ->
+                        aiStream.update { it.copy(streamedText = it.streamedText + chunk) }
+                    },
+                    onResetPartial = {
+                        aiStream.update { it.copy(streamedText = "") }
+                    },
+                )
+            } else {
+                container.aiOrchestrator.runWithFallback(
+                    slot = lastAiSlot,
+                    systemPrompt = lastAiSystemPrompt,
+                    userPrompt = lastAiUserPrompt,
+                    maxTokens = if (isFinalPrompt) 8192 else 4096,
+                    skipModelIds = skipModelIds,
+                    handle = handle,
+                    onAttemptChanged = { modelLabel, log ->
+                        aiStream.update { it.copy(statusLine = "Appel : $modelLabel…", attemptLog = log) }
+                    },
+                    onToken = { chunk ->
+                        aiStream.update { it.copy(streamedText = it.streamedText + chunk) }
+                    },
+                    onResetPartial = {
+                        aiStream.update { it.copy(streamedText = "") }
+                    },
+                )
+            }
+
+            aiStream.update { cur ->
+                cur.copy(
+                    isStreaming = false,
+                    streamedText = if (res.text.isNotBlank()) res.text else cur.streamedText,
+                    modelUsedLabel = res.modelUsedLabel,
+                    lastModelEntityId = res.modelEntityId,
+                    attemptLog = res.attemptLog,
+                    isPartialCut = res.isPartialCut,
+                    errorFr = res.errorFr,
+                    statusLine = if (res.cancelled) "Arrêté par l'utilisateur" else "",
+                )
+            }
+        }
+    }
+
+    fun stopAiStream() {
+        activeHandle?.cancel()
+        aiStream.update { it.copy(isStreaming = false, statusLine = "Arrêté") }
+    }
+
+    fun retryAiStream(skipLastModel: Boolean) {
+        val cur = aiStream.value
+        val skip = if (skipLastModel && cur.lastModelEntityId.isNotBlank()) setOf(cur.lastModelEntityId) else emptySet()
+        startAiStream(
+            title = cur.title,
+            originalText = cur.originalText,
+            targetBlockIds = cur.targetBlockIds,
+            isFinalPrompt = cur.isFinalPrompt,
+            isUpdateMode = cur.isUpdateMode,
+            finalLengthLabel = cur.finalPromptLengthLabel,
+            skipModelIds = skip,
+        )
+    }
+
+    fun applyAiReplace() {
+        val cur = aiStream.value
+        val id = cur.targetBlockIds.firstOrNull() ?: return
+        val newText = cur.streamedText.trim()
+        if (newText.isBlank()) return
+        viewModelScope.launch {
+            val block = container.plannerRepository.observeBlock(id).first() ?: return@launch
+            container.plannerRepository.saveBlockWithVersion(
+                updated = block.copy(content = newText),
+                saveVersionSnapshot = true,
+                versionReason = "Avant IA : ${cur.title}",
+            )
+            dismissAiStream()
+        }
+    }
+
+    fun applyAiSaveAsNew(onDone: (String) -> Unit = {}) {
+        val cur = aiStream.value
+        val newText = cur.streamedText.trim()
+        if (newText.isBlank()) return
+        viewModelScope.launch {
+            if (cur.isFinalPrompt) {
+                val created = container.plannerRepository.saveFinalPrompt(
+                    projectId = projectId,
+                    content = newText,
+                    usedBlockIds = lastAiUsedIds,
+                    isUpdateMode = cur.isUpdateMode,
+                    lengthLabel = cur.finalPromptLengthLabel,
+                )
+                dismissAiStream()
+                onDone("Enregistré : ${created.title}")
+            } else {
+                val firstTarget = cur.targetBlockIds.firstOrNull()?.let { container.plannerRepository.observeBlock(it).first() }
+                container.plannerRepository.createBlock(
+                    projectId = projectId,
+                    sectionId = firstTarget?.sectionId,
+                    title = "${cur.title} — ${firstTarget?.title ?: "Sélection"}".take(60),
+                    content = newText,
+                    type = BlockType.AI_RESPONSE,
+                    tags = listOf("ia"),
+                    isCollapsed = false,
+                )
+                dismissAiStream()
+                onDone("Nouveau bloc créé")
+            }
+        }
+    }
+
+    fun dismissAiStream() {
+        activeHandle?.cancel()
+        aiStream.value = AiStreamUiState()
+    }
+
+    // --- Découpage de texte long avec l'IA ---
+    fun runSplitText(rawText: String) {
+        if (rawText.isBlank()) return
+        splitState.value = Triple(true, emptyList(), null)
+        viewModelScope.launch {
+            val sections = uiState.value.sections.map { it.name }
+            val (proposals, err) = container.aiOrchestrator.splitTextIntoBlocks(rawText, sections)
+            splitState.value = Triple(false, proposals, err)
+        }
+    }
+
+    fun toggleSplitProposal(index: Int) {
+        val cur = splitState.value
+        val updated = cur.second.mapIndexed { i, p -> if (i == index) p.copy(selected = !p.selected) else p }
+        splitState.value = cur.copy(second = updated)
+    }
+
+    fun importSplitProposals(onDone: (Int) -> Unit) {
+        val chosen = splitState.value.second.filter { it.selected }
+        if (chosen.isEmpty()) return
+        viewModelScope.launch {
+            chosen.forEach { p ->
+                val sec = container.plannerRepository.findOrCreateSection(projectId, p.sectionName)
+                val type = BlockType.entries.firstOrNull { it.name.equals(p.type, ignoreCase = true) } ?: BlockType.NOTE
+                container.plannerRepository.createBlock(
+                    projectId = projectId,
+                    sectionId = sec.id,
+                    title = p.title,
+                    content = p.content,
+                    type = type,
+                    tags = p.tags,
+                    isCollapsed = true,
+                )
+            }
+            splitState.value = Triple(false, emptyList(), null)
+            onDone(chosen.size)
+        }
+    }
+
+    fun clearSplitState() {
+        splitState.value = Triple(false, emptyList(), null)
+    }
+
+    // --- Prompt Final (fonction vedette) ---
+    fun checkContradictionsForFinalPrompt(blocks: List<BlockEntity>) {
+        contradictionState.value = Triple(true, emptyList(), null)
+        viewModelScope.launch {
+            val source = AiPrompts.formatBlocksForContext(uiState.value.sections, blocks, includeIds = false)
+            val (items, err) = container.aiOrchestrator.detectContradictions(source)
+            contradictionState.value = Triple(false, items, err)
+        }
+    }
+
+    fun clearContradictions() {
+        contradictionState.value = Triple(false, emptyList(), null)
+    }
+
+    fun launchFinalPromptGeneration(
+        blocks: List<BlockEntity>,
+        length: FinalPromptLength,
+        destination: FinalPromptDestination,
+        isUpdateMode: Boolean,
+        extraGuidance: String,
+    ) {
+        if (blocks.isEmpty()) return
+        val source = AiPrompts.formatBlocksForContext(uiState.value.sections, blocks, includeIds = false)
+        lastAiSystemPrompt = AiPrompts.buildFinalPromptSystem(length, destination, isUpdateMode)
+        lastAiSourceTextForChunk = source
+        lastAiExtraGuidance = extraGuidance
+        lastAiUserPrompt = if (extraGuidance.isBlank()) source else "$source\n\n## Arbitrages\n$extraGuidance"
+        lastAiSlot = AiActionSlot.FINAL_PROMPT
+        lastAiUsedIds = blocks.map { it.id }
+
+        startAiStream(
+            title = if (isUpdateMode) "Prompt de mise à jour" else "Prompt final (${length.labelFr})",
+            originalText = "",
+            targetBlockIds = lastAiUsedIds,
+            isFinalPrompt = true,
+            isUpdateMode = isUpdateMode,
+            finalLengthLabel = length.labelFr,
+            skipModelIds = emptySet(),
+        )
+    }
+
+    // --- Assistant IA par projet ---
+    fun sendAssistantMessage(userText: String, isPlanMode: Boolean = false) {
+        val state = uiState.value
+        val project = state.project ?: return
+        val cleaned = userText.trim()
+        if (cleaned.isEmpty()) return
+
+        assistantBusy.value = true
+        assistantError.value = null
+
+        viewModelScope.launch {
+            val contextBlocks = state.blocks.filter { it.validityStatus != ValidityStatus.INVALID }
+            val contextText = AiPrompts.formatBlocksForContext(state.sections, contextBlocks, includeIds = true)
+            val contextSummary = "${state.sections.size} rubrique(s), ${contextBlocks.size} bloc(s) envoyé(s)"
+            lastUsedContextPreview.value = contextText
+
+            val promptText = if (isPlanMode) AiPrompts.buildProjectPlanPrompt(cleaned) else cleaned
+            container.aiSettingsRepository.addChatMessage(
+                ChatMessageEntity(
+                    id = UUID.randomUUID().toString(),
+                    projectId = projectId,
+                    role = "user",
+                    content = cleaned,
+                    contextSummary = contextSummary,
+                )
+            )
+
+            val fullUser = if (contextText.isBlank()) promptText
+            else "ÉTAT ACTUEL DU PROJET :\n$contextText\n\nDEMANDE :\n$promptText"
+
+            val res = container.aiOrchestrator.runWithFallback(
+                slot = AiActionSlot.ASSISTANT,
+                systemPrompt = AiPrompts.buildAssistantSystem(project.name, project.objective),
+                userPrompt = fullUser,
+                maxTokens = 4096,
+            )
+
+            if (res.errorFr != null && res.text.isBlank()) {
+                assistantError.value = res.errorFr
+            } else {
+                val reply = container.aiOrchestrator.parseAssistantReply(res.text)
+                container.aiSettingsRepository.addChatMessage(
+                    ChatMessageEntity(
+                        id = UUID.randomUUID().toString(),
+                        projectId = projectId,
+                        role = "assistant",
+                        content = reply.message.ifBlank { res.text },
+                        contextSummary = contextSummary,
+                        modelUsed = res.modelUsedLabel,
+                        proposalsJson = if (reply.actions.isNotEmpty()) json.encodeToString(reply.actions) else "",
+                    )
+                )
+            }
+            assistantBusy.value = false
+        }
+    }
+
+    fun applyAssistantProposals(
+        messageId: String,
+        proposals: List<AssistantActionProposal>,
+        onDone: (String) -> Unit,
+    ) {
+        if (proposals.isEmpty()) return
+        viewModelScope.launch {
+            val createdBlocks = mutableListOf<String>()
+            val createdSections = mutableListOf<String>()
+            val prevBlocks = mutableListOf<BlockEntity>()
+            val prevSections = mutableListOf<SectionEntity>()
+            val allBlocks = container.plannerRepository.getBlocksOnce(projectId).associateBy { it.id }
+            val allSections = container.plannerRepository.getSectionsOnce(projectId).associateBy { it.id }
+
+            proposals.forEach { prop ->
+                when (prop.action) {
+                    "create_section" -> {
+                        val name = prop.newName ?: prop.sectionName ?: return@forEach
+                        val existing = container.plannerRepository.getSectionsOnce(projectId)
+                            .firstOrNull { it.name.equals(name.trim(), ignoreCase = true) }
+                        if (existing == null) {
+                            val sec = container.plannerRepository.createSection(projectId, name, 0xFF0E7C7BL)
+                            createdSections.add(sec.id)
+                        }
+                    }
+                    "create_block" -> {
+                        val secName = prop.sectionName ?: "Boîte de réception"
+                        val existingSec = container.plannerRepository.getSectionsOnce(projectId)
+                            .firstOrNull { it.name.equals(secName.trim(), ignoreCase = true) }
+                        val sec = existingSec ?: container.plannerRepository.createSection(projectId, secName, 0xFF2B3A67L).also {
+                            createdSections.add(it.id)
+                        }
+                        val type = prop.blockType?.let { t -> BlockType.entries.firstOrNull { it.name.equals(t, ignoreCase = true) } } ?: BlockType.NOTE
+                        val b = container.plannerRepository.createBlock(
+                            projectId = projectId,
+                            sectionId = sec.id,
+                            title = prop.title.orEmpty(),
+                            content = prop.content.orEmpty(),
+                            type = type,
+                            tags = prop.tags,
+                            isCollapsed = true,
+                        )
+                        createdBlocks.add(b.id)
+                    }
+                    "rename_block" -> {
+                        val target = prop.targetBlockId?.let { allBlocks[it] } ?: return@forEach
+                        val newTitle = prop.newName ?: prop.title ?: return@forEach
+                        prevBlocks.add(target)
+                        container.plannerRepository.saveBlockWithVersion(target.copy(title = newTitle), true, "Renommage Assistant")
+                    }
+                    "rename_section" -> {
+                        val target = prop.targetSectionId?.let { allSections[it] } ?: return@forEach
+                        val newName = prop.newName ?: return@forEach
+                        prevSections.add(target)
+                        container.plannerRepository.updateSection(target.copy(name = newName))
+                    }
+                    "move_block" -> {
+                        val target = prop.targetBlockId?.let { allBlocks[it] } ?: return@forEach
+                        val secName = prop.sectionName ?: return@forEach
+                        prevBlocks.add(target)
+                        val sec = container.plannerRepository.findOrCreateSection(projectId, secName)
+                        container.plannerRepository.moveBlocksToSection(setOf(target.id), sec.id)
+                    }
+                    "merge_blocks" -> {
+                        val targets = prop.targetBlockIds.mapNotNull { allBlocks[it] }
+                        if (targets.size >= 2) {
+                            prevBlocks.addAll(targets)
+                            val merged = container.plannerRepository.mergeBlocks(targets)
+                            merged?.let { createdBlocks.add(it.id) }
+                        }
+                    }
+                    "update_status" -> {
+                        val target = prop.targetBlockId?.let { allBlocks[it] } ?: return@forEach
+                        prevBlocks.add(target)
+                        prop.validityStatus?.let { v ->
+                            ValidityStatus.entries.firstOrNull { it.name.equals(v, true) }?.let {
+                                container.plannerRepository.setValidity(target, it)
+                            }
+                        }
+                        prop.progressStatus?.let { p ->
+                            ProgressStatus.entries.firstOrNull { it.name.equals(p, true) }?.let {
+                                container.plannerRepository.setProgress(target, it)
+                            }
+                        }
+                        prop.sendStatus?.let { s ->
+                            SendStatus.entries.firstOrNull { it.name.equals(s, true) }?.let {
+                                container.plannerRepository.updateSendStatus(target, it)
+                            }
+                        }
+                    }
+                }
+            }
+
+            container.aiSettingsRepository.markChatApplied(messageId, true)
+            lastUndoSnapshot.value = UndoSnapshot(
+                label = "${proposals.size} action(s) appliquée(s)",
+                createdBlockIds = createdBlocks,
+                createdSectionIds = createdSections,
+                previousBlocks = prevBlocks,
+                previousSections = prevSections,
+            )
+            onDone("${proposals.size} action(s) appliquée(s)")
+        }
+    }
+
+    fun undoLastAssistantApply() {
+        val snap = lastUndoSnapshot.value ?: return
+        viewModelScope.launch {
+            container.plannerRepository.restoreUndoSnapshot(snap)
+            lastUndoSnapshot.value = null
+        }
+    }
+
+    fun clearChat() {
+        viewModelScope.launch { container.aiSettingsRepository.clearProjectChat(projectId) }
+    }
+}

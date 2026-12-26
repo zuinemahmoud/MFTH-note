@@ -1,0 +1,323 @@
+package com.example.ui.components
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.StopCircle
+import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
+import com.example.data.model.AttemptLogEntry
+import com.example.ui.theme.MfthThemeTokens
+import com.example.util.TokenEstimator
+
+data class AiStreamUiState(
+    val isVisible: Boolean = false,
+    val title: String = "",
+    val originalText: String = "",
+    val streamedText: String = "",
+    val statusLine: String = "",
+    val modelUsedLabel: String = "",
+    val lastModelEntityId: String = "",
+    val attemptLog: List<AttemptLogEntry> = emptyList(),
+    val isStreaming: Boolean = false,
+    val isPartialCut: Boolean = false,
+    val errorFr: String? = null,
+    val targetBlockIds: List<String> = emptyList(),
+    val isFinalPrompt: Boolean = false,
+    val isUpdateMode: Boolean = false,
+    val finalPromptLengthLabel: String = "",
+)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AiStreamBottomSheet(
+    state: AiStreamUiState,
+    onStop: () -> Unit,
+    onReplace: () -> Unit,
+    onSaveAsNew: () -> Unit,
+    onCopy: () -> Unit,
+    onRetryNext: () -> Unit,
+    onRetrySame: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    if (!state.isVisible) return
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var tabIndex by remember(state.isVisible, state.originalText) { mutableIntStateOf(0) }
+
+    ModalBottomSheet(
+        onDismissRequest = { if (!state.isStreaming) onDismiss() },
+        sheetState = sheetState,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 18.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.AutoAwesome,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.secondary,
+                    modifier = Modifier.size(22.dp),
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = state.title,
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    if (state.modelUsedLabel.isNotBlank()) {
+                        Text(
+                            text = "Modèle : ${state.modelUsedLabel}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.secondary,
+                        )
+                    } else if (state.statusLine.isNotBlank()) {
+                        Text(
+                            text = state.statusLine,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                IconButton(onClick = { if (state.isStreaming) onStop() else onDismiss() }) {
+                    Icon(Icons.Outlined.Close, contentDescription = "Fermer")
+                }
+            }
+
+            if (state.isStreaming) {
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = state.statusLine.ifBlank { "Génération en direct…" },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f),
+                    )
+                    OutlinedButton(
+                        onClick = onStop,
+                        modifier = Modifier.testTag("ai_stop_button"),
+                    ) {
+                        Icon(Icons.Outlined.StopCircle, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Arrêter")
+                    }
+                }
+            }
+
+            if (state.errorFr != null) {
+                val errColors = if (state.isPartialCut) MfthThemeTokens.status.toVerify else MfthThemeTokens.status.invalid
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = errColors.container,
+                    border = BorderStroke(0.5.dp, errColors.content.copy(alpha = 0.35f)),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.Top,
+                    ) {
+                        Icon(Icons.Outlined.ErrorOutline, contentDescription = null, tint = errColors.content, modifier = Modifier.size(18.dp))
+                        Text(
+                            text = state.errorFr,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = errColors.content,
+                        )
+                    }
+                }
+            }
+
+            // Onglets Comparaison Avant / Après si on agit sur un bloc
+            if (state.originalText.isNotBlank() && !state.isFinalPrompt) {
+                TabRow(selectedTabIndex = tabIndex) {
+                    Tab(selected = tabIndex == 0, onClick = { tabIndex = 0 }, text = { Text("Après (IA)") })
+                    Tab(selected = tabIndex == 1, onClick = { tabIndex = 1 }, text = { Text("Avant") })
+                }
+            }
+
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 120.dp, max = 320.dp),
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant),
+            ) {
+                SelectionContainer {
+                    val displayed = if (tabIndex == 1 && state.originalText.isNotBlank()) state.originalText
+                    else state.streamedText.ifBlank { if (state.isStreaming) "En attente du premier mot…" else "Aucun texte reçu." }
+                    Text(
+                        text = displayed,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier
+                            .verticalScroll(rememberScrollState())
+                            .padding(14.dp),
+                    )
+                }
+            }
+
+            if (state.streamedText.isNotBlank()) {
+                Text(
+                    text = TokenEstimator.formatStats(state.streamedText),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
+            // Journal des essais (fallback chain transparent)
+            AnimatedVisibility(visible = state.attemptLog.isNotEmpty()) {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text(
+                            text = "Journal des essais (${state.attemptLog.size})",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        state.attemptLog.forEach { entry ->
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Icon(
+                                    imageVector = if (entry.succeeded) Icons.Outlined.CheckCircle else Icons.Outlined.ErrorOutline,
+                                    contentDescription = null,
+                                    tint = if (entry.succeeded) MfthThemeTokens.status.valid.content else MfthThemeTokens.status.invalid.content,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                                Text(
+                                    text = buildString {
+                                        append("${entry.modelLabel} (${entry.providerName})")
+                                        if (entry.retried429) append(" [essai x2]")
+                                        if (entry.succeeded) append(" · ${entry.durationMs} ms")
+                                        else entry.errorFr?.let { append(" : ${it.take(70)}") }
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            HorizontalDivider()
+
+            // Boutons d'action : l'IA n'écrase jamais sans accord
+            if (!state.isStreaming) {
+                if (state.isPartialCut) {
+                    Button(
+                        onClick = onRetryNext,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("ai_retry_next_button"),
+                    ) {
+                        Icon(Icons.Outlined.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Relancer avec le modèle suivant")
+                    }
+                }
+                if (state.streamedText.isNotBlank()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        if (!state.isFinalPrompt && state.targetBlockIds.size == 1) {
+                            Button(
+                                onClick = onReplace,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("ai_replace_button"),
+                            ) {
+                                Text("Remplacer")
+                            }
+                        }
+                        FilledTonalButton(
+                            onClick = onSaveAsNew,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("ai_save_new_button"),
+                        ) {
+                            Text(if (state.isFinalPrompt) "Enregistrer" else "Nouveau bloc")
+                        }
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    TextButton(onClick = onCopy, enabled = state.streamedText.isNotBlank()) {
+                        Icon(Icons.Outlined.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Copier")
+                    }
+                    TextButton(onClick = onRetrySame) {
+                        Icon(Icons.Outlined.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Relancer")
+                    }
+                    TextButton(onClick = onDismiss) {
+                        Text("Annuler")
+                    }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,397 @@
+package com.example.ui.screens
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.Send
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Undo
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.data.model.AssistantActionProposal
+import com.example.data.model.ChatMessageEntity
+import com.example.ui.components.EmptyStateCard
+import com.example.ui.components.OfflineBanner
+import com.example.ui.viewmodel.ProjectViewModel
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.Json
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AssistantScreen(
+    viewModel: ProjectViewModel,
+    onBack: () -> Unit,
+) {
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    val json = remember { Json { ignoreUnknownKeys = true; isLenient = true } }
+
+    var input by remember { mutableStateOf("") }
+    var showPlanDialog by remember { mutableStateOf(false) }
+    var showContextDialog by remember { mutableStateOf(false) }
+
+    Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+        topBar = {
+            TopAppBar(
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Retour")
+                    }
+                },
+                title = {
+                    Column {
+                        Text("Assistant IA", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            text = state.project?.name ?: "Projet",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                },
+                actions = {
+                    IconButton(onClick = { showContextDialog = true }) {
+                        Icon(Icons.Outlined.Visibility, contentDescription = "Voir le contexte envoyé")
+                    }
+                    IconButton(onClick = viewModel::clearChat) {
+                        Icon(Icons.Outlined.DeleteOutline, contentDescription = "Effacer la discussion")
+                    }
+                },
+            )
+        },
+        bottomBar = {
+            Surface(tonalElevation = 3.dp, modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp)) {
+                    state.lastUndoSnapshot?.let { snap ->
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = MaterialTheme.colorScheme.secondaryContainer,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 6.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(snap.label, style = MaterialTheme.typography.labelMedium)
+                                TextButton(onClick = {
+                                    viewModel.undoLastAssistantApply()
+                                    scope.launch { snackbarHostState.showSnackbar("Modifications annulées.") }
+                                }) {
+                                    Icon(Icons.Outlined.Undo, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("Annuler")
+                                }
+                            }
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        OutlinedTextField(
+                            value = input,
+                            onValueChange = { input = it },
+                            placeholder = { Text("Posez une question ou demandez une action…") },
+                            maxLines = 3,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("assistant_input"),
+                        )
+                        IconButton(
+                            onClick = {
+                                val text = input
+                                input = ""
+                                viewModel.sendAssistantMessage(text)
+                            },
+                            enabled = input.isNotBlank() && !state.isAssistantBusy,
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("assistant_send_button"),
+                        ) {
+                            if (state.isAssistantBusy) {
+                                CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                            } else {
+                                Icon(Icons.AutoMirrored.Outlined.Send, contentDescription = "Envoyer", tint = MaterialTheme.colorScheme.primary)
+                            }
+                        }
+                    }
+                }
+            }
+        },
+    ) { padding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .padding(horizontal = 14.dp),
+        ) {
+            if (!state.isOnline) OfflineBanner(modifier = Modifier.padding(bottom = 8.dp))
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                FilledTonalButton(
+                    onClick = { showPlanDialog = true },
+                    enabled = !state.isAssistantBusy,
+                    modifier = Modifier.testTag("plan_with_ai_button"),
+                ) {
+                    Icon(Icons.Outlined.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Planifier avec l'IA")
+                }
+            }
+
+            state.assistantError?.let { err ->
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.errorContainer,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 8.dp),
+                ) {
+                    Text(
+                        text = err,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                        modifier = Modifier.padding(10.dp),
+                    )
+                }
+            }
+
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                contentPadding = PaddingValues(bottom = 20.dp),
+            ) {
+                if (state.chatMessages.isEmpty()) {
+                    item {
+                        EmptyStateCard(
+                            icon = Icons.Outlined.AutoAwesome,
+                            title = "Assistant du projet",
+                            description = "Il connaît le contenu de vos rubriques et blocs. Demandez-lui de planifier, réorganiser, renommer, fusionner ou changer des statuts — rien n'est appliqué sans votre accord.",
+                            actionLabel = "Planifier avec l'IA",
+                            onAction = { showPlanDialog = true },
+                        )
+                    }
+                } else {
+                    items(state.chatMessages, key = { it.id }) { msg ->
+                        ChatBubble(
+                            msg = msg,
+                            json = json,
+                            onApply = { chosen ->
+                                viewModel.applyAssistantProposals(msg.id, chosen) { info ->
+                                    scope.launch { snackbarHostState.showSnackbar(info) }
+                                }
+                            },
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    if (showPlanDialog) {
+        var sentence by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showPlanDialog = false },
+            title = { Text("Planifier avec l'IA") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "Décrivez votre projet en une phrase : l'IA proposera des rubriques et premiers blocs à cocher.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    OutlinedTextField(
+                        value = sentence,
+                        onValueChange = { sentence = it },
+                        label = { Text("Votre idée en une phrase") },
+                        minLines = 2,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showPlanDialog = false
+                        viewModel.sendAssistantMessage(sentence, isPlanMode = true)
+                    },
+                    enabled = sentence.isNotBlank(),
+                ) { Text("Proposer") }
+            },
+            dismissButton = { TextButton(onClick = { showPlanDialog = false }) { Text("Annuler") } },
+        )
+    }
+
+    if (showContextDialog) {
+        AlertDialog(
+            onDismissRequest = { showContextDialog = false },
+            title = { Text("Contexte envoyé à l'IA") },
+            text = {
+                Text(
+                    text = state.lastUsedContextPreview.ifBlank {
+                        "Aucun appel effectué pour l'instant. Lors du prochain message, les rubriques et blocs valides/à vérifier seront transmis."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                )
+            },
+            confirmButton = { TextButton(onClick = { showContextDialog = false }) { Text("Fermer") } },
+        )
+    }
+}
+
+@Composable
+private fun ChatBubble(
+    msg: ChatMessageEntity,
+    json: Json,
+    onApply: (List<AssistantActionProposal>) -> Unit,
+) {
+    val isUser = msg.role == "user"
+    val proposals = remember(msg.proposalsJson) {
+        if (msg.proposalsJson.isBlank()) emptyList()
+        else runCatching { json.decodeFromString<List<AssistantActionProposal>>(msg.proposalsJson) }
+            .getOrDefault(emptyList())
+    }
+    val checkedMap = remember(msg.id, proposals) {
+        mutableStateMapOf<String, Boolean>().apply {
+            proposals.forEach { put(it.id, true) }
+        }
+    }
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalAlignment = if (isUser) Alignment.End else Alignment.Start,
+    ) {
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = if (isUser) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
+            border = if (isUser) null else BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant),
+            modifier = Modifier.fillMaxWidth(0.92f),
+        ) {
+            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = msg.content,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (isUser) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                )
+                if (msg.contextSummary.isNotBlank() || msg.modelUsed.isNotBlank()) {
+                    Text(
+                        text = listOfNotNull(
+                            msg.contextSummary.takeIf { it.isNotBlank() },
+                            msg.modelUsed.takeIf { it.isNotBlank() },
+                        ).joinToString(" · "),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+
+                if (proposals.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = if (msg.proposalsApplied) "Actions appliquées (${proposals.size})"
+                        else "Actions proposées (${proposals.size}) :",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.secondary,
+                    )
+                    proposals.forEach { prop ->
+                        val checked = checkedMap[prop.id] ?: true
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable(enabled = !msg.proposalsApplied) {
+                                    checkedMap[prop.id] = !checked
+                                }
+                                .padding(vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Checkbox(
+                                checked = checked,
+                                onCheckedChange = { if (!msg.proposalsApplied) checkedMap[prop.id] = it },
+                                enabled = !msg.proposalsApplied,
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = prop.description.ifBlank { "${prop.action} : ${prop.newName ?: prop.title.orEmpty()}" },
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                                prop.sectionName?.let {
+                                    Text("Rubrique : $it", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                        }
+                    }
+                    if (!msg.proposalsApplied) {
+                        Button(
+                            onClick = {
+                                val chosen = proposals.filter { checkedMap[it.id] == true }
+                                onApply(chosen)
+                            },
+                            enabled = proposals.any { checkedMap[it.id] == true },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text("Appliquer")
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

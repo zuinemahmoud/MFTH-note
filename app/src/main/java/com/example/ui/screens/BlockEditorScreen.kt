@@ -1,0 +1,330 @@
+package com.example.ui.screens
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.Restore
+import androidx.compose.material.icons.outlined.Save
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.data.model.BlockType
+import com.example.data.model.ProgressStatus
+import com.example.data.model.SendStatus
+import com.example.data.model.ValidityStatus
+import com.example.ui.components.ConfirmDangerDialog
+import com.example.ui.components.ModifiedSinceSentBadge
+import com.example.ui.components.ProgressStatusPill
+import com.example.ui.components.SendStatusPill
+import com.example.ui.components.ValidityStatusPill
+import com.example.ui.theme.MonoFontFamily
+import com.example.ui.viewmodel.BlockEditorViewModel
+import com.example.util.ClipboardHelper
+import com.example.util.DateFormatHelper
+import com.example.util.TokenEstimator
+import kotlinx.coroutines.launch
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun BlockEditorScreen(
+    viewModel: BlockEditorViewModel,
+    onBack: () -> Unit,
+) {
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
+    var showHistory by remember { mutableStateOf(false) }
+    var showDeleteConfirm by remember { mutableStateOf(false) }
+
+    Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+        topBar = {
+            TopAppBar(
+                navigationIcon = {
+                    IconButton(
+                        onClick = { viewModel.persistNow { onBack() } },
+                        modifier = Modifier.testTag("editor_back_button"),
+                    ) {
+                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Retour et sauvegarder")
+                    }
+                },
+                title = {
+                    Column {
+                        Text("Édition du bloc", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            text = state.saveIndicator,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.secondary,
+                        )
+                    }
+                },
+                actions = {
+                    IconButton(onClick = {
+                        ClipboardHelper.copyText(context, state.title, state.content)
+                        scope.launch { snackbarHostState.showSnackbar("Texte copié.") }
+                    }) {
+                        Icon(Icons.Outlined.ContentCopy, contentDescription = "Copier")
+                    }
+                    IconButton(onClick = { showHistory = true }, modifier = Modifier.testTag("editor_history_button")) {
+                        Icon(Icons.Outlined.History, contentDescription = "Historique (${state.versions.size})")
+                    }
+                    IconButton(onClick = { viewModel.persistNow() }) {
+                        Icon(Icons.Outlined.Save, contentDescription = "Sauvegarder maintenant")
+                    }
+                    IconButton(onClick = { showDeleteConfirm = true }) {
+                        Icon(Icons.Outlined.DeleteOutline, contentDescription = "Supprimer", tint = MaterialTheme.colorScheme.error)
+                    }
+                },
+            )
+        },
+        bottomBar = {
+            Surface(tonalElevation = 3.dp, modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = TokenEstimator.formatStats(state.content),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontFamily = MonoFontFamily,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        text = "${state.versions.size} version(s)",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            }
+        },
+    ) { padding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .padding(horizontal = 16.dp)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            state.block?.let { block ->
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    SendStatusPill(
+                        status = block.sendStatus,
+                        destination = block.sentDestination,
+                        sentAt = block.sentAt,
+                        compact = false,
+                        onClick = {
+                            viewModel.setSendStatus(
+                                if (block.sendStatus == SendStatus.SENT) SendStatus.NOT_SENT else SendStatus.SENT
+                            )
+                        },
+                    )
+                    ValidityStatusPill(
+                        status = block.validityStatus,
+                        onClick = {
+                            val next = when (block.validityStatus) {
+                                ValidityStatus.TO_VERIFY -> ValidityStatus.VALID
+                                ValidityStatus.VALID -> ValidityStatus.INVALID
+                                ValidityStatus.INVALID -> ValidityStatus.TO_VERIFY
+                            }
+                            viewModel.setValidity(next)
+                        },
+                    )
+                    ProgressStatusPill(
+                        status = block.progressStatus,
+                        onClick = {
+                            val next = when (block.progressStatus) {
+                                ProgressStatus.TODO -> ProgressStatus.IN_PROGRESS
+                                ProgressStatus.IN_PROGRESS -> ProgressStatus.DONE
+                                ProgressStatus.DONE -> ProgressStatus.TODO
+                            }
+                            viewModel.setProgress(next)
+                        },
+                    )
+                    if (block.isModifiedSinceSent) ModifiedSinceSentBadge()
+                }
+            }
+
+            OutlinedTextField(
+                value = state.title,
+                onValueChange = viewModel::onTitleChange,
+                label = { Text("Titre") },
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("editor_title_input"),
+            )
+
+            OutlinedTextField(
+                value = state.content,
+                onValueChange = viewModel::onContentChange,
+                label = { Text("Contenu (longueur illimitée)") },
+                minLines = 10,
+                textStyle = MaterialTheme.typography.bodyLarge.copy(
+                    fontFamily = if (state.type == BlockType.CODE) MonoFontFamily
+                    else MaterialTheme.typography.bodyLarge.fontFamily,
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("editor_content_input"),
+            )
+
+            OutlinedTextField(
+                value = state.tagsText,
+                onValueChange = viewModel::onTagsChange,
+                label = { Text("Tags (séparés par des virgules)") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+
+            Text("Type de bloc", style = MaterialTheme.typography.labelLarge)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                BlockType.entries.forEach { t ->
+                    FilterChip(
+                        selected = state.type == t,
+                        onClick = { viewModel.onTypeChange(t) },
+                        label = { Text(t.labelFr) },
+                    )
+                }
+            }
+
+            Text("Rubrique", style = MaterialTheme.typography.labelLarge)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                state.sections.forEach { sec ->
+                    FilterChip(
+                        selected = state.sectionId == sec.id,
+                        onClick = { viewModel.onSectionChange(sec.id) },
+                        label = { Text(sec.name) },
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(24.dp))
+        }
+    }
+
+    if (showHistory) {
+        ModalBottomSheet(
+            onDismissRequest = { showHistory = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = 24.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text("Historique des versions", style = MaterialTheme.typography.titleLarge)
+                if (state.versions.isEmpty()) {
+                    Text(
+                        "Aucune ancienne version enregistrée pour ce bloc. Une sauvegarde automatique est créée avant chaque modification importante ou remplacement par l'IA.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else {
+                    state.versions.forEach { ver ->
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    viewModel.restoreVersion(ver)
+                                    showHistory = false
+                                    scope.launch { snackbarHostState.showSnackbar("Version restaurée.") }
+                                },
+                        ) {
+                            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = "${ver.reason} · ${DateFormatHelper.formatShort(ver.createdAt)}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.primary,
+                                    )
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(Icons.Outlined.Restore, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text("Restaurer", style = MaterialTheme.typography.labelSmall)
+                                    }
+                                }
+                                Text(ver.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(ver.content, style = MaterialTheme.typography.bodySmall, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                        HorizontalDivider()
+                    }
+                }
+            }
+        }
+    }
+
+    if (showDeleteConfirm) {
+        ConfirmDangerDialog(
+            title = "Déplacer vers la corbeille ?",
+            message = "Ce bloc sera récupérable dans la corbeille.",
+            confirmLabel = "Corbeille",
+            onConfirm = {
+                showDeleteConfirm = false
+                viewModel.deleteBlock { onBack() }
+            },
+            onDismiss = { showDeleteConfirm = false },
+        )
+    }
+}

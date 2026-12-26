@@ -1,0 +1,625 @@
+package com.example.ui.screens
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Archive
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.ContentPaste
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.HelpOutline
+import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Unarchive
+import androidx.compose.material.icons.outlined.Upcoming
+import androidx.compose.material.icons.outlined.ViewKanban
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.data.model.ProjectEntity
+import com.example.data.model.ProjectSummary
+import com.example.data.model.ProjectTemplateEntity
+import com.example.ui.components.ColorDotPicker
+import com.example.ui.components.ConfirmDangerDialog
+import com.example.ui.components.EmptyStateCard
+import com.example.ui.components.ProjectIcons
+import com.example.ui.components.StatusPill
+import com.example.ui.components.iconForKey
+import com.example.ui.theme.AccentPalette
+import com.example.ui.theme.MfthThemeTokens
+import com.example.ui.viewmodel.HomeViewModel
+import com.example.util.DateFormatHelper
+import kotlinx.coroutines.launch
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun HomeScreen(
+    viewModel: HomeViewModel,
+    pendingSharedText: String?,
+    onConsumeSharedText: () -> Unit,
+    onOpenProject: (String) -> Unit,
+    onOpenBlock: (String, String) -> Unit,
+    onOpenSettings: () -> Unit,
+    onOpenTrash: () -> Unit,
+    onOpenProviders: () -> Unit,
+) {
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    var showCreateDialog by remember { mutableStateOf(false) }
+    var projectToDelete by remember { mutableStateOf<ProjectEntity?>(null) }
+
+    Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+        topBar = {
+            TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background,
+                ),
+                title = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(34.dp),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = "M",
+                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onPrimary,
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Column {
+                            Text(
+                                text = "MFTH Planner",
+                                style = MaterialTheme.typography.titleLarge,
+                            )
+                            Text(
+                                text = "Hors ligne · Vos projets & prompts",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                },
+                actions = {
+                    IconButton(
+                        onClick = onOpenProviders,
+                        modifier = Modifier.testTag("home_ai_providers_button"),
+                    ) {
+                        Icon(Icons.Outlined.AutoAwesome, contentDescription = "Fournisseurs IA", tint = MaterialTheme.colorScheme.secondary)
+                    }
+                    IconButton(
+                        onClick = onOpenTrash,
+                        modifier = Modifier.testTag("home_trash_button"),
+                    ) {
+                        Icon(Icons.Outlined.DeleteOutline, contentDescription = "Corbeille (${state.trashCount})")
+                    }
+                    IconButton(
+                        onClick = onOpenSettings,
+                        modifier = Modifier.testTag("home_settings_button"),
+                    ) {
+                        Icon(Icons.Outlined.Settings, contentDescription = "Réglages")
+                    }
+                },
+            )
+        },
+        floatingActionButton = {
+            ExtendedFloatingActionButton(
+                onClick = { showCreateDialog = true },
+                icon = { Icon(Icons.Outlined.Add, contentDescription = null) },
+                text = { Text("Nouveau projet") },
+                modifier = Modifier.testTag("create_project_fab"),
+            )
+        },
+    ) { padding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .padding(horizontal = 16.dp),
+        ) {
+            // Bannière de texte partagé depuis une autre application
+            if (!pendingSharedText.isNullOrBlank()) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.4f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 12.dp),
+                ) {
+                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Outlined.ContentPaste, contentDescription = null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "Texte partagé reçu — choisissez un projet",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.weight(1f),
+                            )
+                            TextButton(onClick = onConsumeSharedText) {
+                                Text("Ignorer")
+                            }
+                        }
+                        Text(
+                            text = pendingSharedText.take(140),
+                            style = MaterialTheme.typography.bodySmall,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        )
+                    }
+                }
+            }
+
+            // Recherche globale + filtre archivés
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                OutlinedTextField(
+                    value = state.searchQuery,
+                    onValueChange = viewModel::onSearchChange,
+                    placeholder = { Text("Rechercher projets ou blocs…") },
+                    leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("home_search_input"),
+                )
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "${state.projects.size} projet(s)",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                FilterChip(
+                    selected = state.showArchived,
+                    onClick = viewModel::toggleShowArchived,
+                    label = { Text(if (state.showArchived) "Archivés visibles" else "Voir archivés") },
+                    leadingIcon = {
+                        Icon(
+                            if (state.showArchived) Icons.Outlined.Unarchive else Icons.Outlined.Archive,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    },
+                    modifier = Modifier.testTag("toggle_archived_chip"),
+                )
+            }
+
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                contentPadding = PaddingValues(bottom = 96.dp),
+            ) {
+                if (state.globalSearchHits.isNotEmpty()) {
+                    item {
+                        Text(
+                            text = "Blocs correspondants (${state.globalSearchHits.size})",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(top = 4.dp),
+                        )
+                    }
+                    items(state.globalSearchHits, key = { "hit_${it.second.id}" }) { (proj, block) ->
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onOpenBlock(proj.id, block.id) },
+                        ) {
+                            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = "${proj.name} · ${block.type.labelFr}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                                Text(
+                                    text = block.title,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = block.content,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (state.projects.isEmpty()) {
+                    item {
+                        EmptyStateCard(
+                            icon = Icons.Outlined.ViewKanban,
+                            title = if (state.searchQuery.isBlank()) "Créez votre premier projet" else "Aucun projet trouvé",
+                            description = if (state.searchQuery.isBlank())
+                                "Rassemblez vos copier-coller, organisez-les par rubriques, suivez leur statut et assemblez vos prompts finaux hors ligne."
+                            else "Essayez un autre mot-clé ou affichez les projets archivés.",
+                            actionLabel = "Nouveau projet",
+                            onAction = { showCreateDialog = true },
+                        )
+                    }
+                } else {
+                    items(state.projects, key = { it.project.id }) { summary ->
+                        ProjectSummaryCard(
+                            summary = summary,
+                            highlightForShare = !pendingSharedText.isNullOrBlank(),
+                            onClick = {
+                                if (!pendingSharedText.isNullOrBlank()) {
+                                    viewModel.quickPasteIntoProject(summary.project.id, pendingSharedText) { isDup ->
+                                        onConsumeSharedText()
+                                        scope.launch {
+                                            snackbarHostState.showSnackbar(
+                                                if (isDup) "Texte partagé ajouté (doublon détecté !)"
+                                                else "Texte partagé ajouté dans Boîte de réception"
+                                            )
+                                        }
+                                        onOpenProject(summary.project.id)
+                                    }
+                                } else {
+                                    onOpenProject(summary.project.id)
+                                }
+                            },
+                            onDuplicate = {
+                                viewModel.duplicateProject(summary.project.id)
+                                scope.launch { snackbarHostState.showSnackbar("Projet dupliqué") }
+                            },
+                            onToggleArchive = {
+                                viewModel.toggleArchive(summary.project)
+                            },
+                            onDelete = { projectToDelete = summary.project },
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    if (showCreateDialog) {
+        CreateProjectDialog(
+            templates = state.templates,
+            onDismiss = { showCreateDialog = false },
+            onCreate = { name, objective, iconKey, colorHex, tpl ->
+                showCreateDialog = false
+                viewModel.createProject(name, objective, iconKey, colorHex, tpl) { created ->
+                    onOpenProject(created.id)
+                }
+            },
+        )
+    }
+
+    projectToDelete?.let { target ->
+        ConfirmDangerDialog(
+            title = "Supprimer définitivement ?",
+            message = "Le projet « ${target.name} » et tous ses blocs seront supprimés définitivement. Pour conserver une copie, exportez-le d'abord en JSON.",
+            onConfirm = {
+                viewModel.deleteProject(target.id)
+                projectToDelete = null
+            },
+            onDismiss = { projectToDelete = null },
+        )
+    }
+}
+
+@Composable
+private fun ProjectSummaryCard(
+    summary: ProjectSummary,
+    highlightForShare: Boolean,
+    onClick: () -> Unit,
+    onDuplicate: () -> Unit,
+    onToggleArchive: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    val p = summary.project
+    val accent = Color(p.colorHex)
+    var menuExpanded by remember { mutableStateOf(false) }
+
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .testTag("project_card_${p.id}"),
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(
+            if (highlightForShare) 2.dp else 1.dp,
+            if (highlightForShare) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.outlineVariant,
+        ),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+    ) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = accent.copy(alpha = 0.14f),
+                    modifier = Modifier.size(44.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = iconForKey(p.iconKey),
+                            contentDescription = p.name,
+                            tint = accent,
+                            modifier = Modifier.size(24.dp),
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = p.name,
+                            style = MaterialTheme.typography.titleMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        if (p.isArchived) {
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant,
+                            ) {
+                                Text(
+                                    text = "Archivé",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                )
+                            }
+                        }
+                    }
+                    Text(
+                        text = p.objective.ifBlank { p.templateName.ifBlank { "Projet" } },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Box {
+                    IconButton(onClick = { menuExpanded = true }) {
+                        Icon(Icons.Outlined.MoreVert, contentDescription = "Options du projet")
+                    }
+                    DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
+                        DropdownMenuItem(
+                            text = { Text("Dupliquer") },
+                            leadingIcon = { Icon(Icons.Outlined.ContentCopy, contentDescription = null) },
+                            onClick = { menuExpanded = false; onDuplicate() },
+                        )
+                        DropdownMenuItem(
+                            text = { Text(if (p.isArchived) "Désarchiver" else "Archiver") },
+                            leadingIcon = { Icon(if (p.isArchived) Icons.Outlined.Unarchive else Icons.Outlined.Archive, contentDescription = null) },
+                            onClick = { menuExpanded = false; onToggleArchive() },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Supprimer", color = MaterialTheme.colorScheme.error) },
+                            leadingIcon = { Icon(Icons.Outlined.DeleteOutline, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
+                            onClick = { menuExpanded = false; onDelete() },
+                        )
+                    }
+                }
+            }
+
+            // Barre de progression
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(
+                        text = "${summary.doneBlocks}/${summary.totalBlocks} fait(s)",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        text = DateFormatHelper.formatRelative(p.updatedAt),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                LinearProgressIndicator(
+                    progress = { summary.progress },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(6.dp)
+                        .clip(RoundedCornerShape(4.dp)),
+                    color = accent,
+                    trackColor = accent.copy(alpha = 0.14f),
+                    strokeCap = StrokeCap.Round,
+                )
+            }
+
+            // Compteurs rapides : non envoyés & à vérifier
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                val colors = MfthThemeTokens.status
+                StatusPill(
+                    label = "${summary.unsentBlocks} non envoyé(s)",
+                    icon = Icons.Outlined.Upcoming,
+                    contentColor = colors.neutral.content,
+                    containerColor = colors.neutral.container,
+                )
+                if (summary.toVerifyBlocks > 0) {
+                    StatusPill(
+                        label = "${summary.toVerifyBlocks} à vérifier",
+                        icon = Icons.Outlined.HelpOutline,
+                        contentColor = colors.toVerify.content,
+                        containerColor = colors.toVerify.container,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CreateProjectDialog(
+    templates: List<ProjectTemplateEntity>,
+    onDismiss: () -> Unit,
+    onCreate: (String, String, String, Long, ProjectTemplateEntity?) -> Unit,
+) {
+    var name by remember { mutableStateOf("") }
+    var objective by remember { mutableStateOf("") }
+    var selectedTemplate by remember(templates) { mutableStateOf(templates.firstOrNull()) }
+    var selectedIcon by remember { mutableStateOf(templates.firstOrNull()?.iconKey ?: "android") }
+    var selectedColor by remember { mutableLongStateOf(templates.firstOrNull()?.colorHex ?: AccentPalette.first()) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Nouveau projet") },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("Nom du projet") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("new_project_name_input"),
+                )
+                OutlinedTextField(
+                    value = objective,
+                    onValueChange = { objective = it },
+                    label = { Text("Objectif (facultatif)") },
+                    maxLines = 2,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Text("Modèle", style = MaterialTheme.typography.labelLarge)
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(templates, key = { it.id }) { tpl ->
+                        FilterChip(
+                            selected = selectedTemplate?.id == tpl.id,
+                            onClick = {
+                                selectedTemplate = tpl
+                                selectedIcon = tpl.iconKey
+                                selectedColor = tpl.colorHex
+                            },
+                            label = { Text(tpl.name) },
+                        )
+                    }
+                }
+                Text("Couleur", style = MaterialTheme.typography.labelLarge)
+                ColorDotPicker(selectedHex = selectedColor, onSelect = { selectedColor = it })
+                Text("Icône", style = MaterialTheme.typography.labelLarge)
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(ProjectIcons, key = { it.first }) { (key, icon) ->
+                        val active = key == selectedIcon
+                        Box(
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .clip(CircleShape)
+                                .background(if (active) Color(selectedColor).copy(alpha = 0.2f) else Color.Transparent)
+                                .clickable { selectedIcon = key },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = icon,
+                                contentDescription = key,
+                                tint = if (active) Color(selectedColor) else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(22.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    onCreate(name.ifBlank { selectedTemplate?.name ?: "Nouveau projet" }, objective, selectedIcon, selectedColor, selectedTemplate)
+                },
+                modifier = Modifier.testTag("confirm_create_project_button"),
+            ) {
+                Text("Créer")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Annuler") }
+        },
+    )
+}

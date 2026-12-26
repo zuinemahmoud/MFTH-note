@@ -1,0 +1,6 @@
+{
+  "name": "MFTH Planner",
+  "description": "Bloc de post-it intelligents hors ligne pour planifier vos projets, suivre les statuts et assembler vos prompts avec vos propres fournisseurs IA.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
