@@ -11,6 +11,7 @@ import com.example.data.model.AiProviderEntity
 import com.example.data.model.BlockEntity
 import com.example.data.model.BlockVersionEntity
 import com.example.data.model.ChatMessageEntity
+import com.example.data.model.ClipboardEntryEntity
 import com.example.data.model.ProjectEntity
 import com.example.data.model.ProjectTemplateEntity
 import com.example.data.model.SectionEntity
@@ -219,3 +220,51 @@ interface ChatDao {
     @Query("DELETE FROM chat_messages WHERE projectId = :projectId")
     suspend fun clearProject(projectId: String)
 }
+
+@Dao
+interface ClipboardDao {
+    @Query("SELECT * FROM clipboard_entries ORDER BY isPinned DESC, lastCopiedAt DESC")
+    fun observeAll(): Flow<List<ClipboardEntryEntity>>
+
+    @Query("SELECT COUNT(*) FROM clipboard_entries WHERE isArchived = 0")
+    fun observeActiveCount(): Flow<Int>
+
+    @Query("SELECT * FROM clipboard_entries ORDER BY isPinned DESC, lastCopiedAt DESC")
+    suspend fun getAllOnce(): List<ClipboardEntryEntity>
+
+    @Query("SELECT * FROM clipboard_entries WHERE id = :id LIMIT 1")
+    suspend fun getById(id: String): ClipboardEntryEntity?
+
+    @Query("SELECT * FROM clipboard_entries WHERE normalizedHash = :hash LIMIT 1")
+    suspend fun findByHash(hash: String): ClipboardEntryEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(entry: ClipboardEntryEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(entries: List<ClipboardEntryEntity>)
+
+    @Update
+    suspend fun update(entry: ClipboardEntryEntity)
+
+    @Query("DELETE FROM clipboard_entries WHERE id = :id")
+    suspend fun deleteById(id: String)
+
+    @Query("DELETE FROM clipboard_entries WHERE isPinned = 0 AND isFavorite = 0")
+    suspend fun clearUnpinned()
+
+    @Query(
+        """
+        DELETE FROM clipboard_entries
+        WHERE isPinned = 0 AND isFavorite = 0 AND isArchived = 0
+        AND id NOT IN (
+            SELECT id FROM clipboard_entries
+            WHERE isPinned = 0 AND isFavorite = 0 AND isArchived = 0
+            ORDER BY lastCopiedAt DESC
+            LIMIT :keepLimit
+        )
+        """
+    )
+    suspend fun trimOldUnpinned(keepLimit: Int)
+}
+

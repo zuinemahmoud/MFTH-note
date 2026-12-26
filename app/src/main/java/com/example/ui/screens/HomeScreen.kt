@@ -27,6 +27,7 @@ import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Archive
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Bolt
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.DeleteOutline
@@ -84,6 +85,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.model.ProjectEntity
 import com.example.data.model.ProjectSummary
 import com.example.data.model.ProjectTemplateEntity
+import com.example.data.model.ThemePalette
 import com.example.ui.components.AiStatusChip
 import com.example.ui.components.ColorDotPicker
 import com.example.ui.components.ConfirmDangerDialog
@@ -113,6 +115,7 @@ fun HomeScreen(
     onOpenSettings: () -> Unit,
     onOpenTrash: () -> Unit,
     onOpenProviders: () -> Unit,
+    onOpenClipboard: () -> Unit = {},
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -210,11 +213,30 @@ fun HomeScreen(
                     onClick = onOpenProviders,
                 )
                 Spacer(modifier = Modifier.weight(1f))
+                StatusPill(
+                    label = if (state.clipboardCount > 0) "${state.clipboardCount}" else "Copier",
+                    icon = Icons.Outlined.ContentPaste,
+                    contentColor = MaterialTheme.colorScheme.secondary,
+                    containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.75f),
+                    onClick = onOpenClipboard,
+                    testTag = "home_clipboard_button",
+                )
                 IconButton(onClick = { showHelpDialog = true }) {
                     Icon(Icons.Outlined.HelpOutline, contentDescription = "Guide & astuces", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                IconButton(onClick = onOpenTrash, modifier = Modifier.testTag("home_trash_button")) {
-                    Icon(Icons.Outlined.DeleteOutline, contentDescription = "Corbeille (${state.trashCount})")
+                if (state.trashCount > 0) {
+                    StatusPill(
+                        label = "${state.trashCount}",
+                        icon = Icons.Outlined.DeleteOutline,
+                        contentColor = MaterialTheme.colorScheme.error,
+                        containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.65f),
+                        onClick = onOpenTrash,
+                        testTag = "home_trash_button",
+                    )
+                } else {
+                    IconButton(onClick = onOpenTrash, modifier = Modifier.testTag("home_trash_button")) {
+                        Icon(Icons.Outlined.DeleteOutline, contentDescription = "Corbeille vide")
+                    }
                 }
             }
 
@@ -255,6 +277,13 @@ fun HomeScreen(
                 onValueChange = viewModel::onSearchChange,
                 placeholder = { Text("Rechercher projets ou blocs…") },
                 leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
+                trailingIcon = {
+                    if (state.searchQuery.isNotEmpty()) {
+                        IconButton(onClick = { viewModel.onSearchChange("") }) {
+                            Icon(Icons.Outlined.Close, contentDescription = "Effacer la recherche")
+                        }
+                    }
+                },
                 singleLine = true,
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier
@@ -370,6 +399,21 @@ fun HomeScreen(
                                 }
                             },
                             onEdit = { projectToEdit = summary.project },
+                            onQuickPaste = {
+                                val clip = ClipboardHelper.readText(context)
+                                if (clip.isNullOrBlank()) {
+                                    scope.launch { snackbarHostState.showSnackbar("Presse-papiers vide.") }
+                                } else {
+                                    viewModel.quickPasteIntoProject(summary.project.id, clip) { isDup ->
+                                        scope.launch {
+                                            snackbarHostState.showSnackbar(
+                                                if (isDup) "Collé dans « ${summary.project.name} » (doublon détecté !)"
+                                                else "Collé dans « ${summary.project.name} »."
+                                            )
+                                        }
+                                    }
+                                }
+                            },
                             onDuplicate = {
                                 viewModel.duplicateProject(summary.project.id)
                                 scope.launch { snackbarHostState.showSnackbar("Projet dupliqué") }
@@ -391,7 +435,10 @@ fun HomeScreen(
                 QuickActionItem(Icons.Outlined.Add, "Nouveau projet", "Depuis un modèle ou libre") {
                     showCreateDialog = true
                 },
-                QuickActionItem(Icons.Outlined.ContentPaste, "Coller express", "Dans le dernier projet actif") {
+                QuickActionItem(Icons.Outlined.ContentPaste, "Presse-papiers auto", "${state.clipboardCount} extrait(s) classé(s)") {
+                    onOpenClipboard()
+                },
+                QuickActionItem(Icons.Outlined.ContentCopy, "Coller express", "Dans le dernier projet actif") {
                     val clip = ClipboardHelper.readText(context)
                     when {
                         lastId == null -> showCreateDialog = true
@@ -406,7 +453,7 @@ fun HomeScreen(
                         }
                     }
                 },
-                QuickActionItem(Icons.Outlined.Palette, "Changer de thème", "6 palettes clair / sombre") {
+                QuickActionItem(Icons.Outlined.Palette, "Changer de thème", "${ThemePalette.entries.size} palettes clair / sombre") {
                     showThemeSheet = true
                 },
                 QuickActionItem(Icons.Outlined.Key, "Fournisseurs IA", "${state.activeModelCount} modèle(s) actif(s)") {
@@ -482,6 +529,7 @@ private fun ProjectSummaryCard(
     highlightForShare: Boolean,
     onClick: () -> Unit,
     onEdit: () -> Unit,
+    onQuickPaste: () -> Unit,
     onDuplicate: () -> Unit,
     onToggleArchive: () -> Unit,
     onDelete: () -> Unit,
@@ -556,6 +604,11 @@ private fun ProjectSummaryCard(
                         Icon(Icons.Outlined.MoreVert, contentDescription = "Options du projet")
                     }
                     DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
+                        DropdownMenuItem(
+                            text = { Text("Coller ici") },
+                            leadingIcon = { Icon(Icons.Outlined.ContentPaste, contentDescription = null) },
+                            onClick = { menuExpanded = false; onQuickPaste() },
+                        )
                         DropdownMenuItem(
                             text = { Text("Modifier") },
                             leadingIcon = { Icon(Icons.Outlined.Edit, contentDescription = null) },
@@ -633,11 +686,11 @@ fun ProjectFormDialog(
     onDismiss: () -> Unit,
     onSave: (String, String, String, Long, ProjectTemplateEntity?) -> Unit,
 ) {
-    var name by remember { mutableStateOf(existing?.name.orEmpty()) }
-    var objective by remember { mutableStateOf(existing?.objective.orEmpty()) }
-    var selectedTemplate by remember(templates) { mutableStateOf(templates.firstOrNull()) }
-    var selectedIcon by remember { mutableStateOf(existing?.iconKey ?: templates.firstOrNull()?.iconKey ?: "android") }
-    var selectedColor by remember { mutableLongStateOf(existing?.colorHex ?: templates.firstOrNull()?.colorHex ?: AccentPalette.first()) }
+    var name by remember(existing?.id) { mutableStateOf(existing?.name.orEmpty()) }
+    var objective by remember(existing?.id) { mutableStateOf(existing?.objective.orEmpty()) }
+    var selectedTemplate by remember(existing?.id, templates) { mutableStateOf(templates.firstOrNull()) }
+    var selectedIcon by remember(existing?.id) { mutableStateOf(existing?.iconKey ?: templates.firstOrNull()?.iconKey ?: "android") }
+    var selectedColor by remember(existing?.id) { mutableLongStateOf(existing?.colorHex ?: templates.firstOrNull()?.colorHex ?: AccentPalette.first()) }
 
     AlertDialog(
         onDismissRequest = onDismiss,

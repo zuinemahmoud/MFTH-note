@@ -6,6 +6,8 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.TypeConverter
 import androidx.room.TypeConverters
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import com.example.data.model.AiActionEntity
 import com.example.data.model.AiModelEntity
 import com.example.data.model.AiProviderEntity
@@ -13,6 +15,8 @@ import com.example.data.model.BlockEntity
 import com.example.data.model.BlockType
 import com.example.data.model.BlockVersionEntity
 import com.example.data.model.ChatMessageEntity
+import com.example.data.model.ClipboardCategory
+import com.example.data.model.ClipboardEntryEntity
 import com.example.data.model.ProgressStatus
 import com.example.data.model.ProjectEntity
 import com.example.data.model.ProjectTemplateEntity
@@ -46,6 +50,10 @@ class MfthConverters {
     @TypeConverter fun fromProviderType(v: ProviderType): String = v.name
     @TypeConverter fun toProviderType(v: String): ProviderType =
         ProviderType.entries.firstOrNull { it.name == v } ?: ProviderType.OPENAI_COMPATIBLE
+
+    @TypeConverter fun fromClipboardCategory(v: ClipboardCategory): String = v.name
+    @TypeConverter fun toClipboardCategory(v: String): ClipboardCategory =
+        ClipboardCategory.entries.firstOrNull { it.name == v } ?: ClipboardCategory.NOTE
 }
 
 @Database(
@@ -59,8 +67,9 @@ class MfthConverters {
         AiActionEntity::class,
         ProjectTemplateEntity::class,
         ChatMessageEntity::class,
+        ClipboardEntryEntity::class,
     ],
-    version = 1,
+    version = 2,
     exportSchema = false,
 )
 @TypeConverters(MfthConverters::class)
@@ -71,9 +80,40 @@ abstract class MfthDatabase : RoomDatabase() {
     abstract fun aiDao(): AiDao
     abstract fun templateDao(): TemplateDao
     abstract fun chatDao(): ChatDao
+    abstract fun clipboardDao(): ClipboardDao
 
     companion object {
         @Volatile private var INSTANCE: MfthDatabase? = null
+
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `clipboard_entries` (
+                        `id` TEXT NOT NULL,
+                        `title` TEXT NOT NULL,
+                        `content` TEXT NOT NULL,
+                        `category` TEXT NOT NULL,
+                        `autoTagsCsv` TEXT NOT NULL,
+                        `sourceLabel` TEXT NOT NULL,
+                        `normalizedHash` TEXT NOT NULL,
+                        `isPinned` INTEGER NOT NULL,
+                        `isFavorite` INTEGER NOT NULL,
+                        `isArchived` INTEGER NOT NULL,
+                        `copyCount` INTEGER NOT NULL,
+                        `sentToProjectId` TEXT,
+                        `capturedAt` INTEGER NOT NULL,
+                        `lastCopiedAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_clipboard_entries_normalizedHash` ON `clipboard_entries` (`normalizedHash`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_clipboard_entries_category` ON `clipboard_entries` (`category`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_clipboard_entries_isPinned` ON `clipboard_entries` (`isPinned`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_clipboard_entries_lastCopiedAt` ON `clipboard_entries` (`lastCopiedAt`)")
+            }
+        }
 
         fun getInstance(context: Context): MfthDatabase {
             return INSTANCE ?: synchronized(this) {
@@ -81,8 +121,12 @@ abstract class MfthDatabase : RoomDatabase() {
                     context.applicationContext,
                     MfthDatabase::class.java,
                     "mfth_planner.db",
-                ).build().also { INSTANCE = it }
+                )
+                    .addMigrations(MIGRATION_1_2)
+                    .build()
+                    .also { INSTANCE = it }
             }
         }
     }
 }
+

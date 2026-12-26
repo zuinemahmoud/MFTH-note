@@ -475,11 +475,13 @@ class PlannerRepository(
 
     suspend fun moveBlocksToSection(blockIds: Set<String>, targetSectionId: String) {
         val now = System.currentTimeMillis()
+        val touchedProjects = mutableSetOf<String>()
         blockIds.forEach { id ->
             val b = blockDao.getById(id) ?: return@forEach
             blockDao.upsert(b.copy(sectionId = targetSectionId, updatedAt = now))
-            touchProject(b.projectId)
+            touchedProjects.add(b.projectId)
         }
+        touchedProjects.forEach { touchProject(it) }
     }
 
     suspend fun moveBlockRelative(block: BlockEntity, direction: Int) {
@@ -524,11 +526,13 @@ class PlannerRepository(
 
     suspend fun softDeleteBlocks(ids: Set<String>) {
         val now = System.currentTimeMillis()
+        val touchedProjects = mutableSetOf<String>()
         ids.forEach { id ->
             val b = blockDao.getById(id) ?: return@forEach
             blockDao.upsert(b.copy(isDeleted = true, deletedAt = now, updatedAt = now))
-            touchProject(b.projectId)
+            touchedProjects.add(b.projectId)
         }
+        touchedProjects.forEach { touchProject(it) }
     }
 
     suspend fun restoreFromTrash(blockId: String) {

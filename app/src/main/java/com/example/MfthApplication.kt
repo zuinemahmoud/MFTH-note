@@ -35,6 +35,14 @@ class AppContainer(application: Application) {
         templateDao = database.templateDao(),
         chatDao = database.chatDao(),
     )
+    val clipboardRepository = com.example.data.repository.ClipboardRepository(
+        clipboardDao = database.clipboardDao(),
+        prefs = prefs,
+    )
+    val clipboardMonitor = com.example.util.ClipboardMonitor(
+        context = application,
+        repository = clipboardRepository,
+    )
     val aiClient = AiClient(application)
     val aiOrchestrator = AiOrchestrator(aiClient, aiSettingsRepository, prefs)
     val networkMonitor = com.example.util.NetworkMonitor(application)

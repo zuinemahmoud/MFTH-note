@@ -45,6 +45,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -166,8 +167,9 @@ fun BlockCard(
                                     color = MaterialTheme.colorScheme.tertiary,
                                 )
                             }
+                            val approxTokens = remember(block.content) { TokenEstimator.estimateTokens(block.content) }
                             Text(
-                                text = "~${TokenEstimator.estimateTokens(block.content)} tok",
+                                text = "~$approxTokens tok",
                                 style = MaterialTheme.typography.labelSmall,
                                 fontFamily = MonoFontFamily,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -294,61 +296,57 @@ fun BlockCard(
                         Spacer(modifier = Modifier.height(8.dp))
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-                        // Barre d'actions complète (48dp touch targets)
-                        Row(
+                        // Barre d'actions complète (48dp touch targets, retour à la ligne fluide sur petits écrans)
+                        FlowRow(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(0.dp),
+                            verticalArrangement = Arrangement.spacedBy(0.dp),
                         ) {
-                            Row {
-                                IconButton(onClick = onEdit, modifier = Modifier.testTag("edit_block_button")) {
-                                    Icon(Icons.Outlined.Edit, contentDescription = "Modifier", modifier = Modifier.size(20.dp))
-                                }
-                                IconButton(onClick = onAi, modifier = Modifier.testTag("ai_block_button")) {
-                                    Icon(
-                                        Icons.Outlined.AutoAwesome,
-                                        contentDescription = "Action IA",
-                                        tint = MaterialTheme.colorScheme.secondary,
-                                        modifier = Modifier.size(20.dp),
-                                    )
-                                }
-                                IconButton(onClick = onDuplicate) {
-                                    Icon(Icons.Outlined.FileCopy, contentDescription = "Dupliquer", modifier = Modifier.size(19.dp))
-                                }
-                                IconButton(onClick = onMove) {
-                                    Icon(Icons.Outlined.DriveFileMove, contentDescription = "Déplacer", modifier = Modifier.size(20.dp))
-                                }
-                                IconButton(onClick = onShare) {
-                                    Icon(Icons.Outlined.Share, contentDescription = "Partager", modifier = Modifier.size(19.dp))
+                            IconButton(onClick = onEdit, modifier = Modifier.testTag("edit_block_button")) {
+                                Icon(Icons.Outlined.Edit, contentDescription = "Modifier", modifier = Modifier.size(20.dp))
+                            }
+                            IconButton(onClick = onAi, modifier = Modifier.testTag("ai_block_button")) {
+                                Icon(
+                                    Icons.Outlined.AutoAwesome,
+                                    contentDescription = "Action IA",
+                                    tint = MaterialTheme.colorScheme.secondary,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                            IconButton(onClick = onDuplicate) {
+                                Icon(Icons.Outlined.FileCopy, contentDescription = "Dupliquer", modifier = Modifier.size(19.dp))
+                            }
+                            IconButton(onClick = onMove) {
+                                Icon(Icons.Outlined.DriveFileMove, contentDescription = "Déplacer", modifier = Modifier.size(20.dp))
+                            }
+                            IconButton(onClick = onShare) {
+                                Icon(Icons.Outlined.Share, contentDescription = "Partager", modifier = Modifier.size(19.dp))
+                            }
+                            IconButton(onClick = onTogglePin) {
+                                Icon(
+                                    imageVector = if (block.isPinned) Icons.Rounded.PushPin else Icons.Outlined.PushPin,
+                                    contentDescription = if (block.isPinned) "Désépingler" else "Épingler",
+                                    tint = if (block.isPinned) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(19.dp),
+                                )
+                            }
+                            if (canMoveUp) {
+                                IconButton(onClick = onMoveUp) {
+                                    Icon(Icons.Outlined.ArrowUpward, contentDescription = "Monter", modifier = Modifier.size(18.dp))
                                 }
                             }
-                            Row {
-                                IconButton(onClick = onTogglePin) {
-                                    Icon(
-                                        imageVector = if (block.isPinned) Icons.Rounded.PushPin else Icons.Outlined.PushPin,
-                                        contentDescription = if (block.isPinned) "Désépingler" else "Épingler",
-                                        tint = if (block.isPinned) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(19.dp),
-                                    )
+                            if (canMoveDown) {
+                                IconButton(onClick = onMoveDown) {
+                                    Icon(Icons.Outlined.ArrowDownward, contentDescription = "Descendre", modifier = Modifier.size(18.dp))
                                 }
-                                if (canMoveUp) {
-                                    IconButton(onClick = onMoveUp) {
-                                        Icon(Icons.Outlined.ArrowUpward, contentDescription = "Monter", modifier = Modifier.size(18.dp))
-                                    }
-                                }
-                                if (canMoveDown) {
-                                    IconButton(onClick = onMoveDown) {
-                                        Icon(Icons.Outlined.ArrowDownward, contentDescription = "Descendre", modifier = Modifier.size(18.dp))
-                                    }
-                                }
-                                IconButton(onClick = onDelete, modifier = Modifier.testTag("delete_block_button")) {
-                                    Icon(
-                                        Icons.Outlined.DeleteOutline,
-                                        contentDescription = "Supprimer",
-                                        tint = MaterialTheme.colorScheme.error,
-                                        modifier = Modifier.size(20.dp),
-                                    )
-                                }
+                            }
+                            IconButton(onClick = onDelete, modifier = Modifier.testTag("delete_block_button")) {
+                                Icon(
+                                    Icons.Outlined.DeleteOutline,
+                                    contentDescription = "Supprimer",
+                                    tint = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.size(20.dp),
+                                )
                             }
                         }
                     }

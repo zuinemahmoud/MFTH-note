@@ -29,6 +29,11 @@ data class UserPrefs(
     val preferredModelsBySlot: Map<String, String> = emptyMap(),
     val lastProjectId: String? = null,
     val vibrateOnCopy: Boolean = true,
+    val clipboardAutoCapture: Boolean = true,
+    val clipboardIgnoreSensitive: Boolean = true,
+    val clipboardDedupe: Boolean = true,
+    val clipboardMaxHistory: Int = 200,
+    val clipboardGroupByCategory: Boolean = false,
 )
 
 class AppPreferences(private val context: Context) {
@@ -44,6 +49,11 @@ class AppPreferences(private val context: Context) {
         val AI_MAX_TOKENS = intPreferencesKey("ai_max_tokens")
         val PREFERRED_MODELS = stringPreferencesKey("preferred_models_json")
         val LAST_PROJECT_ID = stringPreferencesKey("last_project_id")
+        val CLIP_AUTO_CAPTURE = booleanPreferencesKey("clipboard_auto_capture")
+        val CLIP_IGNORE_SENSITIVE = booleanPreferencesKey("clipboard_ignore_sensitive")
+        val CLIP_DEDUPE = booleanPreferencesKey("clipboard_dedupe")
+        val CLIP_MAX_HISTORY = intPreferencesKey("clipboard_max_history")
+        val CLIP_GROUP_BY_CATEGORY = booleanPreferencesKey("clipboard_group_by_category")
     }
 
     val prefsFlow: Flow<UserPrefs> = context.dataStore.data.map { prefs ->
@@ -73,6 +83,11 @@ class AppPreferences(private val context: Context) {
             aiMaxTokens = (prefs[Keys.AI_MAX_TOKENS] ?: 4096).coerceIn(512, 16384),
             preferredModelsBySlot = preferredMap,
             lastProjectId = prefs[Keys.LAST_PROJECT_ID],
+            clipboardAutoCapture = prefs[Keys.CLIP_AUTO_CAPTURE] ?: true,
+            clipboardIgnoreSensitive = prefs[Keys.CLIP_IGNORE_SENSITIVE] ?: true,
+            clipboardDedupe = prefs[Keys.CLIP_DEDUPE] ?: true,
+            clipboardMaxHistory = (prefs[Keys.CLIP_MAX_HISTORY] ?: 200).coerceIn(30, 1000),
+            clipboardGroupByCategory = prefs[Keys.CLIP_GROUP_BY_CATEGORY] ?: false,
         )
     }
 
@@ -126,4 +141,25 @@ class AppPreferences(private val context: Context) {
             else it[Keys.LAST_PROJECT_ID] = projectId
         }
     }
+
+    suspend fun setClipboardAutoCapture(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.CLIP_AUTO_CAPTURE] = enabled }
+    }
+
+    suspend fun setClipboardIgnoreSensitive(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.CLIP_IGNORE_SENSITIVE] = enabled }
+    }
+
+    suspend fun setClipboardDedupe(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.CLIP_DEDUPE] = enabled }
+    }
+
+    suspend fun setClipboardMaxHistory(limit: Int) {
+        context.dataStore.edit { it[Keys.CLIP_MAX_HISTORY] = limit.coerceIn(30, 1000) }
+    }
+
+    suspend fun setClipboardGroupByCategory(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.CLIP_GROUP_BY_CATEGORY] = enabled }
+    }
 }
+

@@ -34,6 +34,8 @@ import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -66,6 +68,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -93,6 +96,7 @@ fun ProvidersScreen(
     var showProviderDialog by remember { mutableStateOf(false) }
     var editingProvider by remember { mutableStateOf<AiProviderEntity?>(null) }
     var providerToDelete by remember { mutableStateOf<AiProviderEntity?>(null) }
+    var modelToDelete by remember { mutableStateOf<AiModelEntity?>(null) }
     var manualModelFor by remember { mutableStateOf<AiProviderEntity?>(null) }
 
     LaunchedEffect(state.statusMessage) {
@@ -186,8 +190,11 @@ fun ProvidersScreen(
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
+                                    val masked = remember(provider.id, provider.encryptedApiKey) {
+                                        viewModel.maskedKey(provider)
+                                    }
                                     Text(
-                                        text = "Clé : ${viewModel.maskedKey(provider)}",
+                                        text = "Clé : $masked",
                                         style = MaterialTheme.typography.labelSmall,
                                         fontFamily = MonoFontFamily,
                                         color = MaterialTheme.colorScheme.secondary,
@@ -259,7 +266,7 @@ fun ProvidersScreen(
                     if (state.models.isNotEmpty()) {
                         FilledTonalButton(
                             onClick = viewModel::testAllActiveModels,
-                            enabled = !state.isTestingChain && state.isOnline,
+                            enabled = !state.isTestingChain,
                             modifier = Modifier.testTag("test_chain_button"),
                         ) {
                             if (state.isTestingChain) {
@@ -358,7 +365,7 @@ fun ProvidersScreen(
                                     IconButton(onClick = { viewModel.moveModelPriority(model.id, 1) }, enabled = idx < state.models.lastIndex) {
                                         Icon(Icons.Outlined.ArrowDownward, contentDescription = "Descendre priorité")
                                     }
-                                    IconButton(onClick = { viewModel.deleteModel(model.id) }) {
+                                    IconButton(onClick = { modelToDelete = model }) {
                                         Icon(Icons.Outlined.DeleteOutline, contentDescription = "Retirer", tint = MaterialTheme.colorScheme.error)
                                     }
                                 }
@@ -406,6 +413,7 @@ fun ProvidersScreen(
     if (showProviderDialog) {
         ProviderEditDialog(
             existing = editingProvider,
+            validateHeaders = viewModel::validateHeadersJson,
             onDismiss = { showProviderDialog = false },
             onSave = { name, type, url, key, headers ->
                 showProviderDialog = false
@@ -423,9 +431,19 @@ fun ProvidersScreen(
         )
     }
 
+    modelToDelete?.let { m ->
+        ConfirmDangerDialog(
+            title = "Retirer « ${m.displayName} » ?",
+            message = "Ce modèle sera retiré de la chaîne de secours.",
+            confirmLabel = "Retirer",
+            onConfirm = { viewModel.deleteModel(m.id); modelToDelete = null },
+            onDismiss = { modelToDelete = null },
+        )
+    }
+
     manualModelFor?.let { p ->
-        var modelId by remember { mutableStateOf("") }
-        var displayName by remember { mutableStateOf("") }
+        var modelId by remember(p.id) { mutableStateOf("") }
+        var displayName by remember(p.id) { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { manualModelFor = null },
             title = { Text("Ajouter un modèle (${p.name})") },
@@ -448,7 +466,7 @@ fun ProvidersScreen(
     // Dialogue Découverte des modèles avec recherche + cases à cocher + proposition /v1
     if (state.discoveringProviderId != null) {
         val provider = state.providers.firstOrNull { it.id == state.discoveringProviderId }
-        var query by remember { mutableStateOf("") }
+        var query by remember(state.discoveringProviderId) { mutableStateOf("") }
         val filtered = state.discoveredModels.filter {
             query.isBlank() || it.modelId.contains(query, ignoreCase = true) || it.displayName.contains(query, ignoreCase = true)
         }
@@ -563,15 +581,19 @@ fun ProvidersScreen(
 @Composable
 private fun ProviderEditDialog(
     existing: AiProviderEntity?,
+    validateHeaders: (String) -> Boolean,
     onDismiss: () -> Unit,
     onSave: (String, ProviderType, String, String?, String) -> Unit,
 ) {
-    var name by remember { mutableStateOf(existing?.name.orEmpty()) }
-    var type by remember { mutableStateOf(existing?.type ?: ProviderType.OPENAI_COMPATIBLE) }
-    var baseUrl by remember { mutableStateOf(existing?.baseUrl ?: "https://api.openai.com/v1") }
-    var apiKey by remember { mutableStateOf("") } // vide = conserver la clé existante si modification
-    var headersJson by remember { mutableStateOf(existing?.customHeadersJson ?: "{}") }
+    var name by remember(existing?.id) { mutableStateOf(existing?.name.orEmpty()) }
+    var type by remember(existing?.id) { mutableStateOf(existing?.type ?: ProviderType.OPENAI_COMPATIBLE) }
+    var baseUrl by remember(existing?.id) { mutableStateOf(existing?.baseUrl ?: "https://api.openai.com/v1") }
+    var apiKey by remember(existing?.id) { mutableStateOf("") } // vide = conserver la clé existante si modification
+    var showApiKey by remember(existing?.id) { mutableStateOf(false) }
+    var headersJson by remember(existing?.id) { mutableStateOf(existing?.customHeadersJson ?: "{}") }
     val isCleartext = UrlUtils.isCleartextHttp(baseUrl)
+    val headersValid = remember(headersJson) { validateHeaders(headersJson) }
+    val urlValid = remember(baseUrl) { UrlUtils.isValidHttpUrl(UrlUtils.cleanBaseUrl(baseUrl)) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -609,6 +631,10 @@ private fun ProviderEditDialog(
                     value = baseUrl,
                     onValueChange = { baseUrl = it },
                     label = { Text("URL de base (nettoyée auto)") },
+                    isError = baseUrl.isNotBlank() && !urlValid,
+                    supportingText = if (baseUrl.isNotBlank() && !urlValid) {
+                        { Text("Doit commencer par http:// ou https://") }
+                    } else null,
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -623,7 +649,15 @@ private fun ProviderEditDialog(
                     value = apiKey,
                     onValueChange = { apiKey = it },
                     label = { Text(if (existing != null) "Nouvelle clé API (laisser vide = garder)" else "Clé API (chiffrée Keystore)") },
-                    visualTransformation = PasswordVisualTransformation(),
+                    visualTransformation = if (showApiKey) VisualTransformation.None else PasswordVisualTransformation(),
+                    trailingIcon = {
+                        IconButton(onClick = { showApiKey = !showApiKey }) {
+                            Icon(
+                                imageVector = if (showApiKey) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                                contentDescription = if (showApiKey) "Masquer la clé" else "Afficher la clé",
+                            )
+                        }
+                    },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -631,6 +665,10 @@ private fun ProviderEditDialog(
                     value = headersJson,
                     onValueChange = { headersJson = it },
                     label = { Text("En-têtes personnalisés JSON (facultatif)") },
+                    isError = !headersValid,
+                    supportingText = if (!headersValid) {
+                        { Text("JSON invalide — format attendu : {\"Clé\":\"Valeur\"}") }
+                    } else null,
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -642,7 +680,7 @@ private fun ProviderEditDialog(
                     val keyToPass = if (existing != null && apiKey.isBlank()) null else apiKey
                     onSave(name, type, UrlUtils.cleanBaseUrl(baseUrl), keyToPass, headersJson)
                 },
-                enabled = name.isNotBlank() && UrlUtils.isValidHttpUrl(UrlUtils.cleanBaseUrl(baseUrl)),
+                enabled = name.isNotBlank() && urlValid && headersValid,
             ) { Text("Enregistrer") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Annuler") } },

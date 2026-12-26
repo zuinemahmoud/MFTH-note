@@ -22,6 +22,7 @@ data class HomeUiState(
     val projects: List<ProjectSummary> = emptyList(),
     val templates: List<ProjectTemplateEntity> = emptyList(),
     val trashCount: Int = 0,
+    val clipboardCount: Int = 0,
     val searchQuery: String = "",
     val showArchived: Boolean = false,
     val globalSearchHits: List<Pair<ProjectEntity, BlockEntity>> = emptyList(),
@@ -39,11 +40,19 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         container.aiSettingsRepository.models,
         container.aiSettingsRepository.providers,
         container.prefs.prefsFlow,
-    ) { online, models, providers, prefs ->
+        container.clipboardRepository.activeCount,
+    ) { online, models, providers, prefs, clipCount ->
         val enabledProviders = providers.filter { it.isEnabled }.map { it.id }.toSet()
         val activeModels = models.count { it.isEnabled && it.providerId in enabledProviders }
-        Triple(online, activeModels, prefs)
+        HomeMeta(online, activeModels, prefs, clipCount)
     }
+
+    private data class HomeMeta(
+        val isOnline: Boolean,
+        val activeModelCount: Int,
+        val prefs: UserPrefs,
+        val clipboardCount: Int,
+    )
 
     val uiState: StateFlow<HomeUiState> = combine(
         container.plannerRepository.projectSummaries,
@@ -78,9 +87,10 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
             searchQuery = query,
             showArchived = archived,
             globalSearchHits = blockHits,
-            isOnline = meta.first,
-            activeModelCount = meta.second,
-            prefs = meta.third,
+            isOnline = meta.isOnline,
+            activeModelCount = meta.activeModelCount,
+            prefs = meta.prefs,
+            clipboardCount = meta.clipboardCount,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), HomeUiState())
 

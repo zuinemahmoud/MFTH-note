@@ -1,0 +1,161 @@
+name: Build Android APK
+
+on:
+  push:
+    branches:
+      - main
+      - master
+    tags:
+      - 'v*'
+  pull_request:
+    branches:
+      - main
+      - master
+  workflow_dispatch:
+    inputs:
+      build_type:
+        description: 'Type de build APK'
+        required: true
+        default: 'debug'
+        type: choice
+        options:
+          - debug
+          - release
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Compiler APK (MFTH Planner)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: Récupérer le code source
+        uses: actions/checkout@v4
+
+      - name: Configurer Java 21 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Configurer Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Accepter les licences et installer le SDK Android
+        run: |
+          yes | sdkmanager --licenses > /dev/null 2>&1 || true
+          sdkmanager --install "platform-tools" "platforms;android-37.0" "build-tools;37.0.0" || \
+            echo "Avertissement : installation explicite ignorée, Gradle téléchargera les composants requis si disponibles."
+
+      - name: Configurer Gradle (avec cache)
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-home-cache-cleanup: true
+
+      - name: Rendre gradlew exécutable
+        run: chmod +x gradlew
+
+      - name: Préparer debug.keystore
+        run: |
+          if [ ! -f debug.keystore ]; then
+            if [ -s debug.keystore.base64 ]; then
+              tr -d '\r\n ' < debug.keystore.base64 | base64 -d > debug.keystore
+              echo "debug.keystore restauré depuis debug.keystore.base64"
+            else
+              keytool -genkeypair -v -storetype PKCS12 \
+                -keystore debug.keystore \
+                -storepass android \
+                -alias androiddebugkey \
+                -keypass android \
+                -keyalg RSA -keysize 2048 -validity 10000 \
+                -dname "CN=Android Debug,O=Android,C=US"
+              echo "debug.keystore généré temporairement pour la CI"
+            fi
+          fi
+
+      - name: Compiler l'APK Debug
+        if: ${{ github.event_name != 'workflow_dispatch' || inputs.build_type == 'debug' }}
+        run: |
+          ./gradlew :app:assembleDebug --stacktrace --no-daemon
+          mkdir -p build-artifacts
+          cp app/build/outputs/apk/debug/app-debug.apk build-artifacts/MFTH-Planner-debug.apk
+          ls -lh build-artifacts/MFTH-Planner-debug.apk
+
+      - name: Déposer l'APK Debug en artefact
+        if: ${{ github.event_name != 'workflow_dispatch' || inputs.build_type == 'debug' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: MFTH-Planner-debug-apk
+          path: build-artifacts/MFTH-Planner-debug.apk
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Préparer la signature et compiler l'APK Release (optionnel)
+        id: release_build
+        if: ${{ (github.event_name == 'workflow_dispatch' && inputs.build_type == 'release') || startsWith(github.ref, 'refs/tags/v') }}
+        env:
+          # Secrets GitHub requis pour signer une release (alias attendu : "upload")
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -z "$RELEASE_KEYSTORE_BASE64" ] || [ -z "$STORE_PASSWORD" ] || [ -z "$KEY_PASSWORD" ]; then
+            if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.build_type }}" = "release" ]; then
+              echo "::error::Secrets manquants pour l'APK Release : configurez RELEASE_KEYSTORE_BASE64, STORE_PASSWORD et KEY_PASSWORD (alias du keystore : upload)."
+              exit 1
+            fi
+            echo "Secrets Release absents — le tag publiera l'APK Debug."
+            echo "built=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          printf '%s' "$RELEASE_KEYSTORE_BASE64" | tr -d '\r\n ' | base64 -d > "$RUNNER_TEMP/release.jks"
+          export KEYSTORE_PATH="$RUNNER_TEMP/release.jks"
+          ./gradlew :app:assembleRelease --stacktrace --no-daemon
+
+          mkdir -p build-artifacts
+          cp app/build/outputs/apk/release/app-release.apk build-artifacts/MFTH-Planner-release.apk
+          ls -lh build-artifacts/MFTH-Planner-release.apk
+          echo "built=true" >> "$GITHUB_OUTPUT"
+
+      - name: Déposer l'APK Release en artefact
+        if: ${{ steps.release_build.outputs.built == 'true' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: MFTH-Planner-release-apk
+          path: build-artifacts/MFTH-Planner-release.apk
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Nettoyer les fichiers de clé temporaires
+        if: always()
+        run: |
+          rm -f "$RUNNER_TEMP/release.jks" debug.keystore
+
+  release:
+    name: Publier la Release GitHub
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Télécharger les APK générés
+        uses: actions/download-artifact@v4
+        with:
+          path: release-artifacts
+          merge-multiple: true
+
+      - name: Créer la Release GitHub avec l'APK
+        uses: softprops/action-gh-release@v2
+        with:
+          files: release-artifacts/*.apk
+          generate_release_notes: true

@@ -28,3 +28,7 @@ data object TrashRoute
 
 @Serializable
 data object TemplatesRoute
+
+@Serializable
+data object ClipboardRoute
+

@@ -40,6 +40,7 @@ data class SettingsUiState(
     val isTestingChain: Boolean = false,
     val chainTestSummary: String? = null,
     val isOnline: Boolean = true,
+    val clipboardCount: Int = 0,
     val statusMessage: String? = null,
 )
 
@@ -57,7 +58,15 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
         isTestingChain,
         chainTestSummary,
         container.networkMonitor.isOnlineFlow,
-    ) { testing, sum, online -> Triple(testing, sum, online) }
+        container.clipboardRepository.activeCount,
+    ) { testing, sum, online, clipCount -> ChainMeta(testing, sum, online, clipCount) }
+
+    private data class ChainMeta(
+        val testing: Boolean,
+        val summary: String?,
+        val online: Boolean,
+        val clipboardCount: Int,
+    )
 
     val uiState: StateFlow<SettingsUiState> = combine(
         container.prefs.prefsFlow,
@@ -88,9 +97,10 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
             discoveryResultMeta = extra.meta.discMeta,
             testingModelId = extra.meta.testId,
             statusMessage = extra.meta.msg,
-            isTestingChain = extra.meta.chain.first,
-            chainTestSummary = extra.meta.chain.second,
-            isOnline = extra.meta.chain.third,
+            isTestingChain = extra.meta.chain.testing,
+            chainTestSummary = extra.meta.chain.summary,
+            isOnline = extra.meta.chain.online,
+            clipboardCount = extra.meta.chain.clipboardCount,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), SettingsUiState())
 
@@ -98,7 +108,7 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
         val discMeta: DiscoverModelsResult?,
         val testId: String?,
         val msg: String?,
-        val chain: Triple<Boolean, String?, Boolean>,
+        val chain: ChainMeta,
     )
 
     private data class ExtraBundle(

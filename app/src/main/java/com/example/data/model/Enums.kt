@@ -87,3 +87,19 @@ enum class AiActionSlot(val key: String, val labelFr: String) {
     ASSISTANT("assistant", "Assistant projet"),
     SPLIT("split", "Découpage de texte"),
 }
+
+@Serializable
+enum class ClipboardCategory(
+    val labelFr: String,
+    val colorHex: Long,
+    val suggestedBlockType: BlockType,
+) {
+    LINK("Liens", 0xFF0E6480L, BlockType.LINK),
+    CODE("Code", 0xFF5E3F8CL, BlockType.CODE),
+    PROMPT("Prompts", 0xFF2B3A67L, BlockType.PROMPT),
+    CONTACT("Contact", 0xFF0B7A75L, BlockType.NOTE),
+    TASK("Tâches", 0xFFB85D19L, BlockType.TASK),
+    DATA("Données", 0xFF1F6A52L, BlockType.NOTE),
+    NOTE("Textes", 0xFF64748BL, BlockType.NOTE),
+}
+

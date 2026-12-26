@@ -285,7 +285,7 @@ fun QuickHelpDialog(onDismiss: () -> Unit) {
                 HelpRow(Icons.Outlined.CheckCircle, "3 statuts indépendants", "Touchez chaque pastille (Envoi, Validité, Avancement) pour changer son état en un seul geste.")
                 HelpRow(Icons.Outlined.ContentCopy, "Après chaque copie", "Une vibration légère et un raccourci permettent de marquer le bloc « Envoyé » (ou activez l'option auto dans Réglages).")
                 HelpRow(Icons.Outlined.AutoAwesome, "IA & chaîne de secours", "Configurez vos propres fournisseurs dans Réglages. Si le 1er modèle échoue, le suivant prend le relais automatiquement.")
-                HelpRow(Icons.Outlined.Palette, "6 thèmes & hors ligne", "Changez de palette à tout moment. Tout fonctionne sans Internet sauf les requêtes IA.")
+                HelpRow(Icons.Outlined.Palette, "8 thèmes & hors ligne", "Changez de palette à tout moment. Tout fonctionne sans Internet sauf les requêtes IA.")
             }
         },
         confirmButton = {

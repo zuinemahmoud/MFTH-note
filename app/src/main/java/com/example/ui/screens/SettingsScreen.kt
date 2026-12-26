@@ -27,6 +27,7 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.DashboardCustomize
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Download
@@ -55,6 +56,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -88,6 +90,7 @@ fun SettingsScreen(
     onOpenAiActions: () -> Unit,
     onOpenTemplates: () -> Unit,
     onOpenTrash: () -> Unit,
+    onOpenClipboard: () -> Unit = {},
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -256,19 +259,38 @@ fun SettingsScreen(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        "Délai d'attente IA : ${state.prefs.defaultTimeoutSec} s",
-                        style = MaterialTheme.typography.titleSmall,
-                    )
+                    var timeoutDraft by remember(state.prefs.defaultTimeoutSec) { mutableFloatStateOf(state.prefs.defaultTimeoutSec.toFloat()) }
+                    var tempDraft by remember(state.prefs.aiTemperature) { mutableFloatStateOf(state.prefs.aiTemperature) }
+                    var tokensDraft by remember(state.prefs.aiMaxTokens) { mutableFloatStateOf(state.prefs.aiMaxTokens.toFloat()) }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            "Délai d'attente IA : ${timeoutDraft.toInt()} s",
+                            style = MaterialTheme.typography.titleSmall,
+                        )
+                        TextButton(onClick = {
+                            timeoutDraft = 60f
+                            tempDraft = 0.4f
+                            tokensDraft = 4096f
+                            viewModel.setTimeoutSec(60)
+                            viewModel.setAiTemperature(0.4f)
+                            viewModel.setAiMaxTokens(4096)
+                        }) { Text("Par défaut") }
+                    }
                     Slider(
-                        value = state.prefs.defaultTimeoutSec.toFloat(),
-                        onValueChange = { viewModel.setTimeoutSec(it.toInt()) },
+                        value = timeoutDraft,
+                        onValueChange = { timeoutDraft = it },
+                        onValueChangeFinished = { viewModel.setTimeoutSec(timeoutDraft.toInt()) },
                         valueRange = 15f..180f,
                         steps = 10,
                     )
 
                     Text(
-                        "Température créative : ${"%.1f".format(state.prefs.aiTemperature)}",
+                        "Température créative : ${"%.1f".format(tempDraft)}",
                         style = MaterialTheme.typography.titleSmall,
                     )
                     Text(
@@ -277,19 +299,21 @@ fun SettingsScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Slider(
-                        value = state.prefs.aiTemperature,
-                        onValueChange = { viewModel.setAiTemperature((it * 10).toInt() / 10f) },
+                        value = tempDraft,
+                        onValueChange = { tempDraft = ((it * 10).toInt() / 10f) },
+                        onValueChangeFinished = { viewModel.setAiTemperature(tempDraft) },
                         valueRange = 0f..1.2f,
                         steps = 11,
                     )
 
                     Text(
-                        "Longueur max. de réponse : ${state.prefs.aiMaxTokens} tokens",
+                        "Longueur max. de réponse : ${(tokensDraft / 512).toInt() * 512} tokens",
                         style = MaterialTheme.typography.titleSmall,
                     )
                     Slider(
-                        value = state.prefs.aiMaxTokens.toFloat(),
-                        onValueChange = { viewModel.setAiMaxTokens((it / 512).toInt() * 512) },
+                        value = tokensDraft,
+                        onValueChange = { tokensDraft = it },
+                        onValueChangeFinished = { viewModel.setAiMaxTokens((tokensDraft / 512).toInt() * 512) },
                         valueRange = 1024f..12288f,
                         steps = 21,
                     )
@@ -319,6 +343,13 @@ fun SettingsScreen(
                 subtitle = "${state.templates.size} modèle(s)",
                 onClick = onOpenTemplates,
                 testTag = "settings_templates_row",
+            )
+            SettingsNavRow(
+                icon = Icons.Outlined.ContentPaste,
+                title = "Gestionnaire de presse-papiers",
+                subtitle = "${state.clipboardCount} extrait(s) · capture auto ${if (state.prefs.clipboardAutoCapture) "active" else "en pause"}",
+                onClick = onOpenClipboard,
+                testTag = "settings_clipboard_row",
             )
             SettingsNavRow(
                 icon = Icons.Outlined.DeleteOutline,
@@ -398,6 +429,11 @@ fun SettingsScreen(
             title = { Text("Importer une sauvegarde JSON") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedButton(onClick = {
+                        ClipboardHelper.readText(context)?.let { jsonInput = it }
+                    }) {
+                        Text("Coller le presse-papiers")
+                    }
                     OutlinedTextField(
                         value = jsonInput,
                         onValueChange = { jsonInput = it },

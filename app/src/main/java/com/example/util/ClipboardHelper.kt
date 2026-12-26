@@ -1,6 +1,7 @@
 package com.example.util
 
 import android.content.ClipData
+import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
@@ -9,18 +10,44 @@ import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 
+data class ClipSnapshot(
+    val text: String,
+    val label: String,
+    val isOsSensitive: Boolean,
+)
+
 object ClipboardHelper {
+    @Volatile
+    private var lastInternalCopyText: String? = null
+
     fun copyText(context: Context, label: String, text: String, vibrate: Boolean = true) {
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        lastInternalCopyText = text.trim()
         clipboard.setPrimaryClip(ClipData.newPlainText(label, text))
         if (vibrate) vibrateLight(context)
     }
 
-    fun readText(context: Context): String? {
-        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        val clip = clipboard.primaryClip ?: return null
-        if (clip.itemCount == 0) return null
-        return clip.getItemAt(0).coerceToText(context)?.toString()?.takeIf { it.isNotBlank() }
+    fun isInternalCopy(text: String): Boolean =
+        lastInternalCopyText != null && lastInternalCopyText == text.trim()
+
+    fun readText(context: Context): String? = readClipSnapshot(context)?.text
+
+    fun readClipSnapshot(context: Context): ClipSnapshot? {
+        return runCatching {
+            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            val clip = clipboard.primaryClip ?: return@runCatching null
+            if (clip.itemCount == 0) return@runCatching null
+            val text = clip.getItemAt(0).coerceToText(context)?.toString()?.takeIf { it.isNotBlank() }
+                ?: return@runCatching null
+            val desc = clip.description
+            val label = desc?.label?.toString().orEmpty()
+            val isSensitive = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                desc?.extras?.getBoolean(ClipDescription.EXTRA_IS_SENSITIVE, false) == true
+            } else {
+                desc?.extras?.getBoolean("android.content.extra.IS_SENSITIVE", false) == true
+            }
+            ClipSnapshot(text = text, label = label, isOsSensitive = isSensitive)
+        }.getOrNull()
     }
 
     fun vibrateLight(context: Context) {

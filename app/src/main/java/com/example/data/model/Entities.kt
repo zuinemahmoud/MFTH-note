@@ -200,3 +200,34 @@ data class ChatMessageEntity(
     val proposalsApplied: Boolean = false,
     val createdAt: Long = System.currentTimeMillis(),
 )
+
+@Serializable
+@Entity(
+    tableName = "clipboard_entries",
+    indices = [
+        Index("normalizedHash"),
+        Index("category"),
+        Index("isPinned"),
+        Index("lastCopiedAt"),
+    ],
+)
+data class ClipboardEntryEntity(
+    @PrimaryKey val id: String,
+    val title: String,
+    val content: String,
+    val category: ClipboardCategory = ClipboardCategory.NOTE,
+    val autoTagsCsv: String = "",
+    val sourceLabel: String = "",
+    val normalizedHash: String,
+    val isPinned: Boolean = false,
+    val isFavorite: Boolean = false,
+    val isArchived: Boolean = false,
+    val copyCount: Int = 1,
+    val sentToProjectId: String? = null,
+    val capturedAt: Long = System.currentTimeMillis(),
+    val lastCopiedAt: Long = System.currentTimeMillis(),
+) {
+    val autoTags: List<String>
+        get() = autoTagsCsv.split(",").map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+}
+

@@ -125,6 +125,7 @@ fun ProjectScreen(
     onEditBlock: (String) -> Unit,
     onOpenAssistant: () -> Unit,
     onOpenProviders: () -> Unit = {},
+    onOpenClipboard: () -> Unit = {},
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -647,6 +648,9 @@ fun ProjectScreen(
                 QuickActionItem(Icons.Outlined.CallSplit, "Découper avec l'IA", "Coller un long texte brut") {
                     showSplitDialog = true
                 },
+                QuickActionItem(Icons.Outlined.ContentPaste, "Presse-papiers auto", "Extraits capturés & classés") {
+                    onOpenClipboard()
+                },
                 QuickActionItem(Icons.Outlined.Chat, "Assistant IA", "Planifier & réorganiser") {
                     onOpenAssistant()
                 },
@@ -659,7 +663,7 @@ fun ProjectScreen(
                 QuickActionItem(Icons.Outlined.UnfoldMore, "Tout agrandir", "Vue détaillée") {
                     viewModel.setAllCollapsed(false)
                 },
-                QuickActionItem(Icons.Outlined.Palette, "Changer de thème", "6 palettes clair / sombre") {
+                QuickActionItem(Icons.Outlined.Palette, "Changer de thème", "${com.example.data.model.ThemePalette.entries.size} palettes clair / sombre") {
                     showThemeSheet = true
                 },
                 QuickActionItem(Icons.Outlined.HelpOutline, "Guide rapide", "Astuces & raccourcis") {
