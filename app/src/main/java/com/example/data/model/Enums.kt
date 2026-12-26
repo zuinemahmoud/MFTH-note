@@ -62,6 +62,8 @@ enum class ThemePalette(val labelFr: String, val previewHex: Long, val subtitleF
     AMBER("Ambre Studio", 0xFFB85D19L, "Sable chaud & terre cuite"),
     PLUM("Prune Nocturne", 0xFF5E3F8CL, "Violet ardoise & or doux"),
     MONO("Mono Carbone", 0xFF2E333CL, "Contraste sobre & net"),
+    CORAL("Corail Atelier", 0xFFBA4A4FL, "Rosé terre & crème"),
+    LAGOON("Lagune Menthe", 0xFF0B7A75L, "Turquoise vif & ardoise"),
 }
 
 @Serializable

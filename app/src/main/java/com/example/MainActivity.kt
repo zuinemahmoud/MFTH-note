@@ -6,6 +6,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -95,6 +96,16 @@ private fun MfthNavHost(
         factory = singleArgFactory { SettingsViewModel(container) }
     )
 
+    // Si un texte est partagé depuis une autre app pendant qu'on est sur un sous-écran, revenir à l'accueil pour l'importer.
+    LaunchedEffect(pendingSharedText) {
+        if (!pendingSharedText.isNullOrBlank()) {
+            navController.navigate(HomeRoute) {
+                launchSingleTop = true
+                popUpTo(HomeRoute) { inclusive = false }
+            }
+        }
+    }
+
     NavHost(navController = navController, startDestination = HomeRoute) {
         composable<HomeRoute> {
             val vm: HomeViewModel = viewModel(
@@ -123,6 +134,7 @@ private fun MfthNavHost(
                 onBack = { navController.popBackStack() },
                 onEditBlock = { blockId -> navController.navigate(BlockEditorRoute(route.projectId, blockId)) },
                 onOpenAssistant = { navController.navigate(AssistantRoute(route.projectId)) },
+                onOpenProviders = { navController.navigate(ProvidersRoute) },
             )
         }
 
@@ -135,6 +147,7 @@ private fun MfthNavHost(
             BlockEditorScreen(
                 viewModel = vm,
                 onBack = { navController.popBackStack() },
+                onOpenProviders = { navController.navigate(ProvidersRoute) },
             )
         }
 
@@ -147,6 +160,7 @@ private fun MfthNavHost(
             AssistantScreen(
                 viewModel = vm,
                 onBack = { navController.popBackStack() },
+                onOpenProviders = { navController.navigate(ProvidersRoute) },
             )
         }
 

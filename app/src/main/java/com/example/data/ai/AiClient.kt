@@ -56,18 +56,34 @@ class AiClient(private val context: Context) {
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
 
+    private val baseClient: OkHttpClient = OkHttpClient.Builder()
+        .retryOnConnectionFailure(false)
+        .build()
+
     private fun buildClient(timeoutSec: Int): OkHttpClient {
         val sec = timeoutSec.coerceIn(10, 300).toLong()
-        return OkHttpClient.Builder()
+        return baseClient.newBuilder()
             .connectTimeout(minOf(sec, 25L), TimeUnit.SECONDS)
             .readTimeout(sec, TimeUnit.SECONDS)
             .writeTimeout(sec, TimeUnit.SECONDS)
             .callTimeout(sec * 2, TimeUnit.SECONDS)
-            .retryOnConnectionFailure(false)
             .build()
     }
 
-    fun isNetworkAvailable(): Boolean {
+    private fun isLocalHostUrl(url: String): Boolean {
+        val lower = url.lowercase()
+        val host = lower.substringAfter("://", lower).substringBefore("/").substringBefore(":")
+        return host == "localhost" ||
+            host == "127.0.0.1" ||
+            host == "10.0.2.2" ||
+            host.startsWith("192.168.") ||
+            host.startsWith("10.") ||
+            host.endsWith(".local") ||
+            Regex("^172\\.(1[6-9]|2[0-9]|3[0-1])\\.").containsMatchIn(host)
+    }
+
+    fun isNetworkAvailable(baseUrl: String? = null): Boolean {
+        if (!baseUrl.isNullOrBlank() && isLocalHostUrl(baseUrl)) return true
         val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
             ?: return true
         val network = cm.activeNetwork ?: return false
@@ -112,13 +128,13 @@ class AiClient(private val context: Context) {
         plainApiKeyOverride: String? = null,
         timeoutSec: Int = 30,
     ): DiscoverModelsResult = withContext(Dispatchers.IO) {
-        if (!isNetworkAvailable()) {
+        val cleanUrl = UrlUtils.cleanBaseUrl(provider.baseUrl)
+        if (!isNetworkAvailable(cleanUrl)) {
             return@withContext DiscoverModelsResult(
                 models = emptyList(),
                 errorFr = "Aucune connexion Internet. Vérifiez le mode avion ou le Wi-Fi.",
             )
         }
-        val cleanUrl = UrlUtils.cleanBaseUrl(provider.baseUrl)
         if (!UrlUtils.isValidHttpUrl(cleanUrl)) {
             return@withContext DiscoverModelsResult(
                 models = emptyList(),
@@ -196,7 +212,7 @@ class AiClient(private val context: Context) {
         model: AiModelEntity,
         timeoutSec: Int = 30,
     ): Pair<Boolean, Pair<Long, String>> = withContext(Dispatchers.IO) {
-        if (!isNetworkAvailable()) {
+        if (!isNetworkAvailable(provider.baseUrl)) {
             return@withContext false to (0L to "Hors ligne : activez Internet pour tester.")
         }
         val start = System.currentTimeMillis()
@@ -238,10 +254,10 @@ class AiClient(private val context: Context) {
         handle: ActiveStreamHandle?,
         onToken: (String) -> Unit,
     ): String = withContext(Dispatchers.IO) {
-        if (!isNetworkAvailable()) {
+        val cleanUrl = UrlUtils.cleanBaseUrl(provider.baseUrl)
+        if (!isNetworkAvailable(cleanUrl)) {
             throw AiCallException("Appareil hors ligne (mode avion ou sans réseau). Les fonctions locales restent disponibles.")
         }
-        val cleanUrl = UrlUtils.cleanBaseUrl(provider.baseUrl)
         if (!UrlUtils.isValidHttpUrl(cleanUrl)) {
             throw AiCallException("URL du fournisseur invalide : $cleanUrl")
         }
@@ -330,6 +346,7 @@ class AiClient(private val context: Context) {
 
                 BufferedReader(InputStreamReader(body.byteStream(), Charsets.UTF_8)).use { reader ->
                     var line: String?
+                    val reasoningFallback = StringBuilder()
                     while (reader.readLine().also { line = it } != null) {
                         if (handle?.cancelled == true) break
                         val trimmed = line?.trim().orEmpty()
@@ -338,11 +355,23 @@ class AiClient(private val context: Context) {
                         if (data == "[DONE]") break
                         if (data.isBlank()) continue
 
+                        val sseErr = extractEmbeddedError(data)
+                        if (sseErr != null) {
+                            throw AiCallException("Erreur en cours de streaming : $sseErr")
+                        }
                         val chunk = extractStreamDelta(data, provider.type)
                         if (chunk.isNotEmpty()) {
                             acc.append(chunk)
                             onToken(chunk)
+                        } else if (provider.type == ProviderType.OPENAI_COMPATIBLE) {
+                            val rChunk = extractReasoningDelta(data)
+                            if (rChunk.isNotEmpty()) reasoningFallback.append(rChunk)
                         }
+                    }
+                    if (acc.isBlank() && reasoningFallback.isNotEmpty() && handle?.cancelled != true) {
+                        val fb = reasoningFallback.toString()
+                        acc.append(fb)
+                        onToken(fb)
                     }
                 }
             }
@@ -396,6 +425,14 @@ class AiClient(private val context: Context) {
                     } else ""
                 }
             }
+        }.getOrDefault("")
+    }
+
+    private fun extractReasoningDelta(data: String): String {
+        return runCatching {
+            val obj = json.parseToJsonElement(data).jsonObject
+            val choice = obj["choices"]?.jsonArray?.firstOrNull()?.jsonObject ?: return ""
+            choice["delta"]?.jsonObject?.get("reasoning_content")?.jsonPrimitive?.contentOrNull.orEmpty()
         }.getOrDefault("")
     }
 

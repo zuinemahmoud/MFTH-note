@@ -463,6 +463,23 @@ class ProjectViewModel(
         )
 
         viewModelScope.launch {
+            val streamBuf = StringBuilder()
+            var lastEmitMs = 0L
+            fun emitToken(chunk: String) {
+                streamBuf.append(chunk)
+                val now = System.currentTimeMillis()
+                if (now - lastEmitMs >= 45L) {
+                    lastEmitMs = now
+                    val snap = streamBuf.toString()
+                    aiStream.update { it.copy(streamedText = snap) }
+                }
+            }
+            fun resetBuf() {
+                streamBuf.clear()
+                lastEmitMs = 0L
+                aiStream.update { it.copy(streamedText = "") }
+            }
+
             val res = if (isFinalPrompt && lastAiSourceTextForChunk != null && skipModelIds.isEmpty()) {
                 container.aiOrchestrator.generateFinalPromptChunked(
                     systemPrompt = lastAiSystemPrompt,
@@ -473,12 +490,8 @@ class ProjectViewModel(
                     onAttemptChanged = { modelLabel, log ->
                         aiStream.update { it.copy(statusLine = "Appel : $modelLabel…", attemptLog = log) }
                     },
-                    onToken = { chunk ->
-                        aiStream.update { it.copy(streamedText = it.streamedText + chunk) }
-                    },
-                    onResetPartial = {
-                        aiStream.update { it.copy(streamedText = "") }
-                    },
+                    onToken = ::emitToken,
+                    onResetPartial = ::resetBuf,
                 )
             } else {
                 container.aiOrchestrator.runWithFallback(
@@ -491,19 +504,16 @@ class ProjectViewModel(
                     onAttemptChanged = { modelLabel, log ->
                         aiStream.update { it.copy(statusLine = "Appel : $modelLabel…", attemptLog = log) }
                     },
-                    onToken = { chunk ->
-                        aiStream.update { it.copy(streamedText = it.streamedText + chunk) }
-                    },
-                    onResetPartial = {
-                        aiStream.update { it.copy(streamedText = "") }
-                    },
+                    onToken = ::emitToken,
+                    onResetPartial = ::resetBuf,
                 )
             }
 
+            val finalStreamed = if (res.text.isNotBlank()) res.text else streamBuf.toString()
             aiStream.update { cur ->
                 cur.copy(
                     isStreaming = false,
-                    streamedText = if (res.text.isNotBlank()) res.text else cur.streamedText,
+                    streamedText = finalStreamed.ifBlank { cur.streamedText },
                     modelUsedLabel = res.modelUsedLabel,
                     lastModelEntityId = res.modelEntityId,
                     attemptLog = res.attemptLog,
@@ -604,6 +614,12 @@ class ProjectViewModel(
         splitState.value = cur.copy(second = updated)
     }
 
+    fun toggleAllSplitProposals(selected: Boolean) {
+        val cur = splitState.value
+        val updated = cur.second.map { it.copy(selected = selected) }
+        splitState.value = cur.copy(second = updated)
+    }
+
     fun importSplitProposals(onDone: (Int) -> Unit) {
         val chosen = splitState.value.second.filter { it.selected }
         if (chosen.isEmpty()) return
@@ -672,7 +688,29 @@ class ProjectViewModel(
     }
 
     // --- Assistant IA par projet ---
-    fun sendAssistantMessage(userText: String, isPlanMode: Boolean = false) {
+    fun createBlockFromAssistant(title: String, content: String, onDone: (String) -> Unit) {
+        val cleaned = content.trim()
+        if (cleaned.isEmpty()) return
+        viewModelScope.launch {
+            val sec = container.plannerRepository.findOrCreateSection(projectId, "Boîte de réception")
+            val created = container.plannerRepository.createBlock(
+                projectId = projectId,
+                sectionId = sec.id,
+                title = title.trim().ifBlank { "Réponse Assistant IA" },
+                content = cleaned,
+                type = BlockType.AI_RESPONSE,
+                tags = listOf("ia", "assistant"),
+                isCollapsed = false,
+            )
+            onDone("Bloc enregistré : ${created.title}")
+        }
+    }
+
+    fun sendAssistantMessage(
+        userText: String,
+        isPlanMode: Boolean = false,
+        onErrorRestore: ((String) -> Unit)? = null,
+    ) {
         val state = uiState.value
         val project = state.project ?: return
         val cleaned = userText.trim()
@@ -710,6 +748,7 @@ class ProjectViewModel(
 
             if (res.errorFr != null && res.text.isBlank()) {
                 assistantError.value = res.errorFr
+                onErrorRestore?.invoke(cleaned)
             } else {
                 val reply = container.aiOrchestrator.parseAssistantReply(res.text)
                 container.aiSettingsRepository.addChatMessage(

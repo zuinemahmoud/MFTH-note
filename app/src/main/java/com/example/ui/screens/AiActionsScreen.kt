@@ -17,8 +17,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -44,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.model.AiActionEntity
 import com.example.data.model.AiActionSlot
+import com.example.ui.components.ConfirmDangerDialog
 import com.example.ui.viewmodel.SettingsViewModel
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -55,6 +58,14 @@ fun AiActionsScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     var editing by remember { mutableStateOf<AiActionEntity?>(null) }
     var showDialog by remember { mutableStateOf(false) }
+    var pendingDelete by remember { mutableStateOf<AiActionEntity?>(null) }
+    var query by remember { mutableStateOf("") }
+
+    val filtered = remember(state.actions, query) {
+        val q = query.trim().lowercase()
+        if (q.isEmpty()) state.actions
+        else state.actions.filter { it.name.lowercase().contains(q) || it.instruction.lowercase().contains(q) }
+    }
 
     Scaffold(
         topBar = {
@@ -64,7 +75,7 @@ fun AiActionsScreen(
                         Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Retour")
                     }
                 },
-                title = { Text("Actions IA personnalisées") },
+                title = { Text("Actions IA (${state.actions.size})") },
                 actions = {
                     IconButton(onClick = { editing = null; showDialog = true }) {
                         Icon(Icons.Outlined.Add, contentDescription = "Nouvelle action")
@@ -73,43 +84,66 @@ fun AiActionsScreen(
             )
         },
     ) { padding ->
-        LazyColumn(
+        Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
                 .padding(horizontal = 14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
-            contentPadding = PaddingValues(bottom = 24.dp),
         ) {
-            items(state.actions, key = { it.id }) { act ->
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { editing = act; showDialog = true },
-                ) {
-                    Row(
-                        modifier = Modifier.padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                placeholder = { Text("Rechercher une action IA…") },
+                leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                contentPadding = PaddingValues(bottom = 24.dp),
+            ) {
+                items(filtered, key = { it.id }) { act ->
+                    val slotLabel = AiActionSlot.entries.firstOrNull { it.key == act.preferredSlot }?.labelFr ?: "Par défaut"
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { editing = act; showDialog = true },
                     ) {
-                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(act.name, style = MaterialTheme.typography.titleSmall)
-                            Text(
-                                text = act.instruction,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        IconButton(onClick = { editing = act; showDialog = true }) {
-                            Icon(Icons.Outlined.Edit, contentDescription = "Modifier")
-                        }
-                        if (!act.isBuiltIn) {
-                            IconButton(onClick = { viewModel.deleteAction(act.id) }) {
-                                Icon(Icons.Outlined.DeleteOutline, contentDescription = "Supprimer", tint = MaterialTheme.colorScheme.error)
+                        Row(
+                            modifier = Modifier.padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(act.name, style = MaterialTheme.typography.titleSmall)
+                                Text(
+                                    text = act.instruction,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = if (act.isBuiltIn) "Intégrée · $slotLabel" else "Personnalisée · $slotLabel",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                            IconButton(onClick = { viewModel.duplicateAction(act) }) {
+                                Icon(Icons.Outlined.ContentCopy, contentDescription = "Dupliquer")
+                            }
+                            IconButton(onClick = { editing = act; showDialog = true }) {
+                                Icon(Icons.Outlined.Edit, contentDescription = "Modifier")
+                            }
+                            if (!act.isBuiltIn) {
+                                IconButton(onClick = { pendingDelete = act }) {
+                                    Icon(Icons.Outlined.DeleteOutline, contentDescription = "Supprimer", tint = MaterialTheme.colorScheme.error)
+                                }
                             }
                         }
                     }
@@ -119,9 +153,9 @@ fun AiActionsScreen(
     }
 
     if (showDialog) {
-        var name by remember { mutableStateOf(editing?.name.orEmpty()) }
-        var instruction by remember { mutableStateOf(editing?.instruction.orEmpty()) }
-        var slot by remember {
+        var name by remember(editing?.id) { mutableStateOf(editing?.name.orEmpty()) }
+        var instruction by remember(editing?.id) { mutableStateOf(editing?.instruction.orEmpty()) }
+        var slot by remember(editing?.id) {
             mutableStateOf(
                 AiActionSlot.entries.firstOrNull { it.key == editing?.preferredSlot } ?: AiActionSlot.DEFAULT
             )
@@ -135,7 +169,7 @@ fun AiActionsScreen(
                     OutlinedTextField(value = instruction, onValueChange = { instruction = it }, label = { Text("Instruction envoyée à l'IA") }, minLines = 4, modifier = Modifier.fillMaxWidth())
                     Text("Type de modèle préféré", style = MaterialTheme.typography.labelLarge)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf(AiActionSlot.DEFAULT, AiActionSlot.FAST, AiActionSlot.FINAL_PROMPT).forEach { s ->
+                        AiActionSlot.entries.forEach { s ->
                             FilterChip(selected = slot == s, onClick = { slot = s }, label = { Text(s.labelFr) })
                         }
                     }
@@ -151,6 +185,19 @@ fun AiActionsScreen(
                 ) { Text("Enregistrer") }
             },
             dismissButton = { TextButton(onClick = { showDialog = false }) { Text("Annuler") } },
+        )
+    }
+
+    pendingDelete?.let { act ->
+        ConfirmDangerDialog(
+            title = "Supprimer cette action IA ?",
+            message = "L'action « ${act.name} » sera supprimée définitivement.",
+            confirmLabel = "Supprimer",
+            onConfirm = {
+                viewModel.deleteAction(act.id)
+                pendingDelete = null
+            },
+            onDismiss = { pendingDelete = null },
         )
     }
 }

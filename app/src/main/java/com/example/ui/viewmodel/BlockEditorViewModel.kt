@@ -39,6 +39,8 @@ data class BlockEditorUiState(
     val versions: List<BlockVersionEntity> = emptyList(),
     val actions: List<AiActionEntity> = emptyList(),
     val isOnline: Boolean = true,
+    val activeModelCount: Int = 0,
+    val vibrateOnCopy: Boolean = true,
     val aiStream: AiStreamUiState = AiStreamUiState(),
     val saveIndicator: String = "Sauvegarde auto prête",
 )
@@ -64,11 +66,29 @@ class BlockEditorViewModel(
     private var lastUserPrompt = ""
     private var lastSlot = AiActionSlot.DEFAULT
 
+    private val modelCountFlow = combine(
+        container.aiSettingsRepository.models,
+        container.aiSettingsRepository.providers,
+        container.prefs.prefsFlow,
+    ) { models, providers, prefs ->
+        val enabledIds = providers.filter { it.isEnabled }.map { it.id }.toSet()
+        models.count { it.isEnabled && it.providerId in enabledIds } to prefs.vibrateOnCopy
+    }
+
     private val aiBundle = combine(
         container.aiSettingsRepository.actions,
         container.networkMonitor.isOnlineFlow,
         aiStream,
-    ) { acts, online, stream -> Triple(acts, online, stream) }
+        modelCountFlow,
+    ) { acts, online, stream, meta -> EditorAiBundle(acts, online, stream, meta.first, meta.second) }
+
+    private data class EditorAiBundle(
+        val actions: List<AiActionEntity>,
+        val isOnline: Boolean,
+        val stream: AiStreamUiState,
+        val activeModels: Int,
+        val vibrateOnCopy: Boolean,
+    )
 
     val uiState: StateFlow<BlockEditorUiState> = combine(
         container.plannerRepository.observeBlock(blockId),
@@ -95,9 +115,11 @@ class BlockEditorViewModel(
             tagsText = draft.tagsText,
             sections = sections,
             versions = versions,
-            actions = ai.first,
-            isOnline = ai.second,
-            aiStream = ai.third,
+            actions = ai.actions,
+            isOnline = ai.isOnline,
+            activeModelCount = ai.activeModels,
+            vibrateOnCopy = ai.vibrateOnCopy,
+            aiStream = ai.stream,
             saveIndicator = ind,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), BlockEditorUiState())
@@ -213,6 +235,8 @@ class BlockEditorViewModel(
             targetBlockIds = listOf(blockId),
         )
         viewModelScope.launch {
+            val streamBuf = StringBuilder()
+            var lastEmitMs = 0L
             val res = container.aiOrchestrator.runWithFallback(
                 slot = lastSlot,
                 systemPrompt = lastSystemPrompt,
@@ -223,14 +247,25 @@ class BlockEditorViewModel(
                     aiStream.update { it.copy(statusLine = "Appel : $modelLabel…", attemptLog = log) }
                 },
                 onToken = { chunk ->
-                    aiStream.update { it.copy(streamedText = it.streamedText + chunk) }
+                    streamBuf.append(chunk)
+                    val now = System.currentTimeMillis()
+                    if (now - lastEmitMs >= 45L) {
+                        lastEmitMs = now
+                        val snap = streamBuf.toString()
+                        aiStream.update { it.copy(streamedText = snap) }
+                    }
                 },
-                onResetPartial = { aiStream.update { it.copy(streamedText = "") } },
+                onResetPartial = {
+                    streamBuf.clear()
+                    lastEmitMs = 0L
+                    aiStream.update { it.copy(streamedText = "") }
+                },
             )
+            val finalStreamed = if (res.text.isNotBlank()) res.text else streamBuf.toString()
             aiStream.update { cur ->
                 cur.copy(
                     isStreaming = false,
-                    streamedText = if (res.text.isNotBlank()) res.text else cur.streamedText,
+                    streamedText = finalStreamed.ifBlank { cur.streamedText },
                     modelUsedLabel = res.modelUsedLabel,
                     lastModelEntityId = res.modelEntityId,
                     attemptLog = res.attemptLog,

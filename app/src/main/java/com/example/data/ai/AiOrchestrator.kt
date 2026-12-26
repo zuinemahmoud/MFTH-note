@@ -80,16 +80,6 @@ class AiOrchestrator(
         onToken: (String) -> Unit = {},
         onResetPartial: () -> Unit = {},
     ): FallbackRunResult {
-        if (!aiClient.isNetworkAvailable()) {
-            return FallbackRunResult(
-                text = "",
-                modelUsedLabel = "",
-                modelEntityId = "",
-                attemptLog = emptyList(),
-                errorFr = "Appareil hors ligne (mode avion ou sans réseau). Tout fonctionne sauf l'IA.",
-            )
-        }
-
         val candidates = buildOrderedCandidates(slot, skipModelIds)
         if (candidates.isEmpty()) {
             return FallbackRunResult(
@@ -100,11 +90,25 @@ class AiOrchestrator(
                 errorFr = "Aucun modèle IA actif configuré. Ajoutez un fournisseur et un modèle dans Réglages > Fournisseurs IA.",
             )
         }
+        val anyReachable = candidates.any { (p, _) -> aiClient.isNetworkAvailable(p.baseUrl) }
+        if (!anyReachable) {
+            return FallbackRunResult(
+                text = "",
+                modelUsedLabel = "",
+                modelEntityId = "",
+                attemptLog = emptyList(),
+                errorFr = "Appareil hors ligne (mode avion ou sans réseau). Tout fonctionne sauf l'IA.",
+            )
+        }
 
         val userPrefs = prefs.prefsFlow.first()
         val timeoutSec = userPrefs.defaultTimeoutSec
         val configuredTemp = userPrefs.aiTemperature
-        val effectiveMaxTokens = maxOf(maxTokens, userPrefs.aiMaxTokens.takeIf { maxTokens >= 4096 } ?: maxTokens)
+        val effectiveMaxTokens = if (maxTokens >= 8192) {
+            maxOf(maxTokens, userPrefs.aiMaxTokens)
+        } else {
+            userPrefs.aiMaxTokens.coerceIn(512, 16384)
+        }
         val logs = mutableListOf<AttemptLogEntry>()
 
         for ((provider, model) in candidates) {
@@ -239,8 +243,8 @@ class AiOrchestrator(
             )
         }
 
-        // Map phase : synthèses fidèles par morceaux
-        val chunks = sourceText.chunked(20_000)
+        // Map phase : synthèses fidèles par morceaux alignés sur les blocs
+        val chunks = splitOnBoundaries(sourceText, maxLen = 20_000)
         val digests = mutableListOf<String>()
         for ((index, chunk) in chunks.withIndex()) {
             if (handle?.cancelled == true) {
@@ -331,10 +335,30 @@ class AiOrchestrator(
         return AssistantStructuredReply(message = rawText.trim(), actions = emptyList())
     }
 
+    private fun splitOnBoundaries(text: String, maxLen: Int): List<String> {
+        if (text.length <= maxLen) return listOf(text)
+        val result = mutableListOf<String>()
+        val paragraphs = text.split(Regex("\\n(?=## |### |---\\n|\\n)"))
+        val current = StringBuilder()
+        for (part in paragraphs) {
+            if (current.isNotEmpty() && current.length + part.length > maxLen) {
+                result.add(current.toString().trim())
+                current.clear()
+            }
+            if (part.length > maxLen) {
+                part.chunked(maxLen).forEach { result.add(it) }
+            } else {
+                current.append(part).append("\n")
+            }
+        }
+        if (current.isNotBlank()) result.add(current.toString().trim())
+        return result.ifEmpty { text.chunked(maxLen) }
+    }
+
     private fun extractJsonObject(raw: String): String {
         val trimmed = raw.trim()
-        val fenceRegex = Regex("```(?:json)?\\s*(\\{[\\s\\S]*?\\})\\s*```", RegexOption.IGNORE_CASE)
-        fenceRegex.find(trimmed)?.groupValues?.getOrNull(1)?.let { return it }
+        val fenceRegex = Regex("```(?:json)?\\s*(\\{[\\s\\S]*\\})\\s*```", RegexOption.IGNORE_CASE)
+        fenceRegex.find(trimmed)?.groupValues?.getOrNull(1)?.let { return it.trim() }
         val start = trimmed.indexOf('{')
         val end = trimmed.lastIndexOf('}')
         if (start >= 0 && end > start) {

@@ -23,6 +23,7 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.StopCircle
 import androidx.compose.material3.Button
@@ -43,6 +44,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -84,6 +86,7 @@ fun AiStreamBottomSheet(
     onCopy: (String) -> Unit,
     onRetryNext: () -> Unit,
     onRetrySame: () -> Unit,
+    onOpenProviders: (() -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
     if (!state.isVisible) return
@@ -91,6 +94,13 @@ fun AiStreamBottomSheet(
     var tabIndex by remember(state.isVisible, state.originalText) { mutableIntStateOf(0) }
     var isEditingResult by remember(state.isVisible, state.isStreaming) { mutableStateOf(false) }
     var editableText by remember(state.isVisible) { mutableStateOf(state.streamedText) }
+    val streamScroll = rememberScrollState()
+
+    LaunchedEffect(state.streamedText.length, state.isStreaming) {
+        if (state.isStreaming && tabIndex == 0 && !isEditingResult) {
+            streamScroll.scrollTo(streamScroll.maxValue)
+        }
+    }
 
     // Synchronise tant que l'utilisateur n'est pas en mode édition
     val effectiveText = if (isEditingResult) editableText else state.streamedText
@@ -186,17 +196,28 @@ fun AiStreamBottomSheet(
                     border = BorderStroke(0.5.dp, errColors.content.copy(alpha = 0.35f)),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Row(
+                    Column(
                         modifier = Modifier.padding(12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.Top,
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Icon(Icons.Outlined.ErrorOutline, contentDescription = null, tint = errColors.content, modifier = Modifier.size(18.dp))
-                        Text(
-                            text = state.errorFr,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = errColors.content,
-                        )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.Top,
+                        ) {
+                            Icon(Icons.Outlined.ErrorOutline, contentDescription = null, tint = errColors.content, modifier = Modifier.size(18.dp))
+                            Text(
+                                text = state.errorFr,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = errColors.content,
+                            )
+                        }
+                        if (onOpenProviders != null && (state.errorFr.contains("Aucun modèle", true) || state.errorFr.contains("clé API", true) || state.errorFr.contains("fournisseur", true))) {
+                            OutlinedButton(onClick = { onDismiss(); onOpenProviders() }) {
+                                Icon(Icons.Outlined.Key, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Configurer les fournisseurs IA")
+                            }
+                        }
                     }
                 }
             }
@@ -234,7 +255,7 @@ fun AiStreamBottomSheet(
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier
-                                .verticalScroll(rememberScrollState())
+                                .verticalScroll(streamScroll)
                                 .padding(14.dp),
                         )
                     }

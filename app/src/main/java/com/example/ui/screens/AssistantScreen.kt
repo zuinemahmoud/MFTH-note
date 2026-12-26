@@ -10,23 +10,31 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.NoteAdd
 import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Undo
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
@@ -35,6 +43,7 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -44,6 +53,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -52,31 +62,53 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.model.AssistantActionProposal
 import com.example.data.model.ChatMessageEntity
+import com.example.ui.components.AiStatusChip
+import com.example.ui.components.ConfirmDangerDialog
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.OfflineBanner
 import com.example.ui.viewmodel.ProjectViewModel
+import com.example.util.ClipboardHelper
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
+
+private val AssistantQuickPrompts = listOf(
+    "Résume le projet en points clés",
+    "Quels manques ou contradictions vois-tu ?",
+    "Propose 5 tâches concrètes à ajouter",
+    "Comment mieux organiser les rubriques ?",
+    "Prépare un plan d'action priorisé",
+)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AssistantScreen(
     viewModel: ProjectViewModel,
     onBack: () -> Unit,
+    onOpenProviders: () -> Unit = {},
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
+    val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val json = remember { Json { ignoreUnknownKeys = true; isLenient = true } }
 
     var input by remember { mutableStateOf("") }
     var showPlanDialog by remember { mutableStateOf(false) }
     var showContextDialog by remember { mutableStateOf(false) }
+    var showClearConfirm by remember { mutableStateOf(false) }
+
+    LaunchedEffect(state.chatMessages.size) {
+        if (state.chatMessages.isNotEmpty()) {
+            listState.animateScrollToItem(state.chatMessages.size - 1)
+        }
+    }
 
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -101,15 +133,22 @@ fun AssistantScreen(
                     IconButton(onClick = { showContextDialog = true }) {
                         Icon(Icons.Outlined.Visibility, contentDescription = "Voir le contexte envoyé")
                     }
-                    IconButton(onClick = viewModel::clearChat) {
-                        Icon(Icons.Outlined.DeleteOutline, contentDescription = "Effacer la discussion")
+                    if (state.chatMessages.isNotEmpty()) {
+                        IconButton(onClick = { showClearConfirm = true }) {
+                            Icon(Icons.Outlined.DeleteOutline, contentDescription = "Effacer la discussion")
+                        }
                     }
                 },
             )
         },
         bottomBar = {
             Surface(tonalElevation = 3.dp, modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp)) {
+                Column(
+                    modifier = Modifier
+                        .navigationBarsPadding()
+                        .imePadding()
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                ) {
                     state.lastUndoSnapshot?.let { snap ->
                         Surface(
                             shape = RoundedCornerShape(10.dp),
@@ -145,7 +184,7 @@ fun AssistantScreen(
                             value = input,
                             onValueChange = { input = it },
                             placeholder = { Text("Posez une question ou demandez une action…") },
-                            maxLines = 3,
+                            maxLines = 4,
                             shape = RoundedCornerShape(14.dp),
                             modifier = Modifier
                                 .weight(1f)
@@ -155,7 +194,10 @@ fun AssistantScreen(
                             onClick = {
                                 val text = input
                                 input = ""
-                                viewModel.sendAssistantMessage(text)
+                                viewModel.sendAssistantMessage(
+                                    userText = text,
+                                    onErrorRestore = { failed -> if (input.isBlank()) input = failed },
+                                )
                             },
                             enabled = input.isNotBlank() && !state.isAssistantBusy,
                             modifier = Modifier
@@ -181,20 +223,68 @@ fun AssistantScreen(
         ) {
             if (!state.isOnline) OfflineBanner(modifier = Modifier.padding(bottom = 8.dp))
 
-            Row(
+            if (state.activeModelCount == 0) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.6f),
+                    border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.tertiary),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 8.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(Icons.Outlined.Key, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary)
+                        Text(
+                            "Aucun modèle IA actif. Configurez un fournisseur pour discuter.",
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(onClick = onOpenProviders) { Text("Configurer") }
+                    }
+                }
+            }
+
+            LazyRow(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(bottom = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                FilledTonalButton(
-                    onClick = { showPlanDialog = true },
-                    enabled = !state.isAssistantBusy,
-                    modifier = Modifier.testTag("plan_with_ai_button"),
-                ) {
-                    Icon(Icons.Outlined.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Planifier avec l'IA")
+                item {
+                    AiStatusChip(
+                        isOnline = state.isOnline,
+                        activeModelCount = state.activeModelCount,
+                        onClick = onOpenProviders,
+                    )
+                }
+                item {
+                    FilledTonalButton(
+                        onClick = { showPlanDialog = true },
+                        enabled = !state.isAssistantBusy,
+                        modifier = Modifier.testTag("plan_with_ai_button"),
+                    ) {
+                        Icon(Icons.Outlined.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Planifier avec l'IA")
+                    }
+                }
+                items(AssistantQuickPrompts) { q ->
+                    AssistChip(
+                        onClick = {
+                            if (!state.isAssistantBusy) {
+                                viewModel.sendAssistantMessage(
+                                    userText = q,
+                                    onErrorRestore = { failed -> if (input.isBlank()) input = failed },
+                                )
+                            }
+                        },
+                        label = { Text(q) },
+                    )
                 }
             }
 
@@ -206,16 +296,25 @@ fun AssistantScreen(
                         .fillMaxWidth()
                         .padding(bottom = 8.dp),
                 ) {
-                    Text(
-                        text = err,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onErrorContainer,
-                        modifier = Modifier.padding(10.dp),
-                    )
+                    Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = err,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                        )
+                        if (err.contains("Aucun modèle", true) || err.contains("clé API", true)) {
+                            OutlinedButton(onClick = onOpenProviders) {
+                                Icon(Icons.Outlined.Key, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Ouvrir les fournisseurs IA")
+                            }
+                        }
+                    }
                 }
             }
 
             LazyColumn(
+                state = listState,
                 modifier = Modifier.fillMaxSize(),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 contentPadding = PaddingValues(bottom = 20.dp),
@@ -226,8 +325,10 @@ fun AssistantScreen(
                             icon = Icons.Outlined.AutoAwesome,
                             title = "Assistant du projet",
                             description = "Il connaît le contenu de vos rubriques et blocs. Demandez-lui de planifier, réorganiser, renommer, fusionner ou changer des statuts — rien n'est appliqué sans votre accord.",
-                            actionLabel = "Planifier avec l'IA",
-                            onAction = { showPlanDialog = true },
+                            actionLabel = if (state.activeModelCount == 0) "Configurer l'IA" else "Planifier avec l'IA",
+                            onAction = {
+                                if (state.activeModelCount == 0) onOpenProviders() else showPlanDialog = true
+                            },
                         )
                     }
                 } else {
@@ -235,6 +336,15 @@ fun AssistantScreen(
                         ChatBubble(
                             msg = msg,
                             json = json,
+                            onCopy = { text ->
+                                ClipboardHelper.copyText(context, "Assistant IA", text, vibrate = state.prefs.vibrateOnCopy)
+                                scope.launch { snackbarHostState.showSnackbar("Réponse copiée.") }
+                            },
+                            onSaveBlock = { text ->
+                                viewModel.createBlockFromAssistant("Réponse Assistant IA", text) { info ->
+                                    scope.launch { snackbarHostState.showSnackbar(info) }
+                                }
+                            },
                             onApply = { chosen ->
                                 viewModel.applyAssistantProposals(msg.id, chosen) { info ->
                                     scope.launch { snackbarHostState.showSnackbar(info) }
@@ -296,12 +406,27 @@ fun AssistantScreen(
             confirmButton = { TextButton(onClick = { showContextDialog = false }) { Text("Fermer") } },
         )
     }
+
+    if (showClearConfirm) {
+        ConfirmDangerDialog(
+            title = "Effacer la discussion ?",
+            message = "Tous les messages de l'assistant pour ce projet seront supprimés.",
+            confirmLabel = "Effacer",
+            onConfirm = {
+                showClearConfirm = false
+                viewModel.clearChat()
+            },
+            onDismiss = { showClearConfirm = false },
+        )
+    }
 }
 
 @Composable
 private fun ChatBubble(
     msg: ChatMessageEntity,
     json: Json,
+    onCopy: (String) -> Unit,
+    onSaveBlock: (String) -> Unit,
     onApply: (List<AssistantActionProposal>) -> Unit,
 ) {
     val isUser = msg.role == "user"
@@ -327,11 +452,13 @@ private fun ChatBubble(
             modifier = Modifier.fillMaxWidth(0.92f),
         ) {
             Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                    text = msg.content,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = if (isUser) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
-                )
+                SelectionContainer {
+                    Text(
+                        text = msg.content,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (isUser) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                    )
+                }
                 if (msg.contextSummary.isNotBlank() || msg.modelUsed.isNotBlank()) {
                     Text(
                         text = listOfNotNull(
@@ -341,6 +468,21 @@ private fun ChatBubble(
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                }
+
+                if (!isUser && msg.content.isNotBlank()) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        TextButton(onClick = { onCopy(msg.content) }) {
+                            Icon(Icons.Outlined.ContentCopy, contentDescription = null, modifier = Modifier.size(15.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Copier")
+                        }
+                        TextButton(onClick = { onSaveBlock(msg.content) }) {
+                            Icon(Icons.AutoMirrored.Outlined.NoteAdd, contentDescription = null, modifier = Modifier.size(15.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("En bloc")
+                        }
+                    }
                 }
 
                 if (proposals.isNotEmpty()) {

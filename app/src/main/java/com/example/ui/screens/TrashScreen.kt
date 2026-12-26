@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -12,16 +13,23 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.DeleteForever
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.RestoreFromTrash
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -37,6 +45,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.data.model.BlockEntity
 import com.example.ui.components.ConfirmDangerDialog
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.viewmodel.SettingsViewModel
@@ -50,6 +59,15 @@ fun TrashScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     var confirmEmpty by remember { mutableStateOf(false) }
+    var pendingDeleteBlock by remember { mutableStateOf<BlockEntity?>(null) }
+    var previewBlock by remember { mutableStateOf<BlockEntity?>(null) }
+    var query by remember { mutableStateOf("") }
+
+    val filtered = remember(state.trashBlocks, query) {
+        val q = query.trim().lowercase()
+        if (q.isEmpty()) state.trashBlocks
+        else state.trashBlocks.filter { it.title.lowercase().contains(q) || it.content.lowercase().contains(q) }
+    }
 
     Scaffold(
         topBar = {
@@ -62,6 +80,9 @@ fun TrashScreen(
                 title = { Text("Corbeille (${state.trashBlocks.size})") },
                 actions = {
                     if (state.trashBlocks.isNotEmpty()) {
+                        TextButton(onClick = viewModel::restoreAllFromTrash) {
+                            Text("Tout restaurer")
+                        }
                         TextButton(onClick = { confirmEmpty = true }) {
                             Text("Vider", color = MaterialTheme.colorScheme.error)
                         }
@@ -78,42 +99,60 @@ fun TrashScreen(
                 modifier = Modifier.padding(padding),
             )
         } else {
-            LazyColumn(
+            Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(padding)
                     .padding(horizontal = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
-                contentPadding = PaddingValues(bottom = 24.dp),
             ) {
-                items(state.trashBlocks, key = { it.id }) { block ->
-                    Surface(
+                if (state.trashBlocks.size > 2) {
+                    OutlinedTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        placeholder = { Text("Rechercher dans la corbeille…") },
+                        leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
+                        singleLine = true,
                         shape = RoundedCornerShape(14.dp),
-                        color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant),
                         modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(block.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(block.content, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    text = block.deletedAt?.let { "Supprimé ${DateFormatHelper.formatShort(it)}" }.orEmpty(),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                                Row {
-                                    TextButton(onClick = { viewModel.restoreFromTrash(block.id) }) {
-                                        Icon(Icons.Outlined.RestoreFromTrash, contentDescription = null)
-                                        Spacer(modifier = Modifier.width(4.dp))
-                                        Text("Restaurer")
-                                    }
-                                    IconButton(onClick = { viewModel.deleteForever(block.id) }) {
-                                        Icon(Icons.Outlined.DeleteForever, contentDescription = "Supprimer définitivement", tint = MaterialTheme.colorScheme.error)
+                    )
+                }
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    contentPadding = PaddingValues(bottom = 24.dp),
+                ) {
+                    items(filtered, key = { it.id }) { block ->
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { previewBlock = block },
+                        ) {
+                            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(block.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(block.content, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = block.deletedAt?.let { "Supprimé ${DateFormatHelper.formatShort(it)}" }.orEmpty(),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    Row {
+                                        TextButton(onClick = { viewModel.restoreFromTrash(block.id) }) {
+                                            Icon(Icons.Outlined.RestoreFromTrash, contentDescription = null)
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text("Restaurer")
+                                        }
+                                        IconButton(onClick = { pendingDeleteBlock = block }) {
+                                            Icon(Icons.Outlined.DeleteForever, contentDescription = "Supprimer définitivement", tint = MaterialTheme.colorScheme.error)
+                                        }
                                     }
                                 }
                             }
@@ -122,6 +161,44 @@ fun TrashScreen(
                 }
             }
         }
+    }
+
+    previewBlock?.let { block ->
+        AlertDialog(
+            onDismissRequest = { previewBlock = null },
+            title = { Text(block.title) },
+            text = {
+                SelectionContainer {
+                    Text(
+                        block.content,
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.verticalScroll(rememberScrollState()),
+                    )
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    viewModel.restoreFromTrash(block.id)
+                    previewBlock = null
+                }) { Text("Restaurer") }
+            },
+            dismissButton = {
+                TextButton(onClick = { previewBlock = null }) { Text("Fermer") }
+            },
+        )
+    }
+
+    pendingDeleteBlock?.let { block ->
+        ConfirmDangerDialog(
+            title = "Supprimer définitivement ?",
+            message = "Le bloc « ${block.title} » sera effacé de manière irréversible.",
+            confirmLabel = "Supprimer",
+            onConfirm = {
+                viewModel.deleteForever(block.id)
+                pendingDeleteBlock = null
+            },
+            onDismiss = { pendingDeleteBlock = null },
+        )
     }
 
     if (confirmEmpty) {

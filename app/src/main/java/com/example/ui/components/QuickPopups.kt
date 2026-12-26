@@ -106,6 +106,7 @@ fun QuickThemeSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 18.dp)
                 .padding(bottom = 26.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),

@@ -104,8 +104,13 @@ class BackupRepository(
     }
 
     suspend fun importJson(rawJson: String, replaceExisting: Boolean): Result<String> {
+        val cleaned = rawJson.trim()
+        if (cleaned.isEmpty()) {
+            return Result.failure(IllegalArgumentException("Le fichier ou texte JSON est vide."))
+        }
         return runCatching {
-            val payload = json.decodeFromString<BackupPayload>(rawJson)
+            val payload = runCatching { json.decodeFromString<BackupPayload>(cleaned) }
+                .getOrElse { throw IllegalArgumentException("Format JSON non reconnu (sauvegarde MFTH Planner attendue).") }
             if (replaceExisting) {
                 projectDao.deleteAll()
             }

@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -78,6 +79,7 @@ import kotlinx.coroutines.launch
 fun BlockEditorScreen(
     viewModel: BlockEditorViewModel,
     onBack: () -> Unit,
+    onOpenProviders: () -> Unit = {},
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -122,7 +124,7 @@ fun BlockEditorScreen(
                         Icon(Icons.Outlined.AutoAwesome, contentDescription = "Actions IA", tint = MaterialTheme.colorScheme.secondary)
                     }
                     IconButton(onClick = {
-                        ClipboardHelper.copyText(context, state.title, state.content)
+                        ClipboardHelper.copyText(context, state.title, state.content, vibrate = state.vibrateOnCopy)
                         scope.launch { snackbarHostState.showSnackbar("Texte copié.") }
                     }) {
                         Icon(Icons.Outlined.ContentCopy, contentDescription = "Copier")
@@ -145,6 +147,7 @@ fun BlockEditorScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .navigationBarsPadding()
+                        .imePadding()
                         .padding(horizontal = 16.dp, vertical = 10.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
@@ -288,6 +291,11 @@ fun BlockEditorScreen(
             ) {
                 Text("Actions IA sur ce bloc", style = MaterialTheme.typography.titleLarge)
                 if (!state.isOnline) OfflineBanner(modifier = Modifier.padding(vertical = 4.dp))
+                if (state.activeModelCount == 0) {
+                    androidx.compose.material3.OutlinedButton(onClick = { showAiSheet = false; onOpenProviders() }) {
+                        Text("Aucun modèle actif — Configurer l'IA")
+                    }
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -426,11 +434,12 @@ fun BlockEditorScreen(
             }
         },
         onCopy = { edited ->
-            ClipboardHelper.copyText(context, state.aiStream.title, edited)
+            ClipboardHelper.copyText(context, state.aiStream.title, edited, vibrate = state.vibrateOnCopy)
             scope.launch { snackbarHostState.showSnackbar("Réponse copiée.") }
         },
         onRetryNext = { viewModel.retryAiStream(skipLast = true) },
         onRetrySame = { viewModel.retryAiStream(skipLast = false) },
+        onOpenProviders = onOpenProviders,
         onDismiss = viewModel::dismissAiStream,
     )
 }

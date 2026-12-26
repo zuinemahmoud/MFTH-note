@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.util.UUID
 
@@ -329,8 +330,68 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
         viewModelScope.launch { container.aiSettingsRepository.deleteAction(id) }
     }
 
+    fun duplicateAction(action: AiActionEntity) {
+        viewModelScope.launch {
+            container.aiSettingsRepository.saveAction(
+                action.copy(
+                    id = "act_user_${UUID.randomUUID()}",
+                    name = "${action.name} (copie)",
+                    isBuiltIn = false,
+                    sortOrder = uiState.value.actions.size + 1,
+                )
+            )
+            statusMessage.value = "Action dupliquée."
+        }
+    }
+
     fun saveTemplate(template: ProjectTemplateEntity) {
         viewModelScope.launch { container.plannerRepository.saveTemplate(template) }
+    }
+
+    fun createOrUpdateTemplate(
+        id: String?,
+        name: String,
+        description: String,
+        sectionNames: List<String>,
+    ) {
+        val cleanedSections = sectionNames.map { it.trim() }.filter { it.isNotEmpty() }
+            .ifEmpty { listOf("Boîte de réception") }
+        val palette = listOf(0xFF2B3A67L, 0xFF0E7C7BL, 0xFFD97706L, 0xFF1F6A52L, 0xFF5E3F8CL, 0xFFBA4A4FL)
+        val defs = cleanedSections.mapIndexed { idx, sName ->
+            com.example.data.model.TemplateSectionDef(
+                name = sName,
+                colorHex = palette[idx % palette.size],
+                isFinalPrompts = sName.equals("Prompts finaux", ignoreCase = true),
+            )
+        }
+        val sectionsJson = json.encodeToString(defs)
+        val existing = uiState.value.templates.firstOrNull { it.id == id }
+        val entity = ProjectTemplateEntity(
+            id = existing?.id ?: "tpl_user_${UUID.randomUUID()}",
+            name = name.trim().ifBlank { existing?.name ?: "Modèle personnalisé" },
+            description = description.trim(),
+            iconKey = existing?.iconKey ?: "apps",
+            colorHex = existing?.colorHex ?: 0xFF2B3A67L,
+            sectionsJson = sectionsJson,
+            isBuiltIn = existing?.isBuiltIn ?: false,
+        )
+        viewModelScope.launch {
+            container.plannerRepository.saveTemplate(entity)
+            statusMessage.value = "Modèle « ${entity.name} » enregistré."
+        }
+    }
+
+    fun duplicateTemplate(template: ProjectTemplateEntity) {
+        viewModelScope.launch {
+            container.plannerRepository.saveTemplate(
+                template.copy(
+                    id = "tpl_user_${UUID.randomUUID()}",
+                    name = "${template.name} (perso)",
+                    isBuiltIn = false,
+                )
+            )
+            statusMessage.value = "Modèle dupliqué et modifiable."
+        }
     }
 
     fun deleteTemplate(id: String) {
@@ -339,6 +400,15 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
 
     fun restoreFromTrash(blockId: String) {
         viewModelScope.launch { container.plannerRepository.restoreFromTrash(blockId) }
+    }
+
+    fun restoreAllFromTrash() {
+        val allIds = uiState.value.trashBlocks.map { it.id }
+        if (allIds.isEmpty()) return
+        viewModelScope.launch {
+            allIds.forEach { container.plannerRepository.restoreFromTrash(it) }
+            statusMessage.value = "${allIds.size} bloc(s) restaurés."
+        }
     }
 
     fun deleteForever(blockId: String) {

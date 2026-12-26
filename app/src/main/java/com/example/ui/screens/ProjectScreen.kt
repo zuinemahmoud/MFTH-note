@@ -124,6 +124,7 @@ fun ProjectScreen(
     onBack: () -> Unit,
     onEditBlock: (String) -> Unit,
     onOpenAssistant: () -> Unit,
+    onOpenProviders: () -> Unit = {},
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -1015,6 +1016,7 @@ fun ProjectScreen(
         },
         onRetryNext = { viewModel.retryAiStream(skipLastModel = true) },
         onRetrySame = { viewModel.retryAiStream(skipLastModel = false) },
+        onOpenProviders = onOpenProviders,
         onDismiss = viewModel::dismissAiStream,
     )
 }
@@ -1025,6 +1027,7 @@ private fun NewBlockDialog(
     onDismiss: () -> Unit,
     onCreate: (String?, String, String, BlockType, List<String>) -> Unit,
 ) {
+    val context = LocalContext.current
     var title by remember { mutableStateOf("") }
     var content by remember { mutableStateOf("") }
     var tags by remember { mutableStateOf("") }
@@ -1039,6 +1042,17 @@ private fun NewBlockDialog(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
+                OutlinedButton(onClick = {
+                    val clip = ClipboardHelper.readText(context)
+                    if (!clip.isNullOrBlank()) {
+                        content = clip
+                        if (title.isBlank()) title = com.example.util.TokenEstimator.autoTitleFromText(clip)
+                    }
+                }) {
+                    Icon(Icons.Outlined.ContentPaste, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Coller le presse-papiers")
+                }
                 OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Titre (auto si vide)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(value = content, onValueChange = { content = it }, label = { Text("Contenu") }, minLines = 4, maxLines = 8, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(value = tags, onValueChange = { tags = it }, label = { Text("Tags (séparés par virgule)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
@@ -1076,6 +1090,8 @@ private fun SectionEditDialog(
 ) {
     var name by remember { mutableStateOf(existing?.name.orEmpty()) }
     var color by remember { mutableLongStateOf(existing?.colorHex ?: AccentPalette.first()) }
+    var confirmDelete by remember { mutableStateOf(false) }
+
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (existing == null) "Nouvelle rubrique" else "Modifier la rubrique") },
@@ -1084,7 +1100,7 @@ private fun SectionEditDialog(
                 OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Nom de la rubrique") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 ColorDotPicker(selectedHex = color, onSelect = { color = it })
                 if (onDelete != null) {
-                    TextButton(onClick = onDelete) {
+                    TextButton(onClick = { confirmDelete = true }) {
                         Icon(Icons.Outlined.DeleteOutline, contentDescription = null, tint = MaterialTheme.colorScheme.error)
                         Spacer(modifier = Modifier.width(4.dp))
                         Text("Supprimer la rubrique", color = MaterialTheme.colorScheme.error)
@@ -1097,6 +1113,19 @@ private fun SectionEditDialog(
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Annuler") } },
     )
+
+    if (confirmDelete && onDelete != null) {
+        ConfirmDangerDialog(
+            title = "Supprimer cette rubrique ?",
+            message = "Les blocs de « ${existing?.name.orEmpty()} » seront déplacés vers la Boîte de réception (aucune perte de texte).",
+            confirmLabel = "Supprimer",
+            onConfirm = {
+                confirmDelete = false
+                onDelete()
+            },
+            onDismiss = { confirmDelete = false },
+        )
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
