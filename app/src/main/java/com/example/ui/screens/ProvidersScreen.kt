@@ -98,6 +98,7 @@ fun ProvidersScreen(
     var providerToDelete by remember { mutableStateOf<AiProviderEntity?>(null) }
     var modelToDelete by remember { mutableStateOf<AiModelEntity?>(null) }
     var manualModelFor by remember { mutableStateOf<AiProviderEntity?>(null) }
+    var modelSearch by remember { mutableStateOf("") }
 
     LaunchedEffect(state.statusMessage) {
         state.statusMessage?.let {
@@ -295,13 +296,37 @@ fun ProvidersScreen(
                     )
                 }
             } else {
-                itemsIndexed(state.models, key = { _, m -> m.id }) { idx, model ->
+                if (state.models.size > 4) {
+                    item {
+                        OutlinedTextField(
+                            value = modelSearch,
+                            onValueChange = { modelSearch = it },
+                            placeholder = { Text("Filtrer vos modèles…") },
+                            leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
+                            singleLine = true,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
+                val visibleModels = if (modelSearch.isBlank()) state.models
+                else state.models.filter {
+                    it.displayName.contains(modelSearch, ignoreCase = true) ||
+                        it.modelId.contains(modelSearch, ignoreCase = true)
+                }
+                val firstEnabledId = state.models.firstOrNull { it.isEnabled }?.id
+                itemsIndexed(visibleModels, key = { _, m -> m.id }) { _, model ->
+                    val idx = state.models.indexOfFirst { it.id == model.id }.coerceAtLeast(0)
                     val provider = providerMap[model.providerId]
                     val isTesting = state.testingModelId == model.id
                     Surface(
                         shape = RoundedCornerShape(14.dp),
                         color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant),
+                        border = BorderStroke(
+                            if (model.id == firstEnabledId) 1.5.dp else 0.5.dp,
+                            if (model.id == firstEnabledId) MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)
+                            else MaterialTheme.colorScheme.outlineVariant,
+                        ),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -314,7 +339,22 @@ fun ProvidersScreen(
                                     modifier = Modifier.padding(end = 8.dp),
                                 )
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text(model.displayName, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Text(model.displayName, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                                        if (model.id == firstEnabledId) {
+                                            Surface(
+                                                shape = RoundedCornerShape(6.dp),
+                                                color = MaterialTheme.colorScheme.primaryContainer,
+                                            ) {
+                                                Text(
+                                                    "Principal",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                                )
+                                            }
+                                        }
+                                    }
                                     Text(
                                         text = "${provider?.name ?: "?"} · ${model.modelId}",
                                         style = MaterialTheme.typography.labelSmall,
@@ -522,9 +562,16 @@ fun ProvidersScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Text("${filtered.size} modèle(s) trouvé(s)", style = MaterialTheme.typography.labelSmall)
-                                TextButton(onClick = { viewModel.selectAllDiscovered(filtered.map { it.modelId }.toSet()) }) {
-                                    Text("Tout cocher")
+                                val selCount = filtered.count { it.selected }
+                                Text("$selCount/${filtered.size} sélectionné(s)", style = MaterialTheme.typography.labelSmall)
+                                TextButton(onClick = {
+                                    if (selCount == filtered.size && filtered.isNotEmpty()) {
+                                        filtered.forEach { if (it.selected) viewModel.toggleDiscoveredModel(it.modelId) }
+                                    } else {
+                                        viewModel.selectAllDiscovered(filtered.map { it.modelId }.toSet())
+                                    }
+                                }) {
+                                    Text(if (selCount == filtered.size && filtered.isNotEmpty()) "Tout décocher" else "Tout cocher")
                                 }
                             }
                             Column(modifier = Modifier.verticalScroll(rememberScrollState())) {

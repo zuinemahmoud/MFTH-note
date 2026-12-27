@@ -709,11 +709,23 @@ fun ProjectScreen(
                 showSplitDialog = true
             },
             onConfigureAi = onOpenProviders,
+            onOpenTheme = { showThemeSheet = true },
             isOnline = state.isOnline,
             activeModelCount = state.activeModelCount,
             actions = listOf(
                 QuickActionItem(Icons.Outlined.AutoAwesome, "Prompt final", "IA ou Markdown hors ligne") {
                     showFinalPromptSheet = true
+                },
+                QuickActionItem(Icons.Outlined.ContentCopy, "Prompt brut MD", "Copier tout hors ligne") {
+                    val raw = com.example.data.ai.AiPrompts.buildRawMarkdownPrompt(
+                        projectName = project?.name ?: "Projet",
+                        objective = project?.objective.orEmpty(),
+                        sections = state.sections,
+                        blocks = state.allBlocksUnfiltered.filter { it.validityStatus != ValidityStatus.INVALID },
+                        isUpdateMode = false,
+                    )
+                    ClipboardHelper.copyText(context, "Prompt brut MD", raw, vibrate = state.prefs.vibrateOnCopy)
+                    showToast("Prompt Markdown brut copié (hors ligne).")
                 },
                 QuickActionItem(Icons.Outlined.CallSplit, "Découper avec l'IA", "Coller un long texte brut") {
                     showSplitDialog = true

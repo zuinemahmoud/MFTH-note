@@ -294,9 +294,17 @@ class AiOrchestrator(
         )
         if (res.errorFr != null) return emptyList<ContradictionItem>() to res.errorFr
         val cleaned = extractJsonObject(res.text)
-        val parsed = runCatching { json.decodeFromString<ContradictionWrapper>(cleaned).contradictions }
-            .getOrDefault(emptyList())
-        return parsed to null
+        val parsed = runCatching { json.decodeFromString<ContradictionWrapper>(cleaned).contradictions }.getOrNull()
+        if (parsed != null) return parsed to null
+        val arrCandidate = extractJsonArray(res.text)
+        val arrParsed = arrCandidate?.let {
+            runCatching { json.decodeFromString<List<ContradictionItem>>(it) }.getOrNull()
+        }
+        return if (arrParsed != null) {
+            arrParsed to null
+        } else {
+            emptyList<ContradictionItem>() to "Réponse IA illisible lors de l'analyse des contradictions. Réessayez avec un autre modèle."
+        }
     }
 
     suspend fun splitTextIntoBlocks(
@@ -311,8 +319,10 @@ class AiOrchestrator(
         )
         if (res.errorFr != null) return emptyList<SplitBlockProposal>() to res.errorFr
         val cleaned = extractJsonObject(res.text)
-        val parsed = runCatching { json.decodeFromString<SplitWrapper>(cleaned).blocks }
-            .getOrNull()
+        val parsed = runCatching { json.decodeFromString<SplitWrapper>(cleaned).blocks }.getOrNull()
+            ?: extractJsonArray(res.text)?.let {
+                runCatching { json.decodeFromString<List<SplitBlockProposal>>(it) }.getOrNull()
+            }
         return if (parsed != null && parsed.isNotEmpty()) {
             parsed to null
         } else {
@@ -365,5 +375,17 @@ class AiOrchestrator(
             return trimmed.substring(start, end + 1)
         }
         return trimmed
+    }
+
+    private fun extractJsonArray(raw: String): String? {
+        val trimmed = raw.trim()
+        val fenceRegex = Regex("```(?:json)?\\s*(\\[[\\s\\S]*\\])\\s*```", RegexOption.IGNORE_CASE)
+        fenceRegex.find(trimmed)?.groupValues?.getOrNull(1)?.let { return it.trim() }
+        val start = trimmed.indexOf('[')
+        val end = trimmed.lastIndexOf(']')
+        if (start >= 0 && end > start) {
+            return trimmed.substring(start, end + 1)
+        }
+        return null
     }
 }

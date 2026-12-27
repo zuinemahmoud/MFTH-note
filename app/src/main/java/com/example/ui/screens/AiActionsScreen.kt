@@ -12,11 +12,15 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
@@ -60,11 +64,17 @@ fun AiActionsScreen(
     var showDialog by remember { mutableStateOf(false) }
     var pendingDelete by remember { mutableStateOf<AiActionEntity?>(null) }
     var query by remember { mutableStateOf("") }
+    var selectedSlotFilter by remember { mutableStateOf<AiActionSlot?>(null) }
 
-    val filtered = remember(state.actions, query) {
+    val filtered = remember(state.actions, query, selectedSlotFilter) {
         val q = query.trim().lowercase()
-        if (q.isEmpty()) state.actions
-        else state.actions.filter { it.name.lowercase().contains(q) || it.instruction.lowercase().contains(q) }
+        state.actions.filter { act ->
+            val matchQuery = q.isEmpty() ||
+                act.name.lowercase().contains(q) ||
+                act.instruction.lowercase().contains(q)
+            val matchSlot = selectedSlotFilter == null || act.preferredSlot == selectedSlotFilter?.key
+            matchQuery && matchSlot
+        }
     }
 
     Scaffold(
@@ -75,7 +85,7 @@ fun AiActionsScreen(
                         Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Retour")
                     }
                 },
-                title = { Text("Actions IA (${state.actions.size})") },
+                title = { Text("Actions IA (${filtered.size}/${state.actions.size})") },
                 actions = {
                     IconButton(onClick = { editing = null; showDialog = true }) {
                         Icon(Icons.Outlined.Add, contentDescription = "Nouvelle action")
@@ -96,10 +106,33 @@ fun AiActionsScreen(
                 onValueChange = { query = it },
                 placeholder = { Text("Rechercher une action IA…") },
                 leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
+                trailingIcon = {
+                    if (query.isNotEmpty()) {
+                        IconButton(onClick = { query = "" }) {
+                            Icon(Icons.Outlined.Close, contentDescription = "Effacer")
+                        }
+                    }
+                },
                 singleLine = true,
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.fillMaxWidth(),
             )
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                item {
+                    FilterChip(
+                        selected = selectedSlotFilter == null,
+                        onClick = { selectedSlotFilter = null },
+                        label = { Text("Toutes") },
+                    )
+                }
+                items(AiActionSlot.entries) { slot ->
+                    FilterChip(
+                        selected = selectedSlotFilter == slot,
+                        onClick = { selectedSlotFilter = if (selectedSlotFilter == slot) null else slot },
+                        label = { Text(slot.labelFr.substringBefore(" (")) },
+                    )
+                }
+            }
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -164,7 +197,31 @@ fun AiActionsScreen(
             onDismissRequest = { showDialog = false },
             title = { Text(if (editing == null) "Nouvelle action IA" else "Modifier l'action") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    if (editing == null) {
+                        Text("Modèles rapides", style = MaterialTheme.typography.labelLarge)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            listOf(
+                                Triple("Clarifier", "Réécris ce texte pour le rendre limpide, structuré avec des titres courts et sans perte d'information.", AiActionSlot.DEFAULT),
+                                Triple("Checklist", "Transforme ce contenu en liste de tâches concrètes et ordonnées, prêtes à exécuter.", AiActionSlot.FAST),
+                                Triple("Risques", "Identifie les risques, angles morts et questions ouvertes à trancher dans ce texte.", AiActionSlot.ASSISTANT),
+                                Triple("En anglais", "Traduis fidèlement ce texte en anglais naturel et précis sans perdre les termes techniques.", AiActionSlot.FAST),
+                            ).forEach { (pName, pInst, pSlot) ->
+                                FilterChip(
+                                    selected = name == pName,
+                                    onClick = {
+                                        name = pName
+                                        instruction = pInst
+                                        slot = pSlot
+                                    },
+                                    label = { Text(pName) },
+                                )
+                            }
+                        }
+                    }
                     OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Nom") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(value = instruction, onValueChange = { instruction = it }, label = { Text("Instruction envoyée à l'IA") }, minLines = 4, modifier = Modifier.fillMaxWidth())
                     Text("Type de modèle préféré", style = MaterialTheme.typography.labelLarge)

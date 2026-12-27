@@ -31,7 +31,7 @@ import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Key
-import androidx.compose.material.icons.outlined.Undo
+import androidx.compose.material.icons.automirrored.outlined.Undo
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
@@ -167,7 +167,7 @@ fun AssistantScreen(
                                     viewModel.undoLastAssistantApply()
                                     scope.launch { snackbarHostState.showSnackbar("Modifications annulées.") }
                                 }) {
-                                    Icon(Icons.Outlined.Undo, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Icon(Icons.AutoMirrored.Outlined.Undo, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
                                     Text("Annuler")
                                 }
@@ -380,8 +380,13 @@ fun AssistantScreen(
             confirmButton = {
                 Button(
                     onClick = {
+                        val prompt = sentence
                         showPlanDialog = false
-                        viewModel.sendAssistantMessage(sentence, isPlanMode = true)
+                        viewModel.sendAssistantMessage(
+                            userText = prompt,
+                            isPlanMode = true,
+                            onErrorRestore = { failed -> if (input.isBlank()) input = failed },
+                        )
                     },
                     enabled = sentence.isNotBlank(),
                 ) { Text("Proposer") }
@@ -487,12 +492,27 @@ private fun ChatBubble(
 
                 if (proposals.isNotEmpty()) {
                     Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = if (msg.proposalsApplied) "Actions appliquées (${proposals.size})"
-                        else "Actions proposées (${proposals.size}) :",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.secondary,
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = if (msg.proposalsApplied) "Actions appliquées (${proposals.size})"
+                            else "Actions proposées (${proposals.count { checkedMap[it.id] == true }}/${proposals.size}) :",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.secondary,
+                        )
+                        if (!msg.proposalsApplied && proposals.size >= 2) {
+                            val allChecked = proposals.all { checkedMap[it.id] == true }
+                            TextButton(onClick = {
+                                val next = !allChecked
+                                proposals.forEach { checkedMap[it.id] = next }
+                            }) {
+                                Text(if (allChecked) "Aucun" else "Tout")
+                            }
+                        }
+                    }
                     proposals.forEach { prop ->
                         val checked = checkedMap[prop.id] ?: true
                         Row(

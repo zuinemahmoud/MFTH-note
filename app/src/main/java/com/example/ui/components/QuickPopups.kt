@@ -27,7 +27,7 @@ import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.ContentPaste
-import androidx.compose.material.icons.outlined.HelpOutline
+import androidx.compose.material.icons.automirrored.outlined.HelpOutline
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.TouchApp
@@ -128,7 +128,7 @@ fun QuickThemeSheet(
                 }
             }
 
-            Text("Palette visuelle", style = MaterialTheme.typography.labelLarge)
+            Text("Palette visuelle (${ThemePalette.entries.size})", style = MaterialTheme.typography.labelLarge)
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 ThemePalette.entries.chunked(2).forEach { pair ->
                     Row(
@@ -140,6 +140,7 @@ fun QuickThemeSheet(
                             Surface(
                                 modifier = Modifier
                                     .weight(1f)
+                                    .minimumInteractiveComponentSize()
                                     .clickable { onSelectPalette(palette) }
                                     .testTag("theme_palette_${palette.name.lowercase()}"),
                                 shape = RoundedCornerShape(14.dp),
@@ -151,26 +152,11 @@ fun QuickThemeSheet(
                                 ),
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(12.dp),
+                                    modifier = Modifier.padding(10.dp),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(28.dp)
-                                            .clip(CircleShape)
-                                            .background(Color(palette.previewHex)),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        if (selected) {
-                                            Icon(
-                                                Icons.Outlined.Check,
-                                                contentDescription = null,
-                                                tint = Color.White,
-                                                modifier = Modifier.size(16.dp),
-                                            )
-                                        }
-                                    }
+                                    PaletteTriDotSwatch(palette = palette, selected = selected)
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(palette.labelFr, style = MaterialTheme.typography.labelLarge, maxLines = 1)
                                         Text(
@@ -186,6 +172,47 @@ fun QuickThemeSheet(
                         if (pair.size == 1) Spacer(modifier = Modifier.weight(1f))
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+fun PaletteTriDotSwatch(palette: ThemePalette, selected: Boolean) {
+    Box(
+        modifier = Modifier
+            .width(36.dp)
+            .height(26.dp),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Box(
+            modifier = Modifier
+                .padding(start = 16.dp)
+                .size(16.dp)
+                .clip(CircleShape)
+                .background(Color(palette.previewTertiaryHex)),
+        )
+        Box(
+            modifier = Modifier
+                .padding(start = 8.dp)
+                .size(18.dp)
+                .clip(CircleShape)
+                .background(Color(palette.previewSecondaryHex)),
+        )
+        Box(
+            modifier = Modifier
+                .size(22.dp)
+                .clip(CircleShape)
+                .background(Color(palette.previewHex)),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (selected) {
+                Icon(
+                    Icons.Outlined.Check,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(13.dp),
+                )
             }
         }
     }
@@ -273,7 +300,7 @@ fun QuickActionsSheet(
 fun QuickHelpDialog(onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        icon = { Icon(Icons.Outlined.HelpOutline, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+        icon = { Icon(Icons.AutoMirrored.Outlined.HelpOutline, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
         title = { Text("Guide & raccourcis") },
         text = {
             Column(

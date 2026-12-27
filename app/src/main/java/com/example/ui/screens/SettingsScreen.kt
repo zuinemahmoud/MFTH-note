@@ -186,6 +186,7 @@ fun SettingsScreen(
                 }
             }
 
+            Text("Palettes (${ThemePalette.entries.size})", style = MaterialTheme.typography.labelLarge)
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 ThemePalette.entries.chunked(2).forEach { pair ->
                     Row(
@@ -211,15 +212,7 @@ fun SettingsScreen(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(24.dp)
-                                            .clip(CircleShape)
-                                            .background(Color(palette.previewHex)),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        if (selected) Icon(Icons.Outlined.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
-                                    }
+                                    com.example.ui.components.PaletteTriDotSwatch(palette = palette, selected = selected)
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(palette.labelFr, style = MaterialTheme.typography.labelLarge, maxLines = 1)
                                         Text(palette.subtitleFr, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)

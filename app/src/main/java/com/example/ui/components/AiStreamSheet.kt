@@ -38,9 +38,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -51,6 +51,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -96,7 +97,18 @@ fun AiStreamBottomSheet(
     var tabIndex by remember(state.isVisible, state.originalText) { mutableIntStateOf(0) }
     var isEditingResult by remember(state.isVisible, state.isStreaming) { mutableStateOf(false) }
     var editableText by remember(state.isVisible, state.isStreaming) { mutableStateOf(state.streamedText) }
+    var elapsedSec by remember(state.isVisible, state.isStreaming) { mutableIntStateOf(0) }
     val streamScroll = rememberScrollState()
+
+    LaunchedEffect(state.isVisible, state.isStreaming) {
+        if (state.isVisible && state.isStreaming) {
+            elapsedSec = 0
+            while (true) {
+                delay(1000L)
+                elapsedSec++
+            }
+        }
+    }
 
     LaunchedEffect(state.streamedText.length, state.isStreaming) {
         if (state.isStreaming && tabIndex == 0 && !isEditingResult) {
@@ -174,7 +186,10 @@ fun AiStreamBottomSheet(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = state.statusLine.ifBlank { "Génération en direct…" },
+                        text = buildString {
+                            append(state.statusLine.ifBlank { "Génération en direct…" })
+                            if (elapsedSec > 0) append(" (${elapsedSec} s)")
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.weight(1f),
@@ -225,7 +240,7 @@ fun AiStreamBottomSheet(
             }
 
             if (state.originalText.isNotBlank() && !state.isFinalPrompt) {
-                TabRow(selectedTabIndex = tabIndex) {
+                PrimaryTabRow(selectedTabIndex = tabIndex) {
                     Tab(selected = tabIndex == 0, onClick = { tabIndex = 0 }, text = { Text(if (isEditingResult) "Après (édité)" else "Après (IA)") })
                     Tab(selected = tabIndex == 1, onClick = { tabIndex = 1 }, text = { Text("Avant") })
                 }
@@ -265,8 +280,16 @@ fun AiStreamBottomSheet(
             }
 
             if (effectiveText.isNotBlank()) {
+                val origTok = remember(state.originalText) {
+                    if (state.originalText.isBlank()) 0 else TokenEstimator.estimateTokens(state.originalText)
+                }
+                val newTok = TokenEstimator.estimateTokens(effectiveText)
+                val deltaText = if (origTok > 0 && !state.isFinalPrompt) {
+                    val diff = newTok - origTok
+                    if (diff >= 0) " · +$diff tok." else " · $diff tok."
+                } else ""
                 Text(
-                    text = TokenEstimator.formatStats(effectiveText),
+                    text = TokenEstimator.formatStats(effectiveText) + deltaText,
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

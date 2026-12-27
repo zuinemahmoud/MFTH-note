@@ -117,8 +117,10 @@ class AiClient(private val context: Context) {
             }
         }
         parseCustomHeaders(provider).forEach { (k, v) ->
-            if (k.isNotBlank() && v.isNotBlank()) {
-                builder.header(k.trim(), v.trim())
+            val cleanKey = k.replace(Regex("[\\r\\n\\u0000-\\u001F]"), "").trim()
+            val cleanVal = v.replace(Regex("[\\r\\n\\u0000-\\u001F]"), "").trim()
+            if (cleanKey.isNotEmpty() && cleanVal.isNotEmpty()) {
+                runCatching { builder.header(cleanKey, cleanVal) }
             }
         }
     }
@@ -192,10 +194,14 @@ class AiClient(private val context: Context) {
 
     private fun parseModelsJson(body: String): List<DiscoveredModel> {
         return runCatching {
-            val root = json.parseToJsonElement(body).jsonObject
-            val arr = root["data"]?.jsonArray ?: root["models"]?.jsonArray ?: JsonArray(emptyList())
+            val element = json.parseToJsonElement(body)
+            val arr = when (element) {
+                is JsonArray -> element
+                is JsonObject -> element["data"]?.jsonArray ?: element["models"]?.jsonArray ?: JsonArray(emptyList())
+                else -> JsonArray(emptyList())
+            }
             arr.mapNotNull { el ->
-                val obj = el.jsonObject
+                val obj = el as? JsonObject ?: return@mapNotNull null
                 val id = obj["id"]?.jsonPrimitive?.contentOrNull
                     ?: obj["name"]?.jsonPrimitive?.contentOrNull
                     ?: return@mapNotNull null
@@ -359,6 +365,12 @@ class AiClient(private val context: Context) {
                         if (sseErr != null) {
                             throw AiCallException("Erreur en cours de streaming : $sseErr")
                         }
+                        if (provider.type == ProviderType.ANTHROPIC) {
+                            val anthropicErr = extractAnthropicStreamError(data)
+                            if (anthropicErr != null) {
+                                throw AiCallException("Erreur en cours de streaming : $anthropicErr")
+                            }
+                        }
                         val chunk = extractStreamDelta(data, provider.type)
                         if (chunk.isNotEmpty()) {
                             acc.append(chunk)
@@ -448,17 +460,42 @@ class AiClient(private val context: Context) {
         }.getOrNull()
     }
 
+    private fun extractAnthropicStreamError(data: String): String? {
+        return runCatching {
+            val obj = json.parseToJsonElement(data).jsonObject
+            if (obj["type"]?.jsonPrimitive?.contentOrNull != "error") return null
+            val errObj = obj["error"]
+            when (errObj) {
+                is JsonObject -> errObj["message"]?.jsonPrimitive?.contentOrNull
+                is JsonPrimitive -> errObj.contentOrNull
+                else -> null
+            }?.takeIf { it.isNotBlank() }?.take(200)
+        }.getOrNull()
+    }
+
     private fun extractNonStreamingText(body: String, type: ProviderType): String {
         return runCatching {
             val obj = json.parseToJsonElement(body).jsonObject
             when (type) {
                 ProviderType.OPENAI_COMPATIBLE -> {
                     val choice = obj["choices"]?.jsonArray?.firstOrNull()?.jsonObject ?: return ""
-                    choice["message"]?.jsonObject?.get("content")?.jsonPrimitive?.contentOrNull.orEmpty()
+                    val msg = choice["message"]?.jsonObject
+                    val contentEl = msg?.get("content")
+                    val text = when (contentEl) {
+                        is JsonPrimitive -> contentEl.contentOrNull.orEmpty()
+                        is JsonArray -> contentEl.mapNotNull { part ->
+                            (part as? JsonObject)?.get("text")?.jsonPrimitive?.contentOrNull
+                        }.joinToString("")
+                        else -> ""
+                    }
+                    text.ifBlank {
+                        msg?.get("reasoning_content")?.jsonPrimitive?.contentOrNull
+                            ?: choice["text"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                    }
                 }
                 ProviderType.ANTHROPIC -> {
                     obj["content"]?.jsonArray?.mapNotNull {
-                        it.jsonObject["text"]?.jsonPrimitive?.contentOrNull
+                        (it as? JsonObject)?.get("text")?.jsonPrimitive?.contentOrNull
                     }?.joinToString("") ?: ""
                 }
             }

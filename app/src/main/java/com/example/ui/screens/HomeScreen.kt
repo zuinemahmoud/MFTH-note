@@ -484,8 +484,19 @@ fun HomeScreen(
                     }
                 }
             },
+            onPasteClipIntoProject = { targetProjectId, clipText ->
+                viewModel.quickPasteIntoProject(targetProjectId, clipText) { isDup ->
+                    scope.launch {
+                        snackbarHostState.showSnackbar(
+                            if (isDup) "Collé (doublon détecté !)" else "Collé dans Boîte de réception."
+                        )
+                    }
+                    onOpenProject(targetProjectId)
+                }
+            },
             onOpenClipboard = onOpenClipboard,
             onConfigureAi = onOpenProviders,
+            onOpenTheme = { showThemeSheet = true },
             isOnline = state.isOnline,
             activeModelCount = state.activeModelCount,
             actions = listOf(

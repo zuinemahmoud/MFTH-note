@@ -19,17 +19,21 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.CallSplit
 import androidx.compose.material.icons.outlined.AutoAwesome
-import androidx.compose.material.icons.outlined.CallSplit
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Lightbulb
+import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -38,7 +42,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -66,7 +74,8 @@ data class SmartInsight(
 /**
  * Popup intelligent contextuel :
  * analyse instantanément le presse-papiers actuel (hors ligne),
- * propose des diagnostics / raccourcis contextuels et un accès direct aux actions rapides.
+ * propose des diagnostics / raccourcis contextuels, la copie nettoyée
+ * et un accès direct aux thèmes et actions rapides.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -77,22 +86,26 @@ fun SmartPopupSheet(
     quickProjects: List<ProjectEntity> = emptyList(),
     onOpenProject: ((String) -> Unit)? = null,
     onPasteClipAsBlock: ((String) -> Unit)? = null,
+    onPasteClipIntoProject: ((String, String) -> Unit)? = null,
     onOpenClipboard: (() -> Unit)? = null,
     onSplitClipWithAi: ((String) -> Unit)? = null,
     onConfigureAi: (() -> Unit)? = null,
+    onOpenTheme: (() -> Unit)? = null,
     isOnline: Boolean = true,
     activeModelCount: Int = 0,
     actions: List<QuickActionItem>,
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
-    val clipSnapshot = remember { ClipboardHelper.readClipSnapshot(context) }
+    var refreshTick by remember { mutableIntStateOf(0) }
+    val clipSnapshot = remember(refreshTick) { ClipboardHelper.readClipSnapshot(context) }
     val classified = remember(clipSnapshot?.text, clipSnapshot?.isOsSensitive) {
         clipSnapshot?.let { ClipboardClassifier.classify(it.text, it.isOsSensitive) }
     }
     val clipTokens = remember(clipSnapshot?.text) {
         clipSnapshot?.text?.let { TokenEstimator.estimateTokens(it) } ?: 0
     }
+    var cleanedFeedback by remember(refreshTick) { mutableStateOf(false) }
     val statusColors = MfthThemeTokens.status
 
     ModalBottomSheet(
@@ -112,7 +125,7 @@ fun SmartPopupSheet(
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Surface(
                     shape = RoundedCornerShape(12.dp),
@@ -127,14 +140,40 @@ fun SmartPopupSheet(
                             .size(22.dp),
                     )
                 }
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(title, style = MaterialTheme.typography.titleLarge)
+                Column(modifier = Modifier.weight(1f).padding(start = 4.dp)) {
+                    Text(title, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(
                         subtitle,
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
+                if (onOpenTheme != null) {
+                    IconButton(
+                        onClick = {
+                            onDismiss()
+                            onOpenTheme()
+                        },
+                        modifier = Modifier.testTag("smart_popup_theme_button"),
+                    ) {
+                        Icon(Icons.Outlined.Palette, contentDescription = "Changer de thème", tint = MaterialTheme.colorScheme.primary)
+                    }
+                }
+                IconButton(
+                    onClick = { refreshTick++ },
+                    modifier = Modifier.testTag("smart_popup_refresh_clipboard"),
+                ) {
+                    Icon(Icons.Outlined.Refresh, contentDescription = "Actualiser le presse-papiers")
+                }
+            }
+
+            // Barre d'état IA + diagnostic en temps réel
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
                 AiStatusChip(
                     isOnline = isOnline,
                     activeModelCount = activeModelCount,
@@ -143,28 +182,19 @@ fun SmartPopupSheet(
                         onConfigureAi?.invoke()
                     },
                 )
-            }
-
-            // Diagnostic en temps réel
-            if (insights.isNotEmpty()) {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    insights.forEach { insight ->
-                        StatusPill(
-                            label = insight.label,
-                            icon = insight.icon,
-                            contentColor = insight.tint ?: statusColors.neutral.content,
-                            containerColor = insight.containerColor ?: statusColors.neutral.container,
-                            onClick = insight.onClick?.let { cb ->
-                                {
-                                    onDismiss()
-                                    cb()
-                                }
-                            },
-                        )
-                    }
+                insights.forEach { insight ->
+                    StatusPill(
+                        label = insight.label,
+                        icon = insight.icon,
+                        contentColor = insight.tint ?: statusColors.neutral.content,
+                        containerColor = insight.containerColor ?: statusColors.neutral.container,
+                        onClick = insight.onClick?.let { cb ->
+                            {
+                                onDismiss()
+                                cb()
+                            }
+                        },
+                    )
                 }
             }
 
@@ -230,23 +260,101 @@ fun SmartPopupSheet(
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
                             )
+                            if (classified.autoTags.isNotEmpty()) {
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    classified.autoTags.take(4).forEach { tag ->
+                                        Surface(
+                                            shape = RoundedCornerShape(8.dp),
+                                            color = accent.copy(alpha = 0.14f),
+                                        ) {
+                                            Text(
+                                                text = "#$tag",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = accent,
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        var selectedTargetProjectId by remember(quickProjects) {
+                            mutableStateOf(quickProjects.firstOrNull()?.id)
+                        }
+                        if (!classified.isLikelySensitive && onPasteClipIntoProject != null && quickProjects.size > 1) {
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                items(quickProjects.take(6), key = { "dest_${it.id}" }) { proj ->
+                                    val sel = proj.id == selectedTargetProjectId
+                                    val pColor = Color(proj.colorHex)
+                                    Surface(
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = if (sel) pColor.copy(alpha = 0.22f) else MaterialTheme.colorScheme.surface.copy(alpha = 0.7f),
+                                        border = BorderStroke(
+                                            if (sel) 1.5.dp else 0.5.dp,
+                                            if (sel) pColor else MaterialTheme.colorScheme.outlineVariant,
+                                        ),
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .clickable { selectedTargetProjectId = proj.id },
+                                    ) {
+                                        Text(
+                                            text = proj.name,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        val cleanedText = remember(clipSnapshot.text) {
+                            clipSnapshot.text
+                                .lines()
+                                .map { it.trimEnd() }
+                                .joinToString("\n")
+                                .replace(Regex("\n{3,}"), "\n\n")
+                                .trim()
                         }
 
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            if (onPasteClipAsBlock != null && !classified.isLikelySensitive) {
+                            if (!classified.isLikelySensitive && (onPasteClipIntoProject != null || onPasteClipAsBlock != null)) {
                                 Button(
                                     onClick = {
                                         onDismiss()
-                                        onPasteClipAsBlock(clipSnapshot.text)
+                                        val dest = selectedTargetProjectId
+                                        if (onPasteClipIntoProject != null && dest != null) {
+                                            onPasteClipIntoProject(dest, clipSnapshot.text)
+                                        } else {
+                                            onPasteClipAsBlock?.invoke(clipSnapshot.text)
+                                        }
                                     },
                                     modifier = Modifier.testTag("smart_popup_paste_block"),
                                 ) {
                                     Icon(Icons.Outlined.ContentPaste, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text("Créer bloc")
+                                }
+                            }
+                            if (!classified.isLikelySensitive && cleanedText != clipSnapshot.text) {
+                                OutlinedButton(
+                                    onClick = {
+                                        ClipboardHelper.copyText(context, "Texte nettoyé", cleanedText, vibrate = true)
+                                        cleanedFeedback = true
+                                    },
+                                    modifier = Modifier.testTag("smart_popup_clean_copy"),
+                                ) {
+                                    Icon(Icons.Outlined.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(if (cleanedFeedback) "Nettoyé !" else "Nettoyer")
                                 }
                             }
                             if (onOpenClipboard != null) {
@@ -257,7 +365,7 @@ fun SmartPopupSheet(
                                     },
                                     modifier = Modifier.testTag("smart_popup_open_clipboard"),
                                 ) {
-                                    Text("Presse-papiers")
+                                    Text("Historique")
                                 }
                             }
                             if (onSplitClipWithAi != null && !classified.isLikelySensitive && clipSnapshot.text.length >= 220) {
@@ -267,7 +375,7 @@ fun SmartPopupSheet(
                                         onSplitClipWithAi(clipSnapshot.text)
                                     },
                                 ) {
-                                    Icon(Icons.Outlined.CallSplit, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Icon(Icons.AutoMirrored.Outlined.CallSplit, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text("Découper IA")
                                 }
