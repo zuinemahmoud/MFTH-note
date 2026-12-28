@@ -56,6 +56,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.data.model.AiRoutingMode
 import com.example.data.model.ProjectEntity
 import com.example.ui.theme.MfthThemeTokens
 import com.example.ui.theme.MonoFontFamily
@@ -93,6 +94,9 @@ fun SmartPopupSheet(
     onOpenTheme: (() -> Unit)? = null,
     isOnline: Boolean = true,
     activeModelCount: Int = 0,
+    aiRoutingMode: AiRoutingMode? = null,
+    vibrateOnCopy: Boolean = true,
+    playSoundOnAction: Boolean = false,
     actions: List<QuickActionItem>,
     onDismiss: () -> Unit,
 ) {
@@ -182,6 +186,20 @@ fun SmartPopupSheet(
                         onConfigureAi?.invoke()
                     },
                 )
+                if (aiRoutingMode != null && activeModelCount > 0) {
+                    StatusPill(
+                        label = aiRoutingMode.labelFr,
+                        icon = Icons.Outlined.AutoAwesome,
+                        contentColor = MaterialTheme.colorScheme.primary,
+                        containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f),
+                        onClick = onConfigureAi?.let { cb ->
+                            {
+                                onDismiss()
+                                cb()
+                            }
+                        },
+                    )
+                }
                 insights.forEach { insight ->
                     StatusPill(
                         label = insight.label,
@@ -314,12 +332,7 @@ fun SmartPopupSheet(
                         }
 
                         val cleanedText = remember(clipSnapshot.text) {
-                            clipSnapshot.text
-                                .lines()
-                                .map { it.trimEnd() }
-                                .joinToString("\n")
-                                .replace(Regex("\n{3,}"), "\n\n")
-                                .trim()
+                            ClipboardHelper.cleanClipText(clipSnapshot.text)
                         }
 
                         FlowRow(
@@ -347,7 +360,13 @@ fun SmartPopupSheet(
                             if (!classified.isLikelySensitive && cleanedText != clipSnapshot.text) {
                                 OutlinedButton(
                                     onClick = {
-                                        ClipboardHelper.copyText(context, "Texte nettoyé", cleanedText, vibrate = true)
+                                        ClipboardHelper.copyText(
+                                            context = context,
+                                            label = "Texte nettoyé",
+                                            text = cleanedText,
+                                            vibrate = vibrateOnCopy,
+                                            playSound = playSoundOnAction,
+                                        )
                                         cleanedFeedback = true
                                     },
                                     modifier = Modifier.testTag("smart_popup_clean_copy"),
@@ -374,6 +393,7 @@ fun SmartPopupSheet(
                                         onDismiss()
                                         onSplitClipWithAi(clipSnapshot.text)
                                     },
+                                    modifier = Modifier.testTag("smart_popup_split_ai"),
                                 ) {
                                     Icon(Icons.AutoMirrored.Outlined.CallSplit, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(modifier = Modifier.width(6.dp))

@@ -28,8 +28,8 @@ class ClipboardMonitor(
     private val repository: ClipboardRepository,
 ) {
     private val appContext = context.applicationContext
-    private val clipboardManager =
-        appContext.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+    private val clipboardManager: ClipboardManager? =
+        appContext.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     @Volatile
@@ -49,18 +49,22 @@ class ClipboardMonitor(
     }
 
     fun startListening() {
+        val cm = clipboardManager ?: return
         if (!isRegistered) {
             runCatching {
-                clipboardManager.addPrimaryClipChangedListener(clipListener)
+                cm.addPrimaryClipChangedListener(clipListener)
                 isRegistered = true
+            }.onFailure {
+                AppErrorLog.record("ClipboardMonitor", "Échec abonnement presse-papiers", it, ErrorSeverity.WARNING)
             }
         }
     }
 
     fun stopListening() {
+        val cm = clipboardManager ?: return
         if (isRegistered) {
             runCatching {
-                clipboardManager.removePrimaryClipChangedListener(clipListener)
+                cm.removePrimaryClipChangedListener(clipListener)
             }
             isRegistered = false
         }
@@ -76,46 +80,50 @@ class ClipboardMonitor(
             onResult?.invoke(CaptureOutcome.SkippedEmpty)
             return
         }
-        // Ignore nos propres copies effectuées depuis MFTH Planner (sauf capture manuelle explicite)
         if (!bypassAutoFlag && ClipboardHelper.isInternalCopy(snapshot.text)) {
             onResult?.invoke(CaptureOutcome.SkippedEmpty)
             return
         }
-        val hash = ClipboardClassifier.sha256Normalized(snapshot.text)
-        if (!bypassAutoFlag && hash == lastObservedHash) {
-            onResult?.invoke(CaptureOutcome.SkippedEmpty)
-            return
-        }
-        lastObservedHash = hash
 
         scope.launch {
-            val outcome = repository.captureText(
-                rawText = snapshot.text,
-                sourceLabel = snapshot.label,
-                isOsSensitive = snapshot.isOsSensitive,
-                bypassAutoFlag = bypassAutoFlag,
-            )
-            when (outcome) {
-                is CaptureOutcome.Added -> {
-                    if (emitBanner) {
-                        _latestEvent.value = ClipboardCaptureEvent(outcome.entry, isDuplicate = false)
+            runCatching {
+                val hash = ClipboardClassifier.sha256Normalized(snapshot.text)
+                if (!bypassAutoFlag && hash == lastObservedHash) {
+                    onResult?.invoke(CaptureOutcome.SkippedEmpty)
+                    return@launch
+                }
+                lastObservedHash = hash
+
+                val outcome = repository.captureText(
+                    rawText = snapshot.text,
+                    sourceLabel = snapshot.label,
+                    isOsSensitive = snapshot.isOsSensitive,
+                    bypassAutoFlag = bypassAutoFlag,
+                )
+                when (outcome) {
+                    is CaptureOutcome.Added -> {
+                        if (emitBanner) {
+                            _latestEvent.value = ClipboardCaptureEvent(outcome.entry, isDuplicate = false)
+                        }
                     }
-                }
-                is CaptureOutcome.UpdatedDuplicate -> {
-                    if (emitBanner) {
-                        _latestEvent.value = ClipboardCaptureEvent(outcome.entry, isDuplicate = true)
+                    is CaptureOutcome.UpdatedDuplicate -> {
+                        if (emitBanner) {
+                            _latestEvent.value = ClipboardCaptureEvent(outcome.entry, isDuplicate = true)
+                        }
                     }
+                    CaptureOutcome.SkippedSensitive -> {
+                        _lastSkippedSensitiveAt.value = System.currentTimeMillis()
+                    }
+                    CaptureOutcome.SkippedDisabled -> {
+                        lastObservedHash = null
+                    }
+                    CaptureOutcome.SkippedEmpty -> Unit
                 }
-                CaptureOutcome.SkippedSensitive -> {
-                    _lastSkippedSensitiveAt.value = System.currentTimeMillis()
-                }
-                CaptureOutcome.SkippedDisabled -> {
-                    // Permet une re-vérification dès que l'utilisateur réactive l'option
-                    lastObservedHash = null
-                }
-                CaptureOutcome.SkippedEmpty -> Unit
+                onResult?.invoke(outcome)
+            }.onFailure {
+                AppErrorLog.record("ClipboardMonitor", "Erreur traitement capture presse-papiers", it)
+                onResult?.invoke(CaptureOutcome.SkippedEmpty)
             }
-            onResult?.invoke(outcome)
         }
     }
 

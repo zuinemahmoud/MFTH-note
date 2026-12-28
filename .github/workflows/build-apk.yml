@@ -217,7 +217,7 @@ jobs:
         if: ${{ github.event_name != 'workflow_dispatch' || inputs.build_type == 'debug' }}
         run: |
           set -euo pipefail
-          ./gradlew :app:assembleDebug \
+          ./gradlew :app:testDebugUnitTest :app:assembleDebug \
             -Dorg.gradle.jvmargs="$GRADLE_JVM_ARGS" \
             --no-daemon \
             --stacktrace \

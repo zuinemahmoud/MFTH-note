@@ -13,6 +13,7 @@ import com.example.data.model.BlockEntity
 import com.example.data.model.BlockFilter
 import com.example.data.model.BlockType
 import com.example.data.model.ChatMessageEntity
+import com.example.data.model.ChatTurn
 import com.example.data.model.FinalPromptDestination
 import com.example.data.model.FinalPromptLength
 import com.example.data.model.ProgressStatus
@@ -27,6 +28,7 @@ import com.example.data.model.UndoSnapshot
 import com.example.data.model.ValidityStatus
 import com.example.data.prefs.UserPrefs
 import com.example.ui.components.AiStreamUiState
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -63,6 +65,8 @@ data class ProjectUiState(
     val chatMessages: List<ChatMessageEntity> = emptyList(),
     val isAssistantBusy: Boolean = false,
     val assistantError: String? = null,
+    val assistantStatusLine: String = "",
+    val assistantFallbackNotice: String? = null,
     val lastUndoSnapshot: UndoSnapshot? = null,
     val lastUsedContextPreview: String = "",
 )
@@ -80,10 +84,14 @@ class ProjectViewModel(
     private val contradictionState = MutableStateFlow(Triple(false, emptyList<ContradictionItem>(), null as String?))
     private val assistantBusy = MutableStateFlow(false)
     private val assistantError = MutableStateFlow<String?>(null)
+    private val assistantStatusLine = MutableStateFlow("")
+    private val assistantFallbackNotice = MutableStateFlow<String?>(null)
     private val lastUndoSnapshot = MutableStateFlow<UndoSnapshot?>(null)
     private val lastUsedContextPreview = MutableStateFlow("")
 
     private var activeHandle: ActiveStreamHandle? = null
+    private var assistantHandle: ActiveStreamHandle? = null
+    private var assistantJob: Job? = null
     private var lastAiSystemPrompt: String = ""
     private var lastAiUserPrompt: String = ""
     private var lastAiSlot: AiActionSlot = AiActionSlot.DEFAULT
@@ -130,13 +138,27 @@ class ProjectViewModel(
         val activeModels: Int,
     )
 
+    private val assistantStatusBundle = combine(
+        assistantBusy,
+        assistantError,
+        assistantStatusLine,
+        assistantFallbackNotice,
+    ) { busy, err, status, notice -> AssistantLiveStatus(busy, err, status, notice) }
+
+    private data class AssistantLiveStatus(
+        val busy: Boolean,
+        val error: String?,
+        val statusLine: String,
+        val fallbackNotice: String?,
+    )
+
     private val extraAiState = combine(
         aiStream,
         splitState,
         contradictionState,
         container.aiSettingsRepository.observeChat(projectId),
-        combine(assistantBusy, assistantError, lastUndoSnapshot, lastUsedContextPreview) { b, e, u, c ->
-            AssistantMeta(b, e, u, c)
+        combine(assistantStatusBundle, lastUndoSnapshot, lastUsedContextPreview) { st, u, c ->
+            AssistantMeta(st.busy, st.error, st.statusLine, st.fallbackNotice, u, c)
         },
     ) { stream, split, contra, chats, meta ->
         AiBundle(stream, split, contra, chats, meta)
@@ -145,6 +167,8 @@ class ProjectViewModel(
     private data class AssistantMeta(
         val busy: Boolean,
         val error: String?,
+        val statusLine: String,
+        val fallbackNotice: String?,
         val undo: UndoSnapshot?,
         val contextPreview: String,
     )
@@ -197,6 +221,8 @@ class ProjectViewModel(
             chatMessages = ai.chats,
             isAssistantBusy = ai.meta.busy,
             assistantError = ai.meta.error,
+            assistantStatusLine = ai.meta.statusLine,
+            assistantFallbackNotice = ai.meta.fallbackNotice,
             lastUndoSnapshot = ai.meta.undo,
             lastUsedContextPreview = ai.meta.contextPreview,
         )
@@ -211,6 +237,9 @@ class ProjectViewModel(
     fun clearFilters() { filter.value = BlockFilter() }
     fun setThemeMode(mode: ThemeMode) { viewModelScope.launch { container.prefs.setThemeMode(mode) } }
     fun setThemePalette(palette: ThemePalette) { viewModelScope.launch { container.prefs.setThemePalette(palette) } }
+    fun setAiRoutingMode(mode: com.example.data.model.AiRoutingMode) {
+        viewModelScope.launch { container.prefs.setAiRoutingMode(mode) }
+    }
 
     fun toggleSelection(blockId: String) {
         selectedBlockIds.update { cur -> if (blockId in cur) cur - blockId else cur + blockId }
@@ -373,6 +402,13 @@ class ProjectViewModel(
         }
     }
 
+    fun restoreDeletedBlocks(ids: Set<String>) {
+        if (ids.isEmpty()) return
+        viewModelScope.launch {
+            ids.forEach { container.plannerRepository.restoreFromTrash(it) }
+        }
+    }
+
     fun moveBlockRelative(block: BlockEntity, direction: Int) {
         viewModelScope.launch { container.plannerRepository.moveBlockRelative(block, direction) }
     }
@@ -520,6 +556,7 @@ class ProjectViewModel(
                     isPartialCut = res.isPartialCut,
                     errorFr = res.errorFr,
                     statusLine = if (res.cancelled) "Arrêté par l'utilisateur" else "",
+                    fallbackNotice = res.fallbackNotice,
                 )
             }
         }
@@ -669,7 +706,12 @@ class ProjectViewModel(
     ) {
         if (blocks.isEmpty()) return
         val source = AiPrompts.formatBlocksForContext(uiState.value.sections, blocks, includeIds = false)
-        lastAiSystemPrompt = AiPrompts.buildFinalPromptSystem(length, destination, isUpdateMode)
+        val customFinal = uiState.value.prefs.customSystemFinalPrompt
+        lastAiSystemPrompt = if (customFinal.isNotBlank()) {
+            "$customFinal\n\nNiveau : ${length.labelFr} (${length.guidance})"
+        } else {
+            AiPrompts.buildFinalPromptSystem(length, destination, isUpdateMode)
+        }
         lastAiSourceTextForChunk = source
         lastAiExtraGuidance = extraGuidance
         lastAiUserPrompt = if (extraGuidance.isBlank()) source else "$source\n\n## Arbitrages\n$extraGuidance"
@@ -706,6 +748,19 @@ class ProjectViewModel(
         }
     }
 
+    fun dismissFallbackNotice() {
+        assistantFallbackNotice.value = null
+    }
+
+    fun stopAssistantMessage() {
+        assistantHandle?.cancel()
+        assistantJob?.cancel()
+        assistantHandle = null
+        assistantJob = null
+        assistantBusy.value = false
+        assistantStatusLine.value = ""
+    }
+
     fun sendAssistantMessage(
         userText: String,
         isPlanMode: Boolean = false,
@@ -716,54 +771,93 @@ class ProjectViewModel(
         val cleaned = userText.trim()
         if (cleaned.isEmpty()) return
 
+        assistantHandle?.cancel()
+        assistantJob?.cancel()
+        val handle = ActiveStreamHandle()
+        assistantHandle = handle
+
         assistantBusy.value = true
         assistantError.value = null
+        assistantStatusLine.value = "Préparation du contexte…"
+        assistantFallbackNotice.value = null
 
-        viewModelScope.launch {
-            val contextBlocks = state.allBlocksUnfiltered.filter { it.validityStatus != ValidityStatus.INVALID }
-            val contextText = AiPrompts.formatBlocksForContext(state.sections, contextBlocks, includeIds = true)
-            val contextSummary = "${state.sections.size} rubrique(s), ${contextBlocks.size} bloc(s) envoyé(s)"
-            lastUsedContextPreview.value = contextText
+        val previousTurns = state.chatMessages
+            .filter { it.role == "user" || it.role == "assistant" }
+            .map { ChatTurn(role = it.role, content = it.content) }
 
-            val promptText = if (isPlanMode) AiPrompts.buildProjectPlanPrompt(cleaned) else cleaned
-            container.aiSettingsRepository.addChatMessage(
-                ChatMessageEntity(
-                    id = UUID.randomUUID().toString(),
-                    projectId = projectId,
-                    role = "user",
-                    content = cleaned,
-                    contextSummary = contextSummary,
-                )
-            )
+        assistantJob = viewModelScope.launch {
+            try {
+                val contextBlocks = state.allBlocksUnfiltered.filter { it.validityStatus != ValidityStatus.INVALID }
+                val rawContext = AiPrompts.formatBlocksForContext(state.sections, contextBlocks, includeIds = true)
+                val contextText = if (rawContext.length > 16_000) {
+                    rawContext.take(16_000) + "\n… [Contexte tronqué pour respecter la limite modèle]"
+                } else rawContext
+                val contextSummary = "${state.sections.size} rubrique(s), ${contextBlocks.size} bloc(s) envoyé(s)"
+                lastUsedContextPreview.value = contextText
 
-            val fullUser = if (contextText.isBlank()) promptText
-            else "ÉTAT ACTUEL DU PROJET :\n$contextText\n\nDEMANDE :\n$promptText"
-
-            val res = container.aiOrchestrator.runWithFallback(
-                slot = AiActionSlot.ASSISTANT,
-                systemPrompt = AiPrompts.buildAssistantSystem(project.name, project.objective),
-                userPrompt = fullUser,
-                maxTokens = 4096,
-            )
-
-            if (res.errorFr != null && res.text.isBlank()) {
-                assistantError.value = res.errorFr
-                onErrorRestore?.invoke(cleaned)
-            } else {
-                val reply = container.aiOrchestrator.parseAssistantReply(res.text)
+                val promptText = if (isPlanMode) AiPrompts.buildProjectPlanPrompt(cleaned) else cleaned
                 container.aiSettingsRepository.addChatMessage(
                     ChatMessageEntity(
                         id = UUID.randomUUID().toString(),
                         projectId = projectId,
-                        role = "assistant",
-                        content = reply.message.ifBlank { res.text },
+                        role = "user",
+                        content = cleaned,
                         contextSummary = contextSummary,
-                        modelUsed = res.modelUsedLabel,
-                        proposalsJson = if (reply.actions.isNotEmpty()) json.encodeToString(reply.actions) else "",
                     )
                 )
+
+                val fullUser = if (contextText.isBlank()) promptText
+                else "ÉTAT ACTUEL DU PROJET :\n$contextText\n\nDEMANDE :\n$promptText"
+
+                val customAssist = state.prefs.customSystemAssistant
+                val systemAssistant = if (customAssist.isNotBlank()) {
+                    "$customAssist\n\n${AiPrompts.buildAssistantSystem(project.name, project.objective)}"
+                } else {
+                    AiPrompts.buildAssistantSystem(project.name, project.objective)
+                }
+                val res = container.aiOrchestrator.runWithFallback(
+                    slot = AiActionSlot.ASSISTANT,
+                    systemPrompt = systemAssistant,
+                    userPrompt = fullUser,
+                    maxTokens = 4096,
+                    historyTurns = previousTurns,
+                    handle = handle,
+                    onAttemptChanged = { modelLabel, _ ->
+                        assistantStatusLine.value = "Appel : $modelLabel…"
+                    },
+                )
+
+                if (res.cancelled) {
+                    assistantStatusLine.value = "Requête annulée."
+                    return@launch
+                }
+
+                res.fallbackNotice?.let { assistantFallbackNotice.value = it }
+
+                if (res.errorFr != null && res.text.isBlank()) {
+                    assistantError.value = res.errorFr
+                    onErrorRestore?.invoke(cleaned)
+                } else {
+                    val reply = container.aiOrchestrator.parseAssistantReply(res.text)
+                    container.aiSettingsRepository.addChatMessage(
+                        ChatMessageEntity(
+                            id = UUID.randomUUID().toString(),
+                            projectId = projectId,
+                            role = "assistant",
+                            content = reply.message.ifBlank { res.text },
+                            contextSummary = contextSummary,
+                            modelUsed = res.modelUsedLabel,
+                            proposalsJson = if (reply.actions.isNotEmpty()) json.encodeToString(reply.actions) else "",
+                        )
+                    )
+                }
+            } finally {
+                if (assistantHandle === handle) {
+                    assistantHandle = null
+                }
+                assistantBusy.value = false
+                assistantStatusLine.value = ""
             }
-            assistantBusy.value = false
         }
     }
 
@@ -876,5 +970,12 @@ class ProjectViewModel(
 
     fun clearChat() {
         viewModelScope.launch { container.aiSettingsRepository.clearProjectChat(projectId) }
+    }
+
+    override fun onCleared() {
+        activeHandle?.cancel()
+        assistantHandle?.cancel()
+        assistantJob?.cancel()
+        super.onCleared()
     }
 }

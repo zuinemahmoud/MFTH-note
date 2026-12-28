@@ -48,10 +48,26 @@ enum class ProviderType(val labelFr: String) {
 }
 
 @Serializable
+enum class AiRoutingMode(val labelFr: String, val subtitleFr: String) {
+    AUTO_CLOUD_FIRST("Auto (API → Local)", "Mode A d'abord, puis bascule auto vers Mode B"),
+    LOCAL_FIRST("Local d'abord (Mode B)", "Modèles locaux d'abord, puis API perso"),
+    CLOUD_ONLY("Mode A uniquement", "API personnalisée distante uniquement"),
+    LOCAL_ONLY("Mode B uniquement", "Serveurs locaux sur téléphone/LAN uniquement"),
+}
+
+@Serializable
 enum class ThemeMode(val labelFr: String) {
     SYSTEM("Système"),
     LIGHT("Clair"),
     DARK("Sombre"),
+}
+
+@Serializable
+enum class TextScaleOption(val labelFr: String, val factor: Float) {
+    COMPACT("Compact (90 %)", 0.90f),
+    NORMAL("Normal (100 %)", 1.00f),
+    LARGE("Grand (115 %)", 1.15f),
+    XLARGE("Très grand (130 %)", 1.30f),
 }
 
 @Serializable
@@ -74,6 +90,14 @@ enum class ThemePalette(
     NORD("Nordique Ardoise", 0xFF3E6487L, "Bleu givre & sauge", 0xFF4F7A70L, 0xFF9C6942L),
     EMERALD("Émeraude Jade", 0xFF047857L, "Jade vif & or mat", 0xFF0F766EL, 0xFFB45309L),
     ROSE("Quartz Rosé", 0xFFBE185DL, "Framboise & ardoise", 0xFF6D28D9L, 0xFFD97706L),
+    SAPPHIRE("Saphir Royal", 0xFF1D4ED8L, "Bleu profond & or clair", 0xFF0284C7L, 0xFFD97706L),
+    MOCHA("Moka Velours", 0xFF6D4C41L, "Brun chaud & ambre doux", 0xFF8D6E63L, 0xFFC57B27L),
+    MIDNIGHT_GOLD("Or & Ébène", 0xFFB8860BL, "Obsidienne & or chaleureux", 0xFF1F3A52L, 0xFFD4AF37L),
+    TERRACOTTA("Terracotta Soleil", 0xFFB84A27L, "Argile chaude & sauge", 0xFF4F6D5AL, 0xFFD9822BL),
+    LAVENDER("Lavande Brume", 0xFF6B5B95L, "Violet doux & ardoise", 0xFF4B6B7EL, 0xFF9A6A4CL),
+    PETROL_COPPER("Pétrole & Cuivre", 0xFF0F4C5CL, "Bleu canard & cuivre chaud", 0xFF5F6C5CL, 0xFFB56534L),
+    BALTIC_SAND("Baltique & Sable", 0xFF2B5B6CL, "Mer du Nord & lin chaud", 0xFF6A6F5CL, 0xFFB08968L),
+    CRIMSON_SLATE("Bordeaux & Ardoise", 0xFF7A2338L, "Bordeaux sobre & gris bleu", 0xFF3E4E5EL, 0xFFAE7C3CL),
 }
 
 @Serializable
@@ -111,5 +135,44 @@ enum class ClipboardCategory(
     TASK("Tâches", 0xFFB85D19L, BlockType.TASK),
     DATA("Données", 0xFF1F6A52L, BlockType.NOTE),
     NOTE("Textes", 0xFF64748BL, BlockType.NOTE),
+}
+
+@Serializable
+enum class HomeQuickAction(
+    val id: String,
+    val labelFr: String,
+    val subtitleFr: String,
+) {
+    QUICK_PASTE("quick_paste", "Coller ici", "Créer un bloc depuis le presse-papiers"),
+    NEW_PROJECT("new_project", "Nouveau projet", "Créer depuis un modèle"),
+    CLIPBOARD("clipboard", "Presse-papiers", "Extraits capturés et classés"),
+    SMART_POPUP("smart_popup", "Popup IA", "Outils contextuels intelligents"),
+    THEMES("themes", "Thèmes", "20 palettes clair / sombre"),
+    PROVIDERS("providers", "IA Mode A/B", "API perso & serveurs locaux"),
+    WIKI("wiki", "Wiki", "Guides hors ligne et aide"),
+    TRASH("trash", "Corbeille", "Blocs supprimés récupérables"),
+    SETTINGS("settings", "Réglages", "Sauvegarde JSON & options");
+
+    companion object {
+        val DEFAULT_ORDER: List<String> = listOf(
+            QUICK_PASTE.id,
+            CLIPBOARD.id,
+            SMART_POPUP.id,
+            THEMES.id,
+            PROVIDERS.id,
+            WIKI.id,
+        )
+
+        fun fromId(id: String): HomeQuickAction? = entries.firstOrNull { it.id == id }
+    }
+}
+
+@Serializable
+enum class PromptPresetCategory(val labelFr: String) {
+    WRITING("Rédaction"),
+    CODING("Code & Tech"),
+    ANALYSIS("Analyse & Audit"),
+    PLANNING("Planification"),
+    TRANSLATION("Traduction"),
 }
 

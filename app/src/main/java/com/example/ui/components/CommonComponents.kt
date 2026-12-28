@@ -20,7 +20,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Android
 import androidx.compose.material.icons.outlined.Apps
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.BusinessCenter
+import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.Event
 import androidx.compose.material.icons.outlined.Flight
@@ -28,6 +31,7 @@ import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Lightbulb
 import androidx.compose.material.icons.outlined.RocketLaunch
+import androidx.compose.material.icons.outlined.School
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material.icons.outlined.WifiOff
 import androidx.compose.material3.AlertDialog
@@ -61,6 +65,10 @@ val ProjectIcons: List<Pair<String, ImageVector>> = listOf(
     "business" to Icons.Outlined.BusinessCenter,
     "idea" to Icons.Outlined.Lightbulb,
     "rocket" to Icons.Outlined.RocketLaunch,
+    "school" to Icons.Outlined.School,
+    "bug_report" to Icons.Outlined.BugReport,
+    "auto_awesome" to Icons.Outlined.AutoAwesome,
+    "note" to Icons.Outlined.Description,
     "folder" to Icons.Outlined.Folder,
 )
 

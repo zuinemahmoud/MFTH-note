@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.ChevronRight
@@ -32,6 +33,7 @@ import androidx.compose.material.icons.outlined.DashboardCustomize
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Upload
@@ -70,6 +72,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.data.model.TextScaleOption
 import com.example.data.model.ThemeMode
 import com.example.data.model.ThemePalette
 import com.example.ui.viewmodel.SettingsViewModel
@@ -91,12 +94,15 @@ fun SettingsScreen(
     onOpenTemplates: () -> Unit,
     onOpenTrash: () -> Unit,
     onOpenClipboard: () -> Unit = {},
+    onOpenWiki: () -> Unit = {},
+    onOpenAbout: () -> Unit = {},
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     var showImportDialog by remember { mutableStateOf(false) }
+    var showCustomizeQuickBar by remember { mutableStateOf(false) }
     var pendingImportText by remember { mutableStateOf("") }
 
     // Sélecteurs de fichiers natifs Android (SAF — zéro permission de stockage requise)
@@ -225,6 +231,31 @@ fun SettingsScreen(
                 }
             }
 
+            Text("Taille du texte", style = MaterialTheme.typography.labelLarge)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextScaleOption.entries.forEach { scale ->
+                    FilterChip(
+                        selected = state.prefs.textScale == scale,
+                        onClick = { viewModel.setTextScale(scale) },
+                        label = { Text(scale.labelFr) },
+                    )
+                }
+            }
+
+            SettingsToggleCard(
+                title = "Mode économie batterie & mémoire",
+                subtitle = "Allège les animations des cartes et accélère le démarrage.",
+                checked = state.prefs.batterySaverMode,
+                onCheckedChange = viewModel::setBatterySaverMode,
+            )
+
+            SettingsToggleCard(
+                title = "Bouton flottant d'accès rapide",
+                subtitle = "Bulle discrète et déplaçable (masquée pendant la saisie).",
+                checked = state.prefs.floatingMenuEnabled,
+                onCheckedChange = viewModel::setFloatingMenuEnabled,
+            )
+
             HorizontalDivider()
             Text("Confort & copie", style = MaterialTheme.typography.titleMedium)
 
@@ -240,6 +271,24 @@ fun SettingsScreen(
                 subtitle = "Retour haptique discret lors de la copie d'un bloc.",
                 checked = state.prefs.vibrateOnCopy,
                 onCheckedChange = viewModel::setVibrateOnCopy,
+            )
+
+            SettingsToggleCard(
+                title = "Retour sonore discret",
+                subtitle = "Son court et doux lors de la copie, des actions rapides et annulations.",
+                checked = state.prefs.soundFeedbackEnabled,
+                onCheckedChange = { enabled ->
+                    viewModel.setSoundFeedbackEnabled(enabled)
+                    if (enabled) com.example.util.SoundFeedbackHelper.play(context, true)
+                },
+            )
+
+            SettingsNavRow(
+                icon = Icons.Outlined.AutoAwesome,
+                title = "Personnaliser les actions rapides",
+                subtitle = "${state.prefs.enabledQuickActionIds.size} action(s) épinglée(s) à l'accueil",
+                onClick = { showCustomizeQuickBar = true },
+                testTag = "settings_quick_actions_row",
             )
 
             HorizontalDivider()
@@ -351,6 +400,22 @@ fun SettingsScreen(
                 onClick = onOpenTrash,
                 testTag = "settings_trash_row",
             )
+            SettingsNavRow(
+                icon = Icons.AutoMirrored.Outlined.MenuBook,
+                title = "Wiki interactif & aide IA",
+                subtitle = "Guides rapides, recherche hors ligne & assistant du Wiki",
+                onClick = onOpenWiki,
+                testTag = "settings_wiki_row",
+            )
+            SettingsNavRow(
+                icon = Icons.Outlined.Info,
+                title = "À propos, nouveautés & diagnostic",
+                subtitle = if (state.errorLogCount > 0)
+                    "MFTH Studio · ${state.errorLogCount} entrée(s) dans le journal"
+                else "MFTH Studio · Nouveautés & journal d'erreurs",
+                onClick = onOpenAbout,
+                testTag = "settings_about_row",
+            )
 
             HorizontalDivider()
             Text("Sauvegarde & export (sans aucune clé API)", style = MaterialTheme.typography.titleMedium)
@@ -399,7 +464,10 @@ fun SettingsScreen(
             TextButton(
                 onClick = {
                     scope.launch {
-                        ClipboardHelper.shareText(context, "mfth-planner-$dateStamp.json", viewModel.exportAllJson())
+                        val shared = ClipboardHelper.shareText(context, "mfth-planner-$dateStamp.json", viewModel.exportAllJson())
+                        if (!shared) {
+                            snackbarHostState.showSnackbar("Aucune application de partage trouvée.")
+                        }
                     }
                 },
                 modifier = Modifier.align(Alignment.CenterHorizontally),
@@ -462,6 +530,16 @@ fun SettingsScreen(
             dismissButton = { TextButton(onClick = { showImportDialog = false }) { Text("Annuler") } },
         )
     }
+
+    if (showCustomizeQuickBar) {
+        com.example.ui.components.QuickActionsCustomizerDialog(
+            enabledIds = state.prefs.enabledQuickActionIds,
+            onToggle = viewModel::toggleQuickAction,
+            onMove = viewModel::moveQuickAction,
+            onReset = viewModel::resetQuickActions,
+            onDismiss = { showCustomizeQuickBar = false },
+        )
+    }
 }
 
 @Composable
@@ -475,7 +553,9 @@ private fun SettingsToggleCard(
         shape = RoundedCornerShape(14.dp),
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant),
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onCheckedChange(!checked) },
     ) {
         Row(
             modifier = Modifier.padding(14.dp),

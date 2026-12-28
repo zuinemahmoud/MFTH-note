@@ -43,8 +43,46 @@ data class TemplateSectionDef(
 )
 
 @Serializable
+data class PromptPreset(
+    val id: String,
+    val title: String,
+    val description: String,
+    val content: String,
+    val category: PromptPresetCategory = PromptPresetCategory.WRITING,
+    val isBuiltIn: Boolean = false,
+)
+
+@Serializable
+data class SettingsBackup(
+    val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val themePalette: ThemePalette = ThemePalette.INDIGO,
+    val textScale: TextScaleOption = TextScaleOption.NORMAL,
+    val batterySaverMode: Boolean = false,
+    val autoMarkSentOnCopy: Boolean = false,
+    val vibrateOnCopy: Boolean = true,
+    val soundFeedbackEnabled: Boolean = true,
+    val floatingMenuEnabled: Boolean = true,
+    val defaultTimeoutSec: Int = 60,
+    val aiTemperature: Float = 0.4f,
+    val aiMaxTokens: Int = 4096,
+    val aiRoutingMode: AiRoutingMode = AiRoutingMode.AUTO_CLOUD_FIRST,
+    val customSystemAssistant: String = "",
+    val customSystemFinalPrompt: String = "",
+    val customSystemSplit: String = "",
+    val enabledQuickActionIds: List<String> = HomeQuickAction.DEFAULT_ORDER,
+    val favoriteActionIds: Set<String> = emptySet(),
+    val favoriteTemplateIds: Set<String> = emptySet(),
+    val favoritePromptPresetIds: Set<String> = emptySet(),
+    val clipboardAutoCapture: Boolean = true,
+    val clipboardIgnoreSensitive: Boolean = true,
+    val clipboardDedupe: Boolean = true,
+    val clipboardMaxHistory: Int = 200,
+    val clipboardGroupByCategory: Boolean = false,
+)
+
+@Serializable
 data class BackupPayload(
-    val formatVersion: Int = 1,
+    val formatVersion: Int = 2,
     val exportedAt: Long = System.currentTimeMillis(),
     val projects: List<ProjectEntity> = emptyList(),
     val sections: List<SectionEntity> = emptyList(),
@@ -55,6 +93,8 @@ data class BackupPayload(
     val chatMessages: List<ChatMessageEntity> = emptyList(),
     val clipboardEntries: List<ClipboardEntryEntity> = emptyList(),
     val providersMeta: List<ProviderMetaExport> = emptyList(),
+    val promptPresets: List<PromptPreset> = emptyList(),
+    val settings: SettingsBackup? = null,
 )
 
 /** Métadonnées de fournisseurs sans AUCUNE clé API ni en-tête sensible. */
@@ -126,11 +166,17 @@ object ProviderPresets {
         ProviderPreset("Mistral", ProviderType.OPENAI_COMPATIBLE, "https://api.mistral.ai/v1", "Clé Mistral"),
         ProviderPreset("Gemini (OpenAI)", ProviderType.OPENAI_COMPATIBLE, "https://generativelanguage.googleapis.com/v1beta/openai", "Clé AI Studio"),
         ProviderPreset("Anthropic", ProviderType.ANTHROPIC, "https://api.anthropic.com/v1", "Clé sk-ant-..."),
-        ProviderPreset("Ollama (local)", ProviderType.OPENAI_COMPATIBLE, "http://192.168.1.10:11434/v1", "HTTP local, clé souvent vide"),
-        ProviderPreset("LM Studio (local)", ProviderType.OPENAI_COMPATIBLE, "http://192.168.1.10:1234/v1", "HTTP local, clé optionnelle"),
+        ProviderPreset("Ollama (téléphone)", ProviderType.OPENAI_COMPATIBLE, "http://127.0.0.1:11434/v1", "Serveur local sur ce téléphone"),
+        ProviderPreset("LM Studio / llama.cpp (local)", ProviderType.OPENAI_COMPATIBLE, "http://127.0.0.1:1234/v1", "Serveur local port 1234/8080"),
+        ProviderPreset("Ollama (réseau Wi-Fi)", ProviderType.OPENAI_COMPATIBLE, "http://192.168.1.10:11434/v1", "Serveur local sur PC/Mac"),
         ProviderPreset("Personnalisé", ProviderType.OPENAI_COMPATIBLE, "https://", "Votre URL compatible OpenAI ou Anthropic"),
     )
 }
+
+data class ChatTurn(
+    val role: String,
+    val content: String,
+)
 
 data class AttemptLogEntry(
     val modelLabel: String,
@@ -153,3 +199,13 @@ data class DiscoverModelsResult(
     val suggestedBaseUrl: String? = null,
     val errorFr: String? = null,
 )
+
+data class LocalServerDetection(
+    val label: String,
+    val port: Int,
+    val baseUrl: String,
+    val isRunning: Boolean,
+    val models: List<DiscoveredModel> = emptyList(),
+    val statusDetail: String = "",
+)
+

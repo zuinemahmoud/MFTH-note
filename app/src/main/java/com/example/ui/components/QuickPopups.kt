@@ -111,10 +111,20 @@ fun QuickThemeSheet(
                 .padding(bottom = 26.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Outlined.Palette, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("Thème & couleurs", style = MaterialTheme.typography.titleLarge)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Outlined.Palette, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Thème & couleurs", style = MaterialTheme.typography.titleLarge)
+                }
+                TextButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.testTag("theme_sheet_close_button"),
+                ) { Text("Fermer") }
             }
 
             Text("Mode d'affichage", style = MaterialTheme.typography.labelLarge)
@@ -124,6 +134,7 @@ fun QuickThemeSheet(
                         selected = mode == currentMode,
                         onClick = { onSelectMode(mode) },
                         label = { Text(mode.labelFr) },
+                        modifier = Modifier.testTag("theme_mode_${mode.name.lowercase()}"),
                     )
                 }
             }
@@ -297,7 +308,10 @@ fun QuickActionsSheet(
 }
 
 @Composable
-fun QuickHelpDialog(onDismiss: () -> Unit) {
+fun QuickHelpDialog(
+    onDismiss: () -> Unit,
+    onOpenWiki: (() -> Unit)? = null,
+) {
     AlertDialog(
         onDismissRequest = onDismiss,
         icon = { Icon(Icons.AutoMirrored.Outlined.HelpOutline, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
@@ -312,12 +326,22 @@ fun QuickHelpDialog(onDismiss: () -> Unit) {
                 HelpRow(Icons.Outlined.TouchApp, "Sélection multiple", "Appui long sur un bloc ou un extrait pour copier ensemble, fusionner, changer les statuts, déplacer ou lancer une action IA.")
                 HelpRow(Icons.Outlined.CheckCircle, "3 statuts indépendants", "Touchez chaque pastille (Envoi, Validité, Avancement) pour changer son état en un seul geste.")
                 HelpRow(Icons.Outlined.ContentCopy, "Après chaque copie", "Vibration légère et raccourci pour marquer « Envoyé » (ou mode auto dans Réglages).")
-                HelpRow(Icons.Outlined.AutoAwesome, "IA & mode hors ligne", "Configurez vos fournisseurs (OpenAI, Anthropic, Groq, Ollama…). Même sans IA, assemblez et copiez un prompt final Markdown brut.")
-                HelpRow(Icons.Outlined.Palette, "${ThemePalette.entries.size} thèmes clair / sombre", "Changez de palette à tout moment. Tout fonctionne sans Internet sauf les requêtes IA distantes.")
+                HelpRow(Icons.Outlined.AutoAwesome, "IA Mode A / Mode B & hors ligne", "Connectez une API perso (Mode A) ou un serveur local (Mode B : Ollama, LM Studio). Même sans IA, assemblez un prompt Markdown brut.")
+                HelpRow(Icons.Outlined.Palette, "${ThemePalette.entries.size} thèmes clair / sombre", "Changez de palette ou de taille de texte à tout moment.")
             }
         },
         confirmButton = {
             TextButton(onClick = onDismiss) { Text("Compris") }
+        },
+        dismissButton = onOpenWiki?.let { openWiki ->
+            {
+                TextButton(onClick = {
+                    onDismiss()
+                    openWiki()
+                }) {
+                    Text("Ouvrir le Wiki")
+                }
+            }
         },
     )
 }

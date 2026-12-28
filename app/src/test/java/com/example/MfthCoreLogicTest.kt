@@ -1,0 +1,370 @@
+package com.example
+
+import com.example.data.ai.AiClient
+import com.example.data.ai.AiOrchestrator
+import com.example.data.ai.UrlUtils
+import com.example.data.db.SeedData
+import com.example.data.model.AiActionEntity
+import com.example.data.model.BackupPayload
+import com.example.data.model.ChatTurn
+import com.example.data.model.ClipboardCategory
+import com.example.data.model.HomeQuickAction
+import com.example.data.model.ProjectTemplateEntity
+import com.example.data.model.PromptPreset
+import com.example.data.model.PromptPresetCategory
+import com.example.data.model.SettingsBackup
+import com.example.data.model.ThemePalette
+import com.example.data.model.ClipboardEntryEntity
+import com.example.data.repository.BackupRepository
+import com.example.data.repository.ClipboardRepository
+import com.example.data.wiki.WikiCategory
+import com.example.data.wiki.WikiData
+import com.example.util.AppErrorLog
+import com.example.util.ClipboardClassifier
+import com.example.util.ClipboardHelper
+import com.example.util.ErrorSeverity
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+class MfthCoreLogicTest {
+
+    @Before
+    fun resetLog() {
+        AppErrorLog.clear()
+    }
+
+    @Test
+    fun `AppErrorLog masks sensitive tokens and caps entries`() {
+        AppErrorLog.record(
+            tag = "AiClient",
+            message = "Authorization: Bearer sk-abcdefghijklmnopqrstuvwxyz12345 failed with AIzaSyDummySecretKey1234567890",
+            throwable = IllegalStateException("x-api-key: gsk_secret_token_987654321098765432"),
+            severity = ErrorSeverity.ERROR,
+        )
+        val logged = AppErrorLog.entries.value.first()
+        assertFalse(logged.message.contains("sk-abcdefghijklmnopqrstuvwxyz12345"))
+        assertFalse(logged.message.contains("AIzaSyDummySecretKey1234567890"))
+        assertFalse(logged.details.contains("gsk_secret_token_987654321098765432"))
+
+        val sanitizedExtended = AppErrorLog.sanitizeSecrets(
+            "ghp_1234567890abcdef1234567890 github_pat_1234567890abcdef1234 glpat-1234567890abcdef1234 " +
+                "hf_1234567890abcdef1234 xoxb-1234567890-abcdef AKIAIOSFODNN7EXAMPLE " +
+                "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IlRlc3QifQ.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c " +
+                "-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEA\n-----END RSA PRIVATE KEY-----"
+        )
+        assertFalse(sanitizedExtended.contains("ghp_1234567890"))
+        assertFalse(sanitizedExtended.contains("github_pat_1234567890"))
+        assertFalse(sanitizedExtended.contains("glpat-1234567890"))
+        assertFalse(sanitizedExtended.contains("hf_1234567890"))
+        assertFalse(sanitizedExtended.contains("xoxb-1234567890"))
+        assertFalse(sanitizedExtended.contains("AKIAIOSFODNN7EXAMPLE"))
+        assertFalse(sanitizedExtended.contains("eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9"))
+        assertFalse(sanitizedExtended.contains("MIIEowIBAAKCAQEA"))
+        assertTrue(sanitizedExtended.contains("•••CLE_PRIVEE_MASQUEE•••"))
+        assertTrue(sanitizedExtended.contains("•••JETON_JWT_MASQUE•••"))
+
+        repeat(200) { idx ->
+            AppErrorLog.record("Test", "Msg $idx", severity = ErrorSeverity.INFO)
+        }
+        assertTrue(AppErrorLog.entries.value.size <= 150)
+        val report = AppErrorLog.exportTextReport("1.0")
+        assertTrue(report.contains("MFTH Planner"))
+    }
+
+    @Test
+    fun `UrlUtils detects local Mode B endpoints accurately`() {
+        assertTrue(UrlUtils.isLocalEndpoint("http://127.0.0.1:11434/v1"))
+        assertTrue(UrlUtils.isLocalEndpoint("http://localhost:1234/v1"))
+        assertTrue(UrlUtils.isLocalEndpoint("http://10.0.2.2:11434/v1"))
+        assertTrue(UrlUtils.isLocalEndpoint("http://192.168.1.42:8080/v1"))
+        assertFalse(UrlUtils.isLocalEndpoint("https://api.openai.com/v1"))
+        assertFalse(UrlUtils.isLocalEndpoint(""))
+    }
+
+    @Test
+    fun `WikiData searches and builds offline answers`() {
+        assertEquals(18, WikiData.articles.size)
+        assertEquals(WikiData.articles.size, WikiData.articles.map { it.id }.distinct().size)
+        assertEquals(WikiData.articles.size, WikiData.articles.map { it.title }.distinct().size)
+        val localHits = WikiData.filterArticles("ollama", WikiCategory.AI_MODES)
+        assertTrue(localHits.any { it.id == "wiki_ai_mode_b" })
+        val answer = WikiData.buildOfflineAssistantAnswer("Comment exporter mes sauvegardes JSON ?")
+        assertTrue(answer.contains("Sauvegarde") || answer.contains("JSON"))
+        val localAnswer = WikiData.buildOfflineAssistantAnswer("modèles locaux")
+        assertTrue(localAnswer.contains("Mode B") || localAnswer.contains("Ollama"))
+        val promptAnswer = WikiData.buildOfflineAssistantAnswer("prompt final hors ligne")
+        assertTrue(promptAnswer.contains("Prompt final"))
+        assertTrue(WikiData.buildWikiContextForAi().contains("MFTH Planner"))
+    }
+
+    @Test
+    fun `ClipboardClassifier and cleaner categorize cleanly`() {
+        val cleaned = ClipboardHelper.cleanClipText("  Bonjour   \r\n\r\n\r\n\r\nMonde  ")
+        assertEquals("Bonjour\n\nMonde", cleaned)
+
+        val linkClass = ClipboardClassifier.classify("https://developer.android.com/compose")
+        assertEquals(ClipboardCategory.LINK, linkClass.category)
+
+        val codeClass = ClipboardClassifier.classify("fun hello() { println(\"ok\") }")
+        assertEquals(ClipboardCategory.CODE, codeClass.category)
+
+        val sensitiveClass = ClipboardClassifier.classify("sk-1234567890abcdefghijklmnop")
+        assertTrue(sensitiveClass.isLikelySensitive)
+        assertTrue(ClipboardClassifier.classify("github_pat_1234567890abcdefghijklmnop").isLikelySensitive)
+        assertTrue(ClipboardClassifier.classify("glpat-1234567890abcdefghijklmnop").isLikelySensitive)
+        assertTrue(ClipboardClassifier.classify("hf_1234567890abcdefghijklmnop").isLikelySensitive)
+        assertTrue(ClipboardClassifier.classify("npm_1234567890abcdefghijklmnop").isLikelySensitive)
+        assertTrue(ClipboardClassifier.classify("xoxb-1234567890-abcdef1234").isLikelySensitive)
+    }
+
+    @Test
+    fun `ThemePalette count includes BALTIC_SAND and CRIMSON_SLATE without duplicates`() {
+        val labels = ThemePalette.entries.map { it.labelFr }
+        assertEquals(20, ThemePalette.entries.size)
+        assertEquals(labels.size, labels.distinct().size)
+        assertTrue(ThemePalette.entries.contains(ThemePalette.LAVENDER))
+        assertTrue(ThemePalette.entries.contains(ThemePalette.PETROL_COPPER))
+        assertTrue(ThemePalette.entries.contains(ThemePalette.BALTIC_SAND))
+        assertTrue(ThemePalette.entries.contains(ThemePalette.CRIMSON_SLATE))
+    }
+
+    @Test
+    fun `SeedData templates actions and presets are rich and unique`() {
+        val templates = SeedData.defaultTemplates
+        assertEquals(16, templates.size)
+        assertEquals(templates.size, templates.map { it.id }.distinct().size)
+        assertEquals(templates.size, templates.map { it.name.lowercase() }.distinct().size)
+        assertTrue(templates.any { it.name == "Documentation & guide" })
+        assertTrue(templates.any { it.name == "Lancement & checklist" })
+        assertTrue(templates.any { it.name == "Formation & atelier" })
+        assertTrue(templates.any { it.name == "Produit & roadmap" })
+
+        val actions = SeedData.defaultActions
+        assertEquals(22, actions.size)
+        assertEquals(actions.size, actions.map { it.id }.distinct().size)
+        assertEquals(actions.size, actions.map { it.name.lowercase() }.distinct().size)
+        assertTrue(actions.any { it.name == "Reformuler" })
+        assertTrue(actions.any { it.name == "Expliquer" })
+        assertTrue(actions.any { it.name == "Continuer" })
+        assertTrue(actions.any { it.name == "Risques & parades" })
+        assertTrue(actions.any { it.name == "Synthèse exécutive" })
+        assertTrue(actions.any { it.name == "Mettre en tableau" })
+        assertTrue(actions.any { it.name == "Notes de version" })
+        assertTrue(actions.any { it.name == "Vulgariser" })
+        assertTrue(actions.any { it.name == "Critères d'acceptation" })
+
+        val presets = SeedData.defaultPromptPresets
+        assertEquals(19, presets.size)
+        assertEquals(presets.size, presets.map { it.id }.distinct().size)
+        assertEquals(presets.size, presets.map { it.title.lowercase() }.distinct().size)
+        assertTrue(presets.any { it.title == "Plan de tests & cas limites" })
+        assertTrue(presets.any { it.title == "FAQ utilisateur claire" })
+        assertTrue(presets.any { it.title == "Adaptation UI multilingue" })
+        assertTrue(presets.any { it.title == "Rétrospective d'itération" })
+        assertTrue(presets.any { it.title == "Audit sécurité & permissions" })
+        assertTrue(presets.any { it.title == "Micro-textes d'interface (UX)" })
+        assertEquals(
+            PromptPresetCategory.entries.toSet(),
+            presets.map { it.category }.toSet(),
+        )
+    }
+
+    @Test
+    fun `ClipboardRepository formats Markdown export cleanly`() {
+        assertEquals("", ClipboardRepository.formatEntriesAsMarkdown(emptyList()))
+        val entries = listOf(
+            ClipboardEntryEntity(
+                id = "c1",
+                title = "Snippet Kotlin",
+                content = "fun main() { println(\"ok\") }",
+                category = ClipboardCategory.CODE,
+                autoTagsCsv = "kotlin,test",
+                isPinned = true,
+                copyCount = 2,
+                normalizedHash = "h1",
+                capturedAt = 1000L,
+                lastCopiedAt = 2000L,
+            ),
+            ClipboardEntryEntity(
+                id = "c2",
+                title = "Note réunion",
+                content = "Valider les priorités de la semaine.",
+                category = ClipboardCategory.NOTE,
+                autoTagsCsv = "equipe",
+                normalizedHash = "h2",
+                capturedAt = 3000L,
+                lastCopiedAt = 4000L,
+            ),
+        )
+        val md = ClipboardRepository.formatEntriesAsMarkdown(entries)
+        assertTrue(md.contains("# Export Presse-papiers"))
+        assertTrue(md.contains("Snippet Kotlin"))
+        assertTrue(md.contains("```"))
+        assertTrue(md.contains("Épinglé"))
+        assertTrue(md.contains("×2"))
+        assertTrue(md.contains("#kotlin, #test"))
+        assertTrue(md.contains("Note réunion"))
+    }
+
+    @Test
+    fun `AiOrchestrator trims multi-turn history to character and turn budgets`() {
+        val turns = (1..12).map { i ->
+            ChatTurn(
+                role = if (i % 2 == 1) "user" else "assistant",
+                content = "Tour $i " + "x".repeat(400),
+            )
+        } + listOf(ChatTurn(role = "user", content = "   "))
+
+        val trimmed = AiOrchestrator.trimHistoryToBudget(turns, maxChars = 1500, maxTurns = 6)
+        assertTrue(trimmed.size in 1..6)
+        assertTrue(trimmed.sumOf { it.content.length } <= 1500)
+        assertTrue(trimmed.last().content.startsWith("Tour 12"))
+    }
+
+    @Test
+    fun `AiClient normalizes alternating turns for Anthropic messages API`() {
+        val messy = listOf(
+            ChatTurn(role = "assistant", content = "Salut orphelin"),
+            ChatTurn(role = "user", content = "Question 1"),
+            ChatTurn(role = "user", content = "Précision 1"),
+            ChatTurn(role = "assistant", content = "Réponse 1"),
+            ChatTurn(role = "assistant", content = "Suite 1"),
+            ChatTurn(role = "user", content = "Demande annulée en fin"),
+        )
+        val normalized = AiClient.normalizeHistoryForAnthropic(messy)
+        assertEquals(2, normalized.size)
+        assertEquals("user", normalized[0].role)
+        assertEquals("Question 1\n\nPrécision 1", normalized[0].content)
+        assertEquals("assistant", normalized[1].role)
+        assertEquals("Réponse 1\n\nSuite 1", normalized[1].content)
+    }
+
+    @Test
+    fun `BackupRepository deduplication prevents duplicate imports`() {
+        val existingAct = AiActionEntity(
+            id = "act_1",
+            name = "Résumer",
+            instruction = "Fais un résumé clair.",
+        )
+        val duplicateByContent = AiActionEntity(
+            id = "act_other",
+            name = "  résumer ",
+            instruction = "fais un résumé clair.",
+        )
+        val uniqueIncoming = AiActionEntity(
+            id = "act_2",
+            name = "Synthèse",
+            instruction = "Donne 3 points clés.",
+        )
+        val uniqueIncomingClone = AiActionEntity(
+            id = "act_2_clone",
+            name = "synthèse",
+            instruction = "donne 3 points clés.",
+        )
+        val mergedActs = BackupRepository.mergeActionsWithoutDuplicates(
+            existing = listOf(existingAct),
+            incoming = listOf(duplicateByContent, uniqueIncoming, uniqueIncomingClone),
+        )
+        assertEquals(1, mergedActs.size)
+        assertEquals("act_2", mergedActs.first().id)
+
+        val existingTpl = ProjectTemplateEntity(
+            id = "tpl_1",
+            name = "Modèle A",
+            description = "Desc",
+            sectionsJson = "[{\"name\":\"Idées\"}]",
+        )
+        val dupTpl = ProjectTemplateEntity(
+            id = "tpl_dup",
+            name = "modèle a",
+            description = "Desc autre",
+            sectionsJson = "[{\"name\":\"Idées\"}]",
+        )
+        val freshTpl = ProjectTemplateEntity(
+            id = "tpl_2",
+            name = "Modèle B",
+            description = "Desc B",
+            sectionsJson = "[{\"name\":\"Notes\"}]",
+        )
+        val freshTplClone = ProjectTemplateEntity(
+            id = "tpl_2_clone",
+            name = "modèle b",
+            description = "Clone",
+            sectionsJson = "[{\"name\":\"Notes\"}]",
+        )
+        val mergedTpls = BackupRepository.mergeTemplatesWithoutDuplicates(
+            existing = listOf(existingTpl),
+            incoming = listOf(dupTpl, freshTpl, freshTplClone),
+        )
+        assertEquals(1, mergedTpls.size)
+        assertEquals("tpl_2", mergedTpls.first().id)
+
+        val existingPreset = PromptPreset(
+            id = "pre_1",
+            title = "Preset Un",
+            description = "D1",
+            content = "Contenu 1",
+        )
+        val dupPreset = PromptPreset(
+            id = "pre_99",
+            title = "preset un",
+            description = "D2",
+            content = "contenu 1",
+        )
+        val freshPreset = PromptPreset(
+            id = "pre_2",
+            title = "Preset Deux",
+            description = "D2",
+            content = "Contenu 2",
+        )
+        val mergedPresets = BackupRepository.mergePromptPresetsWithoutDuplicates(
+            existing = listOf(existingPreset),
+            incoming = listOf(dupPreset, freshPreset),
+        )
+        assertEquals(2, mergedPresets.size)
+        assertTrue(mergedPresets.any { it.id == "pre_2" })
+    }
+
+    @Test
+    fun `HomeQuickAction default order and BackupPayload v2 round-trip`() {
+        assertEquals(9, HomeQuickAction.entries.size)
+        assertEquals(HomeQuickAction.DEFAULT_ORDER.size, HomeQuickAction.DEFAULT_ORDER.distinct().size)
+        assertTrue(HomeQuickAction.DEFAULT_ORDER.all { HomeQuickAction.fromId(it) != null })
+        assertTrue(HomeQuickAction.THEMES.subtitleFr.contains("20"))
+
+        val payload = BackupPayload(
+            formatVersion = 2,
+            promptPresets = listOf(
+                PromptPreset(
+                    id = "custom_1",
+                    title = "Mon Preset",
+                    description = "Desc",
+                    content = "Prompt",
+                    category = PromptPresetCategory.CODING,
+                )
+            ),
+            settings = SettingsBackup(
+                soundFeedbackEnabled = false,
+                floatingMenuEnabled = false,
+                enabledQuickActionIds = listOf("quick_paste", "wiki"),
+                favoriteActionIds = setOf("act_improve"),
+                favoriteTemplateIds = setOf("tpl_app"),
+                favoritePromptPresetIds = setOf("pre_spec_complete"),
+            ),
+        )
+        val codec = Json { ignoreUnknownKeys = true }
+        val encoded = codec.encodeToString(payload)
+        val decoded = codec.decodeFromString<BackupPayload>(encoded)
+        assertEquals(2, decoded.formatVersion)
+        assertEquals("custom_1", decoded.promptPresets.first().id)
+        assertEquals(false, decoded.settings?.soundFeedbackEnabled)
+        assertEquals(false, decoded.settings?.floatingMenuEnabled)
+        assertEquals(listOf("quick_paste", "wiki"), decoded.settings?.enabledQuickActionIds)
+        assertEquals(setOf("act_improve"), decoded.settings?.favoriteActionIds)
+    }
+}

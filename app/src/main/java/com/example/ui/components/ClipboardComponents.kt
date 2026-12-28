@@ -30,6 +30,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.DriveFileMove
+import androidx.compose.material.icons.automirrored.outlined.Notes
 import androidx.compose.material.icons.outlined.Archive
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Category
@@ -41,12 +43,10 @@ import androidx.compose.material.icons.outlined.ContactMail
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.DriveFileMove
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Link
-import androidx.compose.material.icons.outlined.Notes
 import androidx.compose.material.icons.outlined.Numbers
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Share
@@ -89,6 +89,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.data.model.AiRoutingMode
 import com.example.data.model.ClipboardCategory
 import com.example.data.model.ClipboardEntryEntity
 import com.example.data.model.ProjectSummary
@@ -106,7 +107,7 @@ fun iconForClipboardCategory(category: ClipboardCategory): ImageVector = when (c
     ClipboardCategory.CONTACT -> Icons.Outlined.ContactMail
     ClipboardCategory.TASK -> Icons.Outlined.Checklist
     ClipboardCategory.DATA -> Icons.Outlined.Numbers
-    ClipboardCategory.NOTE -> Icons.Outlined.Notes
+    ClipboardCategory.NOTE -> Icons.AutoMirrored.Outlined.Notes
 }
 
 @OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
@@ -296,7 +297,7 @@ fun ClipboardEntryCard(
                     if (projectNameIfSent != null) {
                         MiniBadge(
                             label = "Dans $projectNameIfSent",
-                            icon = Icons.Outlined.DriveFileMove,
+                            icon = Icons.AutoMirrored.Outlined.DriveFileMove,
                             contentColor = MaterialTheme.colorScheme.secondary,
                             containerColor = MaterialTheme.colorScheme.secondaryContainer,
                         )
@@ -336,7 +337,7 @@ fun ClipboardEntryCard(
                         horizontalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
                         IconButton(onClick = onSendToProject) {
-                            Icon(Icons.Outlined.DriveFileMove, contentDescription = "Envoyer vers un projet", tint = MaterialTheme.colorScheme.primary)
+                            Icon(Icons.AutoMirrored.Outlined.DriveFileMove, contentDescription = "Envoyer vers un projet", tint = MaterialTheme.colorScheme.primary)
                         }
                         IconButton(onClick = onChangeCategory) {
                             Icon(Icons.Outlined.Category, contentDescription = "Changer de catégorie")
@@ -674,7 +675,7 @@ fun SendToProjectDialog(
     )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun ClipboardOptionsSheet(
     prefs: UserPrefs,
@@ -683,8 +684,11 @@ fun ClipboardOptionsSheet(
     onToggleIgnoreSensitive: (Boolean) -> Unit,
     onToggleDedupe: (Boolean) -> Unit,
     onChangeMaxHistory: (Int) -> Unit,
+    onSelectAiRoutingMode: (AiRoutingMode) -> Unit = {},
     onReorganizeLocal: () -> Unit,
     onOrganizeAi: () -> Unit,
+    onExportMarkdown: () -> Unit = {},
+    onExportJson: () -> Unit = {},
     onRequestClearUnpinned: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -746,6 +750,21 @@ fun ClipboardOptionsSheet(
             }
 
             HorizontalDivider()
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Mode IA pour « Trier par IA »", style = MaterialTheme.typography.titleSmall)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    AiRoutingMode.entries.forEach { mode ->
+                        FilterChip(
+                            selected = prefs.aiRoutingMode == mode,
+                            onClick = { onSelectAiRoutingMode(mode) },
+                            label = { Text(mode.labelFr) },
+                        )
+                    }
+                }
+            }
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(
                     onClick = {
@@ -772,12 +791,39 @@ fun ClipboardOptionsSheet(
                 }
             }
 
+            HorizontalDivider()
+            Text("Export de la liste affichée", style = MaterialTheme.typography.titleSmall)
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                    onClick = {
+                        onDismiss()
+                        onExportMarkdown()
+                    },
+                    modifier = Modifier.weight(1f).testTag("clipboard_export_md_button"),
+                ) {
+                    Icon(Icons.Outlined.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Markdown")
+                }
+                OutlinedButton(
+                    onClick = {
+                        onDismiss()
+                        onExportJson()
+                    },
+                    modifier = Modifier.weight(1f).testTag("clipboard_export_json_button"),
+                ) {
+                    Icon(Icons.Outlined.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Copier JSON")
+                }
+            }
+
             OutlinedButton(
                 onClick = {
                     onDismiss()
                     onRequestClearUnpinned()
                 },
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().testTag("clipboard_clear_unpinned_button"),
             ) {
                 Icon(Icons.Outlined.DeleteOutline, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(6.dp))

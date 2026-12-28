@@ -20,11 +20,33 @@ object ClipboardHelper {
     @Volatile
     private var lastInternalCopyText: String? = null
 
-    fun copyText(context: Context, label: String, text: String, vibrate: Boolean = true) {
-        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        lastInternalCopyText = text.trim()
-        clipboard.setPrimaryClip(ClipData.newPlainText(label, text))
-        if (vibrate) vibrateLight(context)
+    fun copyText(
+        context: Context,
+        label: String,
+        text: String,
+        vibrate: Boolean = true,
+        playSound: Boolean = false,
+    ): Boolean {
+        return runCatching {
+            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                ?: return false
+            lastInternalCopyText = text.trim()
+            clipboard.setPrimaryClip(ClipData.newPlainText(label, text))
+            if (vibrate) vibrateLight(context)
+            if (playSound) SoundFeedbackHelper.play(context, true, SoundFeedbackHelper.SoundKind.SUCCESS)
+            true
+        }.onFailure {
+            AppErrorLog.record("ClipboardHelper", "Impossible de copier dans le presse-papiers", it, ErrorSeverity.WARNING)
+        }.getOrDefault(false)
+    }
+
+    fun cleanClipText(raw: String): String {
+        return raw
+            .replace("\r\n", "\n")
+            .lines()
+            .joinToString("\n") { it.trimEnd() }
+            .replace(Regex("\n{3,}"), "\n\n")
+            .trim()
     }
 
     fun isInternalCopy(text: String): Boolean =
@@ -34,7 +56,8 @@ object ClipboardHelper {
 
     fun readClipSnapshot(context: Context): ClipSnapshot? {
         return runCatching {
-            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                ?: return@runCatching null
             val clip = clipboard.primaryClip ?: return@runCatching null
             if (clip.itemCount == 0) return@runCatching null
             val text = clip.getItemAt(0).coerceToText(context)?.toString()?.takeIf { it.isNotBlank() }
@@ -47,33 +70,45 @@ object ClipboardHelper {
                 desc?.extras?.getBoolean("android.content.extra.IS_SENSITIVE", false) == true
             }
             ClipSnapshot(text = text, label = label, isOsSensitive = isSensitive)
+        }.onFailure {
+            AppErrorLog.record("ClipboardHelper", "Erreur de lecture du presse-papiers", it, ErrorSeverity.WARNING)
         }.getOrNull()
     }
 
     fun vibrateLight(context: Context) {
         runCatching {
-            val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                val vm = context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as VibratorManager
-                vm.defaultVibrator
+            val vibrator: Vibrator? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val vm = context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
+                vm?.defaultVibrator
             } else {
                 @Suppress("DEPRECATION")
-                context.getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
+                context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
             }
+            if (vibrator == null || !vibrator.hasVibrator()) return
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                vibrator.vibrate(VibrationEffect.createOneShot(25L, VibrationEffect.DEFAULT_AMPLITUDE))
+                vibrator.vibrate(VibrationEffect.createOneShot(22L, VibrationEffect.DEFAULT_AMPLITUDE))
             } else {
                 @Suppress("DEPRECATION")
-                vibrator.vibrate(25L)
+                vibrator.vibrate(22L)
             }
         }
     }
 
-    fun shareText(context: Context, title: String, text: String) {
-        val intent = Intent(Intent.ACTION_SEND).apply {
-            type = "text/plain"
-            putExtra(Intent.EXTRA_SUBJECT, title)
-            putExtra(Intent.EXTRA_TEXT, text)
-        }
-        context.startActivity(Intent.createChooser(intent, "Partager"))
+    fun shareText(context: Context, title: String, text: String): Boolean {
+        return runCatching {
+            val intent = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_SUBJECT, title)
+                putExtra(Intent.EXTRA_TEXT, text)
+            }
+            val chooser = Intent.createChooser(intent, "Partager")
+            if (context !is android.app.Activity) {
+                chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(chooser)
+            true
+        }.onFailure {
+            AppErrorLog.record("ClipboardHelper", "Aucune application disponible pour partager le texte", it, ErrorSeverity.WARNING)
+        }.getOrDefault(false)
     }
 }

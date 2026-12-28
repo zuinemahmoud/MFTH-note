@@ -171,6 +171,16 @@ class ClipboardRepository(
         ids.forEach { clipboardDao.deleteById(it) }
     }
 
+    suspend fun restoreEntry(entry: ClipboardEntryEntity) {
+        clipboardDao.upsert(entry)
+    }
+
+    suspend fun restoreEntries(entries: List<ClipboardEntryEntity>) {
+        if (entries.isNotEmpty()) {
+            clipboardDao.upsertAll(entries)
+        }
+    }
+
     suspend fun clearUnpinned() {
         clipboardDao.clearUnpinned()
     }
@@ -198,4 +208,38 @@ class ClipboardRepository(
 
     fun formatEntriesForCopy(entries: List<ClipboardEntryEntity>): String =
         entries.joinToString("\n\n────────────────────────\n\n") { it.content.trim() }
+
+    companion object {
+        fun formatEntriesAsMarkdown(entries: List<ClipboardEntryEntity>): String {
+            if (entries.isEmpty()) return ""
+            return buildString {
+                appendLine("# Export Presse-papiers — MFTH Planner")
+                appendLine()
+                appendLine("Nombre d'extraits : ${entries.size}")
+                appendLine()
+                entries.forEachIndexed { idx, e ->
+                    appendLine("## ${idx + 1}. ${e.title}")
+                    val meta = buildList {
+                        add("Catégorie : ${e.category.labelFr}")
+                        if (e.isPinned) add("Épinglé")
+                        if (e.isFavorite) add("Favori")
+                        if (e.copyCount > 1) add("Copies : ×${e.copyCount}")
+                        if (e.autoTags.isNotEmpty()) add("Tags : ${e.autoTags.joinToString(", ") { "#$it" }}")
+                    }.joinToString(" · ")
+                    appendLine("*$meta*")
+                    appendLine()
+                    if (e.category == ClipboardCategory.CODE) {
+                        appendLine("```")
+                        appendLine(e.content.trim())
+                        appendLine("```")
+                    } else {
+                        appendLine(e.content.trim())
+                    }
+                    appendLine()
+                    appendLine("---")
+                    appendLine()
+                }
+            }.trim()
+        }
+    }
 }

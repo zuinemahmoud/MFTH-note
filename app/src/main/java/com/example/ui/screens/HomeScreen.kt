@@ -23,6 +23,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.HelpOutline
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Archive
 import androidx.compose.material.icons.outlined.AutoAwesome
@@ -32,12 +34,12 @@ import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.HelpOutline
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Unarchive
 import androidx.compose.material.icons.outlined.Upcoming
 import androidx.compose.material.icons.outlined.ViewKanban
@@ -56,8 +58,10 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -65,6 +69,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -82,6 +87,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.MainActivity
+import com.example.data.model.HomeQuickAction
 import com.example.data.model.ProjectEntity
 import com.example.data.model.ProjectSummary
 import com.example.data.model.ProjectTemplateEntity
@@ -92,18 +99,21 @@ import com.example.ui.components.ConfirmDangerDialog
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.ProjectIcons
 import com.example.ui.components.QuickActionItem
+import com.example.ui.components.QuickActionsCustomizerDialog
 import com.example.ui.components.QuickActionsSheet
 import com.example.ui.components.QuickHelpDialog
 import com.example.ui.components.QuickThemeSheet
 import com.example.ui.components.SmartInsight
 import com.example.ui.components.SmartPopupSheet
 import com.example.ui.components.StatusPill
+import com.example.ui.components.iconForHomeQuickAction
 import com.example.ui.components.iconForKey
 import com.example.ui.theme.AccentPalette
 import com.example.ui.theme.MfthThemeTokens
 import com.example.ui.viewmodel.HomeViewModel
 import com.example.util.ClipboardHelper
 import com.example.util.DateFormatHelper
+import com.example.util.SoundFeedbackHelper
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -112,12 +122,15 @@ fun HomeScreen(
     viewModel: HomeViewModel,
     pendingSharedText: String?,
     onConsumeSharedText: () -> Unit,
+    pendingShortcutAction: String? = null,
+    onConsumeShortcutAction: () -> Unit = {},
     onOpenProject: (String) -> Unit,
     onOpenBlock: (String, String) -> Unit,
     onOpenSettings: () -> Unit,
     onOpenTrash: () -> Unit,
     onOpenProviders: () -> Unit,
     onOpenClipboard: () -> Unit = {},
+    onOpenWiki: () -> Unit = {},
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -128,8 +141,51 @@ fun HomeScreen(
     var projectToEdit by remember { mutableStateOf<ProjectEntity?>(null) }
     var projectToDelete by remember { mutableStateOf<ProjectEntity?>(null) }
     var showQuickActions by remember { mutableStateOf(false) }
+    var showCustomizeQuickBar by remember { mutableStateOf(false) }
     var showThemeSheet by remember { mutableStateOf(false) }
     var showHelpDialog by remember { mutableStateOf(false) }
+
+    fun triggerFeedback(kind: SoundFeedbackHelper.SoundKind = SoundFeedbackHelper.SoundKind.TAP) {
+        if (state.prefs.vibrateOnCopy) ClipboardHelper.vibrateLight(context)
+        SoundFeedbackHelper.play(context, state.prefs.soundFeedbackEnabled, kind)
+    }
+
+    fun triggerQuickPasteAction() {
+        val clip = ClipboardHelper.readText(context)
+        if (clip.isNullOrBlank()) {
+            scope.launch { snackbarHostState.showSnackbar("Presse-papiers vide.") }
+            return
+        }
+        val targetId = state.prefs.lastProjectId ?: state.projects.firstOrNull { !it.project.isArchived }?.project?.id
+        if (targetId == null) {
+            showCreateDialog = true
+            scope.launch { snackbarHostState.showSnackbar("Créez d'abord un projet pour coller l'extrait.") }
+        } else {
+            viewModel.quickPasteIntoProject(targetId, clip) { isDup ->
+                triggerFeedback(SoundFeedbackHelper.SoundKind.SUCCESS)
+                scope.launch {
+                    snackbarHostState.showSnackbar(
+                        if (isDup) "Collé dans Boîte de réception (doublon détecté !)"
+                        else "Collé dans Boîte de réception."
+                    )
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(pendingShortcutAction, state.isLoaded) {
+        when (pendingShortcutAction) {
+            MainActivity.ACTION_NEW_PROJECT -> {
+                onConsumeShortcutAction()
+                showCreateDialog = true
+            }
+            MainActivity.ACTION_QUICK_PASTE -> {
+                if (!state.isLoaded) return@LaunchedEffect
+                onConsumeShortcutAction()
+                triggerQuickPasteAction()
+            }
+        }
+    }
 
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -205,7 +261,7 @@ fun HomeScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(bottom = 8.dp),
+                    .padding(bottom = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -224,7 +280,7 @@ fun HomeScreen(
                     testTag = "home_clipboard_button",
                 )
                 IconButton(onClick = { showHelpDialog = true }) {
-                    Icon(Icons.Outlined.HelpOutline, contentDescription = "Guide & astuces", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Icon(Icons.AutoMirrored.Outlined.HelpOutline, contentDescription = "Guide & astuces", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 if (state.trashCount > 0) {
                     StatusPill(
@@ -238,6 +294,91 @@ fun HomeScreen(
                 } else {
                     IconButton(onClick = onOpenTrash, modifier = Modifier.testTag("home_trash_button")) {
                         Icon(Icons.Outlined.DeleteOutline, contentDescription = "Corbeille vide")
+                    }
+                }
+            }
+
+            // Barre d'actions rapides 1-tap personnalisable (Phase 4)
+            val quickActions = remember(state.prefs.enabledQuickActionIds) {
+                state.prefs.enabledQuickActionIds.mapNotNull { HomeQuickAction.fromId(it) }
+            }
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 8.dp)
+                    .testTag("home_custom_quick_bar"),
+            ) {
+                items(quickActions, key = { it.id }) { action ->
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .clickable {
+                                triggerFeedback()
+                                when (action) {
+                                    HomeQuickAction.QUICK_PASTE -> triggerQuickPasteAction()
+                                    HomeQuickAction.NEW_PROJECT -> showCreateDialog = true
+                                    HomeQuickAction.CLIPBOARD -> onOpenClipboard()
+                                    HomeQuickAction.SMART_POPUP -> showQuickActions = true
+                                    HomeQuickAction.THEMES -> showThemeSheet = true
+                                    HomeQuickAction.PROVIDERS -> onOpenProviders()
+                                    HomeQuickAction.WIKI -> onOpenWiki()
+                                    HomeQuickAction.TRASH -> onOpenTrash()
+                                    HomeQuickAction.SETTINGS -> onOpenSettings()
+                                }
+                            }
+                            .testTag("quick_bar_${action.id}"),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            Icon(
+                                imageVector = iconForHomeQuickAction(action),
+                                contentDescription = action.labelFr,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Text(
+                                text = action.labelFr,
+                                style = MaterialTheme.typography.labelMedium,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+                item(key = "customize_quick_bar") {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f),
+                        border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .clickable { showCustomizeQuickBar = true }
+                            .testTag("customize_quick_bar_button"),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Tune,
+                                contentDescription = "Personnaliser la barre rapide",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(15.dp),
+                            )
+                            Text(
+                                text = "Personnaliser",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
                     }
                 }
             }
@@ -407,6 +548,7 @@ fun HomeScreen(
                                     scope.launch { snackbarHostState.showSnackbar("Presse-papiers vide.") }
                                 } else {
                                     viewModel.quickPasteIntoProject(summary.project.id, clip) { isDup ->
+                                        triggerFeedback(SoundFeedbackHelper.SoundKind.SUCCESS)
                                         scope.launch {
                                             snackbarHostState.showSnackbar(
                                                 if (isDup) "Collé dans « ${summary.project.name} » (doublon détecté !)"
@@ -418,9 +560,24 @@ fun HomeScreen(
                             },
                             onDuplicate = {
                                 viewModel.duplicateProject(summary.project.id)
-                                scope.launch { snackbarHostState.showSnackbar("Projet dupliqué") }
+                                triggerFeedback(SoundFeedbackHelper.SoundKind.SUCCESS)
+                                scope.launch { snackbarHostState.showSnackbar("Projet dupliqué.") }
                             },
-                            onToggleArchive = { viewModel.toggleArchive(summary.project) },
+                            onToggleArchive = {
+                                val wasArchived = summary.project.isArchived
+                                viewModel.toggleArchive(summary.project)
+                                triggerFeedback(SoundFeedbackHelper.SoundKind.UNDO)
+                                scope.launch {
+                                    val res = snackbarHostState.showSnackbar(
+                                        message = if (wasArchived) "Projet désarchivé." else "Projet archivé.",
+                                        actionLabel = "Annuler",
+                                        duration = SnackbarDuration.Short,
+                                    )
+                                    if (res == SnackbarResult.ActionPerformed) {
+                                        viewModel.toggleArchive(summary.project.copy(isArchived = !wasArchived))
+                                    }
+                                }
+                            },
                             onDelete = { projectToDelete = summary.project },
                         )
                     }
@@ -439,7 +596,7 @@ fun HomeScreen(
                 add(SmartInsight("$totalUnsent non envoyé(s)", Icons.Outlined.Upcoming, statusColors.neutral.content, statusColors.neutral.container))
             }
             if (totalToVerify > 0) {
-                add(SmartInsight("$totalToVerify à vérifier", Icons.Outlined.HelpOutline, statusColors.toVerify.content, statusColors.toVerify.container))
+                add(SmartInsight("$totalToVerify à vérifier", Icons.AutoMirrored.Outlined.HelpOutline, statusColors.toVerify.content, statusColors.toVerify.container))
             }
             if (state.clipboardCount > 0) {
                 add(
@@ -475,6 +632,7 @@ fun HomeScreen(
                     showCreateDialog = true
                 } else {
                     viewModel.quickPasteIntoProject(lastId, clipText) { isDup ->
+                        triggerFeedback(SoundFeedbackHelper.SoundKind.SUCCESS)
                         scope.launch {
                             snackbarHostState.showSnackbar(
                                 if (isDup) "Collé (doublon détecté !)" else "Collé dans Boîte de réception."
@@ -486,6 +644,7 @@ fun HomeScreen(
             },
             onPasteClipIntoProject = { targetProjectId, clipText ->
                 viewModel.quickPasteIntoProject(targetProjectId, clipText) { isDup ->
+                    triggerFeedback(SoundFeedbackHelper.SoundKind.SUCCESS)
                     scope.launch {
                         snackbarHostState.showSnackbar(
                             if (isDup) "Collé (doublon détecté !)" else "Collé dans Boîte de réception."
@@ -499,6 +658,9 @@ fun HomeScreen(
             onOpenTheme = { showThemeSheet = true },
             isOnline = state.isOnline,
             activeModelCount = state.activeModelCount,
+            aiRoutingMode = state.prefs.aiRoutingMode,
+            vibrateOnCopy = state.prefs.vibrateOnCopy,
+            playSoundOnAction = state.prefs.soundFeedbackEnabled,
             actions = listOf(
                 QuickActionItem(Icons.Outlined.Add, "Nouveau projet", "Depuis un modèle ou libre") {
                     showCreateDialog = true
@@ -515,7 +677,13 @@ fun HomeScreen(
                 QuickActionItem(Icons.Outlined.DeleteOutline, "Corbeille", "${state.trashCount} bloc(s)") {
                     onOpenTrash()
                 },
-                QuickActionItem(Icons.Outlined.HelpOutline, "Guide & astuces", "Raccourcis et bonnes pratiques") {
+                QuickActionItem(Icons.AutoMirrored.Outlined.MenuBook, "Wiki & aide IA", "Fiches hors ligne et assistant") {
+                    onOpenWiki()
+                },
+                QuickActionItem(Icons.Outlined.Settings, "Réglages", "Sauvegarde JSON & options") {
+                    onOpenSettings()
+                },
+                QuickActionItem(Icons.AutoMirrored.Outlined.HelpOutline, "Guide & astuces", "Raccourcis et bonnes pratiques") {
                     showHelpDialog = true
                 },
             ),
@@ -534,7 +702,20 @@ fun HomeScreen(
     }
 
     if (showHelpDialog) {
-        QuickHelpDialog(onDismiss = { showHelpDialog = false })
+        QuickHelpDialog(
+            onDismiss = { showHelpDialog = false },
+            onOpenWiki = onOpenWiki,
+        )
+    }
+
+    if (showCustomizeQuickBar) {
+        QuickActionsCustomizerDialog(
+            enabledIds = state.prefs.enabledQuickActionIds,
+            onToggle = viewModel::toggleQuickAction,
+            onMove = viewModel::moveQuickAction,
+            onReset = viewModel::resetQuickActions,
+            onDismiss = { showCustomizeQuickBar = false },
+        )
     }
 
     if (showCreateDialog) {
@@ -722,7 +903,7 @@ private fun ProjectSummaryCard(
                 if (summary.toVerifyBlocks > 0) {
                     StatusPill(
                         label = "${summary.toVerifyBlocks} à vérifier",
-                        icon = Icons.Outlined.HelpOutline,
+                        icon = Icons.AutoMirrored.Outlined.HelpOutline,
                         contentColor = colors.toVerify.content,
                         containerColor = colors.toVerify.container,
                     )

@@ -9,20 +9,25 @@ import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Observe en temps réel l'état réseau (mode avion, Wi-Fi, données mobiles)
- * pour mettre à jour instantanément les bannières hors ligne.
+ * de manière thread-safe pour mettre à jour instantanément les bannières hors ligne.
  */
-class NetworkMonitor(private val context: Context) {
+class NetworkMonitor(context: Context) {
     private val connectivityManager =
-        context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        context.applicationContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
 
     fun isCurrentlyOnline(): Boolean {
-        val cm = connectivityManager ?: return true
-        val network = cm.activeNetwork ?: return false
-        val caps = cm.getNetworkCapabilities(network) ?: return false
-        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        return runCatching {
+            val cm = connectivityManager ?: return true
+            val network = cm.activeNetwork ?: return false
+            val caps = cm.getNetworkCapabilities(network) ?: return false
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        }.onFailure {
+            AppErrorLog.record("NetworkMonitor", "Vérification réseau impossible", it, ErrorSeverity.WARNING)
+        }.getOrDefault(true)
     }
 
     val isOnlineFlow: Flow<Boolean> = callbackFlow {
@@ -33,7 +38,7 @@ class NetworkMonitor(private val context: Context) {
             return@callbackFlow
         }
 
-        val activeNetworks = mutableSetOf<Network>()
+        val activeNetworks = ConcurrentHashMap.newKeySet<Network>()
         trySend(isCurrentlyOnline())
 
         val callback = object : ConnectivityManager.NetworkCallback() {
@@ -63,7 +68,10 @@ class NetworkMonitor(private val context: Context) {
             .build()
 
         runCatching { cm.registerNetworkCallback(request, callback) }
-            .onFailure { trySend(isCurrentlyOnline()) }
+            .onFailure {
+                AppErrorLog.record("NetworkMonitor", "Échec enregistrement NetworkCallback", it, ErrorSeverity.WARNING)
+                trySend(isCurrentlyOnline())
+            }
 
         awaitClose {
             runCatching { cm.unregisterNetworkCallback(callback) }

@@ -41,6 +41,8 @@ data class BlockEditorUiState(
     val isOnline: Boolean = true,
     val activeModelCount: Int = 0,
     val vibrateOnCopy: Boolean = true,
+    val soundFeedbackEnabled: Boolean = true,
+    val aiRoutingMode: com.example.data.model.AiRoutingMode = com.example.data.model.AiRoutingMode.AUTO_CLOUD_FIRST,
     val aiStream: AiStreamUiState = AiStreamUiState(),
     val saveIndicator: String = "Sauvegarde auto prête",
 )
@@ -72,7 +74,7 @@ class BlockEditorViewModel(
         container.prefs.prefsFlow,
     ) { models, providers, prefs ->
         val enabledIds = providers.filter { it.isEnabled }.map { it.id }.toSet()
-        models.count { it.isEnabled && it.providerId in enabledIds } to prefs.vibrateOnCopy
+        Triple(models.count { it.isEnabled && it.providerId in enabledIds }, prefs, Unit)
     }
 
     private val aiBundle = combine(
@@ -80,7 +82,17 @@ class BlockEditorViewModel(
         container.networkMonitor.isOnlineFlow,
         aiStream,
         modelCountFlow,
-    ) { acts, online, stream, meta -> EditorAiBundle(acts, online, stream, meta.first, meta.second) }
+    ) { acts, online, stream, meta ->
+        EditorAiBundle(
+            actions = acts,
+            isOnline = online,
+            stream = stream,
+            activeModels = meta.first,
+            vibrateOnCopy = meta.second.vibrateOnCopy,
+            soundFeedbackEnabled = meta.second.soundFeedbackEnabled,
+            aiRoutingMode = meta.second.aiRoutingMode,
+        )
+    }
 
     private data class EditorAiBundle(
         val actions: List<AiActionEntity>,
@@ -88,7 +100,23 @@ class BlockEditorViewModel(
         val stream: AiStreamUiState,
         val activeModels: Int,
         val vibrateOnCopy: Boolean,
+        val soundFeedbackEnabled: Boolean,
+        val aiRoutingMode: com.example.data.model.AiRoutingMode,
     )
+
+    init {
+        viewModelScope.launch {
+            val block = container.plannerRepository.observeBlock(blockId).first()
+            if (block != null && !initialized.value) {
+                title.value = block.title
+                content.value = block.content
+                type.value = block.type
+                sectionId.value = block.sectionId
+                tagsText.value = block.tagsCsv
+                initialized.value = true
+            }
+        }
+    }
 
     val uiState: StateFlow<BlockEditorUiState> = combine(
         container.plannerRepository.observeBlock(blockId),
@@ -97,16 +125,8 @@ class BlockEditorViewModel(
         combine(title, content, type, sectionId, tagsText) { t, c, ty, s, tg -> EditorDraft(t, c, ty, s, tg) },
         combine(initialized, saveIndicator, aiBundle) { init, ind, ai -> Triple(init, ind, ai) },
     ) { block, sections, versions, draft, (isInit, ind, ai) ->
-        if (block != null && !isInit) {
-            title.value = block.title
-            content.value = block.content
-            type.value = block.type
-            sectionId.value = block.sectionId
-            tagsText.value = block.tagsCsv
-            initialized.value = true
-        }
         BlockEditorUiState(
-            isLoaded = block != null && initialized.value,
+            isLoaded = block != null && isInit,
             block = block,
             title = draft.title,
             content = draft.content,
@@ -119,6 +139,8 @@ class BlockEditorViewModel(
             isOnline = ai.isOnline,
             activeModelCount = ai.activeModels,
             vibrateOnCopy = ai.vibrateOnCopy,
+            soundFeedbackEnabled = ai.soundFeedbackEnabled,
+            aiRoutingMode = ai.aiRoutingMode,
             aiStream = ai.stream,
             saveIndicator = ind,
         )
@@ -193,6 +215,10 @@ class BlockEditorViewModel(
 
     fun setProgress(status: ProgressStatus) {
         viewModelScope.launch { container.plannerRepository.updateStatuses(blockId, progressStatus = status) }
+    }
+
+    fun setAiRoutingMode(mode: com.example.data.model.AiRoutingMode) {
+        viewModelScope.launch { container.prefs.setAiRoutingMode(mode) }
     }
 
     fun restoreVersion(version: BlockVersionEntity) {
@@ -271,6 +297,8 @@ class BlockEditorViewModel(
                     attemptLog = res.attemptLog,
                     isPartialCut = res.isPartialCut,
                     errorFr = res.errorFr,
+                    statusLine = if (res.cancelled) "Arrêté par l'utilisateur" else "",
+                    fallbackNotice = res.fallbackNotice,
                 )
             }
         }
@@ -331,5 +359,11 @@ class BlockEditorViewModel(
             container.plannerRepository.softDeleteBlocks(setOf(blockId))
             onDeleted()
         }
+    }
+
+    override fun onCleared() {
+        autoSaveJob?.cancel()
+        activeHandle?.cancel()
+        super.onCleared()
     }
 }

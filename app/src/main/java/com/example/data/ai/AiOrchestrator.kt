@@ -3,19 +3,19 @@ package com.example.data.ai
 import com.example.data.model.AiActionSlot
 import com.example.data.model.AiModelEntity
 import com.example.data.model.AiProviderEntity
+import com.example.data.model.AiRoutingMode
 import com.example.data.model.AssistantActionProposal
 import com.example.data.model.AssistantStructuredReply
 import com.example.data.model.AttemptLogEntry
+import com.example.data.model.ChatTurn
 import com.example.data.model.SplitBlockProposal
 import com.example.data.prefs.AppPreferences
+import com.example.data.prefs.UserPrefs
 import com.example.data.repository.AiSettingsRepository
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 
 data class FallbackRunResult(
     val text: String,
@@ -25,6 +25,7 @@ data class FallbackRunResult(
     val isPartialCut: Boolean = false,
     val errorFr: String? = null,
     val cancelled: Boolean = false,
+    val fallbackNotice: String? = null,
 )
 
 @Serializable
@@ -48,25 +49,41 @@ class AiOrchestrator(
 
     private suspend fun buildOrderedCandidates(
         slot: AiActionSlot,
+        userPrefs: UserPrefs,
         skipModelIds: Set<String> = emptySet(),
     ): List<Pair<AiProviderEntity, AiModelEntity>> {
         val providers = settingsRepo.getProvidersOnce().filter { it.isEnabled }.associateBy { it.id }
         val models = settingsRepo.getModelsOnce().filter {
             it.isEnabled && providers.containsKey(it.providerId) && !skipModelIds.contains(it.id)
         }
-        val userPrefs = prefs.prefsFlow.first()
         val preferredId = userPrefs.preferredModelsBySlot[slot.key]
             ?: userPrefs.preferredModelsBySlot[AiActionSlot.DEFAULT.key]
 
-        val sorted = models.sortedWith(
-            compareBy<AiModelEntity> { if (it.id == preferredId) 0 else 1 }
-                .thenBy { it.priority }
-                .thenBy { it.displayName.lowercase() }
-        )
-        return sorted.mapNotNull { m ->
+        val rawPairs = models.mapNotNull { m ->
             val p = providers[m.providerId] ?: return@mapNotNull null
             p to m
+        }.filter { (p, _) ->
+            val isLocal = UrlUtils.isLocalEndpoint(p.baseUrl)
+            when (userPrefs.aiRoutingMode) {
+                AiRoutingMode.CLOUD_ONLY -> !isLocal
+                AiRoutingMode.LOCAL_ONLY -> isLocal
+                AiRoutingMode.AUTO_CLOUD_FIRST, AiRoutingMode.LOCAL_FIRST -> true
+            }
         }
+
+        return rawPairs.sortedWith(
+            compareBy<Pair<AiProviderEntity, AiModelEntity>> { (p, _) ->
+                val isLocal = UrlUtils.isLocalEndpoint(p.baseUrl)
+                when (userPrefs.aiRoutingMode) {
+                    AiRoutingMode.AUTO_CLOUD_FIRST -> if (!isLocal) 0 else 1
+                    AiRoutingMode.LOCAL_FIRST -> if (isLocal) 0 else 1
+                    AiRoutingMode.CLOUD_ONLY, AiRoutingMode.LOCAL_ONLY -> 0
+                }
+            }
+                .thenBy { (_, m) -> if (m.id == preferredId) 0 else 1 }
+                .thenBy { (_, m) -> m.priority }
+                .thenBy { (_, m) -> m.displayName.lowercase() }
+        )
     }
 
     suspend fun runWithFallback(
@@ -74,20 +91,27 @@ class AiOrchestrator(
         systemPrompt: String,
         userPrompt: String,
         maxTokens: Int = 4096,
+        historyTurns: List<ChatTurn> = emptyList(),
         skipModelIds: Set<String> = emptySet(),
         handle: ActiveStreamHandle? = null,
         onAttemptChanged: (String, List<AttemptLogEntry>) -> Unit = { _, _ -> },
         onToken: (String) -> Unit = {},
         onResetPartial: () -> Unit = {},
     ): FallbackRunResult {
-        val candidates = buildOrderedCandidates(slot, skipModelIds)
+        val userPrefs = prefs.prefsFlow.first()
+        val candidates = buildOrderedCandidates(slot, userPrefs, skipModelIds)
         if (candidates.isEmpty()) {
+            val hint = when (userPrefs.aiRoutingMode) {
+                AiRoutingMode.LOCAL_ONLY -> "Aucun modèle local (Mode B) actif. Scannez un serveur local dans Réglages > Fournisseurs IA ou passez en mode Auto."
+                AiRoutingMode.CLOUD_ONLY -> "Aucune API personnalisée (Mode A) active. Configurez un fournisseur ou passez en mode Auto."
+                else -> "Aucun modèle IA actif configuré. Ajoutez un fournisseur et un modèle dans Réglages > Fournisseurs IA."
+            }
             return FallbackRunResult(
                 text = "",
                 modelUsedLabel = "",
                 modelEntityId = "",
                 attemptLog = emptyList(),
-                errorFr = "Aucun modèle IA actif configuré. Ajoutez un fournisseur et un modèle dans Réglages > Fournisseurs IA.",
+                errorFr = hint,
             )
         }
         val anyReachable = candidates.any { (p, _) -> aiClient.isNetworkAvailable(p.baseUrl) }
@@ -97,28 +121,38 @@ class AiOrchestrator(
                 modelUsedLabel = "",
                 modelEntityId = "",
                 attemptLog = emptyList(),
-                errorFr = "Appareil hors ligne (mode avion ou sans réseau). Tout fonctionne sauf l'IA.",
+                errorFr = "Appareil hors ligne (mode avion ou sans réseau). Les serveurs locaux (Mode B) et fonctions hors ligne restent utilisables.",
             )
         }
 
-        val userPrefs = prefs.prefsFlow.first()
         val timeoutSec = userPrefs.defaultTimeoutSec
         val configuredTemp = userPrefs.aiTemperature
         val effectiveMaxTokens = if (maxTokens >= 8192) {
             maxOf(maxTokens, userPrefs.aiMaxTokens)
         } else {
-            userPrefs.aiMaxTokens.coerceIn(512, 16384)
+            minOf(maxTokens, userPrefs.aiMaxTokens.coerceIn(512, 16384))
         }
         val logs = mutableListOf<AttemptLogEntry>()
+        val firstIsLocal = UrlUtils.isLocalEndpoint(candidates.first().first.baseUrl)
 
-        for ((provider, model) in candidates) {
+        for ((index, pair) in candidates.withIndex()) {
+            val (provider, model) = pair
             if (handle?.cancelled == true) {
                 return FallbackRunResult("", "", "", logs, cancelled = true)
             }
-            val label = "${model.displayName} (${provider.name})"
+            val isLocal = UrlUtils.isLocalEndpoint(provider.baseUrl)
+            // Respecte la mémoire du téléphone pour les petits modèles locaux (Mode B)
+            val candidateMaxTokens = if (isLocal) minOf(effectiveMaxTokens, 2048) else effectiveMaxTokens
+            val candidateHistory = trimHistoryToBudget(
+                turns = historyTurns,
+                maxChars = if (isLocal) 3500 else 8000,
+            )
+
+            val modeTag = if (isLocal) "Mode B" else "Mode A"
+            val label = "${model.displayName} (${provider.name} · $modeTag)"
             onAttemptChanged(label, logs.toList())
             val start = System.currentTimeMillis()
-            var retried429 = false
+            var retriedTransient = false
 
             while (true) {
                 try {
@@ -128,8 +162,9 @@ class AiOrchestrator(
                         systemPrompt = systemPrompt,
                         userPrompt = userPrompt,
                         timeoutSec = timeoutSec,
-                        maxTokens = effectiveMaxTokens,
+                        maxTokens = candidateMaxTokens,
                         temperature = configuredTemp,
+                        historyTurns = candidateHistory,
                         handle = handle,
                         onToken = onToken,
                     )
@@ -140,15 +175,21 @@ class AiOrchestrator(
                             providerName = provider.name,
                             succeeded = true,
                             durationMs = duration,
-                            retried429 = retried429,
+                            retried429 = retriedTransient,
                         )
                     )
+                    val switchedModes = index > 0 && isLocal != firstIsLocal
+                    val notice = if (switchedModes) {
+                        if (isLocal) "Bascule auto Mode A → Mode B (${model.displayName})"
+                        else "Bascule auto Mode B → Mode A (${model.displayName})"
+                    } else null
                     return FallbackRunResult(
                         text = result,
                         modelUsedLabel = label,
                         modelEntityId = model.id,
                         attemptLog = logs.toList(),
                         cancelled = handle?.cancelled == true,
+                        fallbackNotice = notice,
                     )
                 } catch (e: AiCallException) {
                     if (e.isPartialCut && e.partialText.isNotBlank()) {
@@ -160,7 +201,7 @@ class AiOrchestrator(
                                 succeeded = false,
                                 errorFr = e.messageFr,
                                 durationMs = duration,
-                                retried429 = retried429,
+                                retried429 = retriedTransient,
                             )
                         )
                         return FallbackRunResult(
@@ -172,11 +213,12 @@ class AiOrchestrator(
                             errorFr = e.messageFr,
                         )
                     }
-                    // Sur une erreur 429 : un seul nouvel essai après courte attente
-                    if (e.httpCode == 429 && !retried429 && handle?.cancelled != true) {
-                        retried429 = true
-                        onAttemptChanged("$label (nouvel essai après 429…)", logs.toList())
-                        delay(1500L)
+                    // Une nouvelle tentative automatique sur quota 429 ou surcharge serveur transitoire (502/503/504)
+                    val isRetryable = e.httpCode in setOf(429, 502, 503, 504)
+                    if (isRetryable && !retriedTransient && handle?.cancelled != true) {
+                        retriedTransient = true
+                        onAttemptChanged("$label (nouvel essai auto…)", logs.toList())
+                        delay(if (e.httpCode == 429) 1500L else 900L)
                         continue
                     }
                     val duration = System.currentTimeMillis() - start
@@ -187,7 +229,7 @@ class AiOrchestrator(
                             succeeded = false,
                             errorFr = e.messageFr,
                             durationMs = duration,
-                            retried429 = retried429,
+                            retried429 = retriedTransient,
                         )
                     )
                     onResetPartial()
@@ -311,9 +353,15 @@ class AiOrchestrator(
         rawText: String,
         existingSections: List<String>,
     ): Pair<List<SplitBlockProposal>, String?> {
+        val customSplit = prefs.prefsFlow.first().customSystemSplit
+        val systemPrompt = if (customSplit.isNotBlank()) {
+            "$customSplit\n\nRubriques existantes : ${existingSections.joinToString(", ").ifBlank { "Boîte de réception" }}"
+        } else {
+            AiPrompts.buildSplitTextSystem(existingSections)
+        }
         val res = runWithFallback(
             slot = AiActionSlot.SPLIT,
-            systemPrompt = AiPrompts.buildSplitTextSystem(existingSections),
+            systemPrompt = systemPrompt,
             userPrompt = rawText,
             maxTokens = 4096,
         )
@@ -387,5 +435,23 @@ class AiOrchestrator(
             return trimmed.substring(start, end + 1)
         }
         return null
+    }
+
+    companion object {
+        /** Garde les échanges les plus récents dans une limite de caractères pour respecter la fenêtre de contexte. */
+        fun trimHistoryToBudget(turns: List<ChatTurn>, maxChars: Int = 6000, maxTurns: Int = 10): List<ChatTurn> {
+            if (turns.isEmpty() || maxChars <= 0 || maxTurns <= 0) return emptyList()
+            val chosen = mutableListOf<ChatTurn>()
+            var total = 0
+            for (turn in turns.takeLast(maxTurns).asReversed()) {
+                val cleaned = turn.content.trim()
+                if (cleaned.isEmpty()) continue
+                val clipped = if (cleaned.length > maxChars / 2) cleaned.take(maxChars / 2) + "…" else cleaned
+                if (total + clipped.length > maxChars && chosen.isNotEmpty()) break
+                chosen.add(ChatTurn(role = turn.role, content = clipped))
+                total += clipped.length
+            }
+            return chosen.asReversed()
+        }
     }
 }

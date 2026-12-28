@@ -10,9 +10,15 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.data.model.AiActionSlot
+import com.example.data.model.AiRoutingMode
+import com.example.data.model.HomeQuickAction
+import com.example.data.model.PromptPreset
+import com.example.data.model.SettingsBackup
+import com.example.data.model.TextScaleOption
 import com.example.data.model.ThemeMode
 import com.example.data.model.ThemePalette
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -22,13 +28,27 @@ private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(na
 data class UserPrefs(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val themePalette: ThemePalette = ThemePalette.INDIGO,
+    val textScale: TextScaleOption = TextScaleOption.NORMAL,
+    val batterySaverMode: Boolean = false,
+    val hasSeenOnboarding: Boolean = false,
     val autoMarkSentOnCopy: Boolean = false,
     val defaultTimeoutSec: Int = 60,
     val aiTemperature: Float = 0.4f,
     val aiMaxTokens: Int = 4096,
+    val aiRoutingMode: AiRoutingMode = AiRoutingMode.AUTO_CLOUD_FIRST,
+    val customSystemAssistant: String = "",
+    val customSystemFinalPrompt: String = "",
+    val customSystemSplit: String = "",
     val preferredModelsBySlot: Map<String, String> = emptyMap(),
     val lastProjectId: String? = null,
     val vibrateOnCopy: Boolean = true,
+    val soundFeedbackEnabled: Boolean = true,
+    val floatingMenuEnabled: Boolean = true,
+    val enabledQuickActionIds: List<String> = HomeQuickAction.DEFAULT_ORDER,
+    val favoriteActionIds: Set<String> = emptySet(),
+    val favoriteTemplateIds: Set<String> = emptySet(),
+    val userPromptPresets: List<PromptPreset> = emptyList(),
+    val favoritePromptPresetIds: Set<String> = emptySet(),
     val clipboardAutoCapture: Boolean = true,
     val clipboardIgnoreSensitive: Boolean = true,
     val clipboardDedupe: Boolean = true,
@@ -42,11 +62,25 @@ class AppPreferences(private val context: Context) {
     private object Keys {
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val THEME_PALETTE = stringPreferencesKey("theme_palette")
+        val TEXT_SCALE = stringPreferencesKey("text_scale")
+        val BATTERY_SAVER = booleanPreferencesKey("battery_saver_mode")
+        val SEEN_ONBOARDING = booleanPreferencesKey("has_seen_onboarding")
         val AUTO_MARK_SENT = booleanPreferencesKey("auto_mark_sent_on_copy")
         val VIBRATE_ON_COPY = booleanPreferencesKey("vibrate_on_copy")
+        val SOUND_FEEDBACK = booleanPreferencesKey("sound_feedback_enabled")
+        val FLOATING_MENU = booleanPreferencesKey("floating_menu_enabled")
+        val QUICK_ACTIONS_ORDER = stringPreferencesKey("quick_actions_order_json")
+        val FAV_ACTIONS = stringPreferencesKey("favorite_actions_json")
+        val FAV_TEMPLATES = stringPreferencesKey("favorite_templates_json")
+        val USER_PROMPT_PRESETS = stringPreferencesKey("user_prompt_presets_json")
+        val FAV_PROMPT_PRESETS = stringPreferencesKey("favorite_prompt_presets_json")
         val TIMEOUT_SEC = intPreferencesKey("default_timeout_sec")
         val AI_TEMPERATURE = floatPreferencesKey("ai_temperature")
         val AI_MAX_TOKENS = intPreferencesKey("ai_max_tokens")
+        val AI_ROUTING_MODE = stringPreferencesKey("ai_routing_mode")
+        val CUSTOM_SYS_ASSISTANT = stringPreferencesKey("custom_system_assistant")
+        val CUSTOM_SYS_FINAL = stringPreferencesKey("custom_system_final_prompt")
+        val CUSTOM_SYS_SPLIT = stringPreferencesKey("custom_system_split")
         val PREFERRED_MODELS = stringPreferencesKey("preferred_models_json")
         val LAST_PROJECT_ID = stringPreferencesKey("last_project_id")
         val CLIP_AUTO_CAPTURE = booleanPreferencesKey("clipboard_auto_capture")
@@ -65,6 +99,14 @@ class AppPreferences(private val context: Context) {
             ThemePalette.entries.firstOrNull { it.name == name }
         } ?: ThemePalette.INDIGO
 
+        val textScale = prefs[Keys.TEXT_SCALE]?.let { name ->
+            TextScaleOption.entries.firstOrNull { it.name == name }
+        } ?: TextScaleOption.NORMAL
+
+        val routing = prefs[Keys.AI_ROUTING_MODE]?.let { name ->
+            AiRoutingMode.entries.firstOrNull { it.name == name }
+        } ?: AiRoutingMode.AUTO_CLOUD_FIRST
+
         val preferredJson = prefs[Keys.PREFERRED_MODELS].orEmpty()
         val preferredMap = if (preferredJson.isBlank()) {
             emptyMap()
@@ -73,14 +115,45 @@ class AppPreferences(private val context: Context) {
                 .getOrDefault(emptyMap())
         }
 
+        val quickActions = prefs[Keys.QUICK_ACTIONS_ORDER].orEmpty().let { raw ->
+            if (raw.isBlank()) HomeQuickAction.DEFAULT_ORDER
+            else runCatching {
+                json.decodeFromString<List<String>>(raw)
+                    .filter { HomeQuickAction.fromId(it) != null }
+                    .distinct()
+            }.getOrDefault(HomeQuickAction.DEFAULT_ORDER)
+        }
+
+        val favActions = decodeStringSet(prefs[Keys.FAV_ACTIONS])
+        val favTemplates = decodeStringSet(prefs[Keys.FAV_TEMPLATES])
+        val favPresets = decodeStringSet(prefs[Keys.FAV_PROMPT_PRESETS])
+        val userPresets = prefs[Keys.USER_PROMPT_PRESETS].orEmpty().let { raw ->
+            if (raw.isBlank()) emptyList()
+            else runCatching { json.decodeFromString<List<PromptPreset>>(raw) }.getOrDefault(emptyList())
+        }
+
         UserPrefs(
             themeMode = theme,
             themePalette = palette,
+            textScale = textScale,
+            batterySaverMode = prefs[Keys.BATTERY_SAVER] ?: false,
+            hasSeenOnboarding = prefs[Keys.SEEN_ONBOARDING] ?: false,
             autoMarkSentOnCopy = prefs[Keys.AUTO_MARK_SENT] ?: false,
             vibrateOnCopy = prefs[Keys.VIBRATE_ON_COPY] ?: true,
+            soundFeedbackEnabled = prefs[Keys.SOUND_FEEDBACK] ?: true,
+            floatingMenuEnabled = prefs[Keys.FLOATING_MENU] ?: true,
+            enabledQuickActionIds = quickActions,
+            favoriteActionIds = favActions,
+            favoriteTemplateIds = favTemplates,
+            userPromptPresets = userPresets,
+            favoritePromptPresetIds = favPresets,
             defaultTimeoutSec = (prefs[Keys.TIMEOUT_SEC] ?: 60).coerceIn(10, 300),
             aiTemperature = (prefs[Keys.AI_TEMPERATURE] ?: 0.4f).coerceIn(0f, 1.5f),
             aiMaxTokens = (prefs[Keys.AI_MAX_TOKENS] ?: 4096).coerceIn(512, 16384),
+            aiRoutingMode = routing,
+            customSystemAssistant = prefs[Keys.CUSTOM_SYS_ASSISTANT].orEmpty(),
+            customSystemFinalPrompt = prefs[Keys.CUSTOM_SYS_FINAL].orEmpty(),
+            customSystemSplit = prefs[Keys.CUSTOM_SYS_SPLIT].orEmpty(),
             preferredModelsBySlot = preferredMap,
             lastProjectId = prefs[Keys.LAST_PROJECT_ID],
             clipboardAutoCapture = prefs[Keys.CLIP_AUTO_CAPTURE] ?: true,
@@ -91,6 +164,11 @@ class AppPreferences(private val context: Context) {
         )
     }
 
+    private fun decodeStringSet(raw: String?): Set<String> {
+        if (raw.isNullOrBlank()) return emptySet()
+        return runCatching { json.decodeFromString<Set<String>>(raw) }.getOrDefault(emptySet())
+    }
+
     suspend fun setThemeMode(mode: ThemeMode) {
         context.dataStore.edit { it[Keys.THEME_MODE] = mode.name }
     }
@@ -99,12 +177,65 @@ class AppPreferences(private val context: Context) {
         context.dataStore.edit { it[Keys.THEME_PALETTE] = palette.name }
     }
 
+    suspend fun setTextScale(scale: TextScaleOption) {
+        context.dataStore.edit { it[Keys.TEXT_SCALE] = scale.name }
+    }
+
+    suspend fun setBatterySaverMode(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.BATTERY_SAVER] = enabled }
+    }
+
+    suspend fun setHasSeenOnboarding(seen: Boolean) {
+        context.dataStore.edit { it[Keys.SEEN_ONBOARDING] = seen }
+    }
+
     suspend fun setAutoMarkSentOnCopy(enabled: Boolean) {
         context.dataStore.edit { it[Keys.AUTO_MARK_SENT] = enabled }
     }
 
     suspend fun setVibrateOnCopy(enabled: Boolean) {
         context.dataStore.edit { it[Keys.VIBRATE_ON_COPY] = enabled }
+    }
+
+    suspend fun setSoundFeedbackEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.SOUND_FEEDBACK] = enabled }
+    }
+
+    suspend fun setFloatingMenuEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.FLOATING_MENU] = enabled }
+    }
+
+    suspend fun setEnabledQuickActions(ids: List<String>) {
+        val cleaned = ids.filter { HomeQuickAction.fromId(it) != null }.distinct()
+        context.dataStore.edit { it[Keys.QUICK_ACTIONS_ORDER] = json.encodeToString(cleaned) }
+    }
+
+    suspend fun toggleFavoriteAction(actionId: String) {
+        context.dataStore.edit { prefs ->
+            val next = decodeStringSet(prefs[Keys.FAV_ACTIONS]).toMutableSet()
+            if (!next.add(actionId)) next.remove(actionId)
+            prefs[Keys.FAV_ACTIONS] = json.encodeToString(next)
+        }
+    }
+
+    suspend fun toggleFavoriteTemplate(templateId: String) {
+        context.dataStore.edit { prefs ->
+            val next = decodeStringSet(prefs[Keys.FAV_TEMPLATES]).toMutableSet()
+            if (!next.add(templateId)) next.remove(templateId)
+            prefs[Keys.FAV_TEMPLATES] = json.encodeToString(next)
+        }
+    }
+
+    suspend fun setUserPromptPresets(presets: List<PromptPreset>) {
+        context.dataStore.edit { it[Keys.USER_PROMPT_PRESETS] = json.encodeToString(presets) }
+    }
+
+    suspend fun toggleFavoritePromptPreset(presetId: String) {
+        context.dataStore.edit { prefs ->
+            val next = decodeStringSet(prefs[Keys.FAV_PROMPT_PRESETS]).toMutableSet()
+            if (!next.add(presetId)) next.remove(presetId)
+            prefs[Keys.FAV_PROMPT_PRESETS] = json.encodeToString(next)
+        }
     }
 
     suspend fun setTimeoutSec(seconds: Int) {
@@ -117,6 +248,18 @@ class AppPreferences(private val context: Context) {
 
     suspend fun setAiMaxTokens(tokens: Int) {
         context.dataStore.edit { it[Keys.AI_MAX_TOKENS] = tokens.coerceIn(512, 16384) }
+    }
+
+    suspend fun setAiRoutingMode(mode: AiRoutingMode) {
+        context.dataStore.edit { it[Keys.AI_ROUTING_MODE] = mode.name }
+    }
+
+    suspend fun setCustomSystemPrompts(assistant: String, finalPrompt: String, split: String) {
+        context.dataStore.edit {
+            it[Keys.CUSTOM_SYS_ASSISTANT] = assistant.trim()
+            it[Keys.CUSTOM_SYS_FINAL] = finalPrompt.trim()
+            it[Keys.CUSTOM_SYS_SPLIT] = split.trim()
+        }
     }
 
     suspend fun setPreferredModel(slot: AiActionSlot, modelEntityId: String?) {
@@ -161,5 +304,71 @@ class AppPreferences(private val context: Context) {
     suspend fun setClipboardGroupByCategory(enabled: Boolean) {
         context.dataStore.edit { it[Keys.CLIP_GROUP_BY_CATEGORY] = enabled }
     }
-}
 
+    suspend fun exportUserPromptPresets(): List<PromptPreset> = prefsFlow.first().userPromptPresets
+
+    suspend fun exportSettingsBackup(): SettingsBackup {
+        val cur = prefsFlow.first()
+        return SettingsBackup(
+            themeMode = cur.themeMode,
+            themePalette = cur.themePalette,
+            textScale = cur.textScale,
+            batterySaverMode = cur.batterySaverMode,
+            autoMarkSentOnCopy = cur.autoMarkSentOnCopy,
+            vibrateOnCopy = cur.vibrateOnCopy,
+            soundFeedbackEnabled = cur.soundFeedbackEnabled,
+            floatingMenuEnabled = cur.floatingMenuEnabled,
+            defaultTimeoutSec = cur.defaultTimeoutSec,
+            aiTemperature = cur.aiTemperature,
+            aiMaxTokens = cur.aiMaxTokens,
+            aiRoutingMode = cur.aiRoutingMode,
+            customSystemAssistant = cur.customSystemAssistant,
+            customSystemFinalPrompt = cur.customSystemFinalPrompt,
+            customSystemSplit = cur.customSystemSplit,
+            enabledQuickActionIds = cur.enabledQuickActionIds,
+            favoriteActionIds = cur.favoriteActionIds,
+            favoriteTemplateIds = cur.favoriteTemplateIds,
+            favoritePromptPresetIds = cur.favoritePromptPresetIds,
+            clipboardAutoCapture = cur.clipboardAutoCapture,
+            clipboardIgnoreSensitive = cur.clipboardIgnoreSensitive,
+            clipboardDedupe = cur.clipboardDedupe,
+            clipboardMaxHistory = cur.clipboardMaxHistory,
+            clipboardGroupByCategory = cur.clipboardGroupByCategory,
+        )
+    }
+
+    suspend fun applySettingsBackup(backup: SettingsBackup, mergeFavorites: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.THEME_MODE] = backup.themeMode.name
+            prefs[Keys.THEME_PALETTE] = backup.themePalette.name
+            prefs[Keys.TEXT_SCALE] = backup.textScale.name
+            prefs[Keys.BATTERY_SAVER] = backup.batterySaverMode
+            prefs[Keys.AUTO_MARK_SENT] = backup.autoMarkSentOnCopy
+            prefs[Keys.VIBRATE_ON_COPY] = backup.vibrateOnCopy
+            prefs[Keys.SOUND_FEEDBACK] = backup.soundFeedbackEnabled
+            prefs[Keys.FLOATING_MENU] = backup.floatingMenuEnabled
+            prefs[Keys.TIMEOUT_SEC] = backup.defaultTimeoutSec.coerceIn(10, 300)
+            prefs[Keys.AI_TEMPERATURE] = backup.aiTemperature.coerceIn(0f, 1.5f)
+            prefs[Keys.AI_MAX_TOKENS] = backup.aiMaxTokens.coerceIn(512, 16384)
+            prefs[Keys.AI_ROUTING_MODE] = backup.aiRoutingMode.name
+            if (backup.customSystemAssistant.isNotBlank()) prefs[Keys.CUSTOM_SYS_ASSISTANT] = backup.customSystemAssistant
+            if (backup.customSystemFinalPrompt.isNotBlank()) prefs[Keys.CUSTOM_SYS_FINAL] = backup.customSystemFinalPrompt
+            if (backup.customSystemSplit.isNotBlank()) prefs[Keys.CUSTOM_SYS_SPLIT] = backup.customSystemSplit
+            val validQuick = backup.enabledQuickActionIds.filter { HomeQuickAction.fromId(it) != null }.distinct()
+            if (validQuick.isNotEmpty()) prefs[Keys.QUICK_ACTIONS_ORDER] = json.encodeToString(validQuick)
+
+            val favAct = if (mergeFavorites) decodeStringSet(prefs[Keys.FAV_ACTIONS]) + backup.favoriteActionIds else backup.favoriteActionIds
+            val favTpl = if (mergeFavorites) decodeStringSet(prefs[Keys.FAV_TEMPLATES]) + backup.favoriteTemplateIds else backup.favoriteTemplateIds
+            val favPre = if (mergeFavorites) decodeStringSet(prefs[Keys.FAV_PROMPT_PRESETS]) + backup.favoritePromptPresetIds else backup.favoritePromptPresetIds
+            prefs[Keys.FAV_ACTIONS] = json.encodeToString(favAct)
+            prefs[Keys.FAV_TEMPLATES] = json.encodeToString(favTpl)
+            prefs[Keys.FAV_PROMPT_PRESETS] = json.encodeToString(favPre)
+
+            prefs[Keys.CLIP_AUTO_CAPTURE] = backup.clipboardAutoCapture
+            prefs[Keys.CLIP_IGNORE_SENSITIVE] = backup.clipboardIgnoreSensitive
+            prefs[Keys.CLIP_DEDUPE] = backup.clipboardDedupe
+            prefs[Keys.CLIP_MAX_HISTORY] = backup.clipboardMaxHistory.coerceIn(30, 1000)
+            prefs[Keys.CLIP_GROUP_BY_CATEGORY] = backup.clipboardGroupByCategory
+        }
+    }
+}

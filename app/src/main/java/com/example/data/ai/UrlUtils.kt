@@ -67,5 +67,18 @@ object UrlUtils {
         val lower = cleanBaseUrl(url).lowercase()
         return lower.endsWith("/v1") || lower.contains("/v1/") || lower.contains("/v1beta")
     }
+
+    fun isLocalEndpoint(url: String): Boolean {
+        val lower = url.trim().lowercase()
+        val host = lower.substringAfter("://", lower).substringBefore("/").substringBefore(":")
+        return host == "localhost" ||
+            host == "127.0.0.1" ||
+            host == "10.0.2.2" ||
+            host.startsWith("192.168.") ||
+            host.startsWith("10.") ||
+            host.endsWith(".local") ||
+            Regex("^172\\.(1[6-9]|2[0-9]|3[0-1])\\.").containsMatchIn(host)
+    }
 }
+
 

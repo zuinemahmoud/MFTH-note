@@ -32,3 +32,8 @@ data object TemplatesRoute
 @Serializable
 data object ClipboardRoute
 
+@Serializable
+data object WikiRoute
+
+@Serializable
+data object AboutRoute

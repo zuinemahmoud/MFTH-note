@@ -5,6 +5,10 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -13,6 +17,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -26,7 +33,14 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
+import com.example.data.prefs.UserPrefs
+import com.example.data.wiki.WikiTargetRoute
 import com.example.ui.components.ClipboardAutoCapturedBanner
+import com.example.ui.components.FloatingQuickMenu
+import com.example.ui.components.MfthSplashOverlay
+import com.example.ui.components.OnboardingTutorialDialog
+import com.example.ui.components.QuickThemeSheet
+import com.example.ui.navigation.AboutRoute
 import com.example.ui.navigation.AiActionsRoute
 import com.example.ui.navigation.AssistantRoute
 import com.example.ui.navigation.BlockEditorRoute
@@ -37,6 +51,8 @@ import com.example.ui.navigation.ProvidersRoute
 import com.example.ui.navigation.SettingsRoute
 import com.example.ui.navigation.TemplatesRoute
 import com.example.ui.navigation.TrashRoute
+import com.example.ui.navigation.WikiRoute
+import com.example.ui.screens.AboutScreen
 import com.example.ui.screens.AiActionsScreen
 import com.example.ui.screens.AssistantScreen
 import com.example.ui.screens.BlockEditorScreen
@@ -47,37 +63,68 @@ import com.example.ui.screens.ProvidersScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.TemplatesScreen
 import com.example.ui.screens.TrashScreen
+import com.example.ui.screens.WikiScreen
 import com.example.ui.theme.MfthTheme
 import com.example.ui.viewmodel.BlockEditorViewModel
 import com.example.ui.viewmodel.ClipboardViewModel
 import com.example.ui.viewmodel.HomeViewModel
 import com.example.ui.viewmodel.ProjectViewModel
 import com.example.ui.viewmodel.SettingsViewModel
+import com.example.ui.viewmodel.WikiViewModel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
+    companion object {
+        const val ACTION_QUICK_PASTE = "com.example.ACTION_QUICK_PASTE"
+        const val ACTION_NEW_PROJECT = "com.example.ACTION_NEW_PROJECT"
+        const val ACTION_OPEN_CLIPBOARD = "com.example.ACTION_OPEN_CLIPBOARD"
+        const val ACTION_OPEN_WIKI = "com.example.ACTION_OPEN_WIKI"
+    }
+
     private var sharedTextState by mutableStateOf<String?>(null)
+    private var shortcutActionState by mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        handleIncomingShare(intent)
+        handleIncomingIntent(intent)
 
         val container = (application as MfthApplication).container
 
         setContent {
-            val prefs by container.prefs.prefsFlow.collectAsStateWithLifecycle(
-                initialValue = com.example.data.prefs.UserPrefs()
-            )
+            val loadedPrefs by container.prefs.prefsFlow.collectAsStateWithLifecycle(initialValue = null)
+            val activePrefs = loadedPrefs ?: UserPrefs()
+            var splashDone by rememberSaveable { mutableStateOf(false) }
+            val scope = rememberCoroutineScope()
+
             MfthTheme(
-                themeMode = prefs.themeMode,
-                themePalette = prefs.themePalette,
+                themeMode = activePrefs.themeMode,
+                themePalette = activePrefs.themePalette,
+                textScale = activePrefs.textScale,
             ) {
-                MfthNavHost(
-                    container = container,
-                    pendingSharedText = sharedTextState,
-                    onConsumeSharedText = { sharedTextState = null },
-                )
+                Box(modifier = Modifier.fillMaxSize()) {
+                    MfthNavHost(
+                        container = container,
+                        activePrefs = activePrefs,
+                        pendingSharedText = sharedTextState,
+                        onConsumeSharedText = { sharedTextState = null },
+                        pendingShortcutAction = shortcutActionState,
+                        onConsumeShortcutAction = { shortcutActionState = null },
+                    )
+                    if (splashDone && loadedPrefs != null && !loadedPrefs!!.hasSeenOnboarding) {
+                        OnboardingTutorialDialog(
+                            onComplete = {
+                                scope.launch { container.prefs.setHasSeenOnboarding(true) }
+                            },
+                        )
+                    }
+                    MfthSplashOverlay(
+                        visible = !splashDone,
+                        batterySaverMode = activePrefs.batterySaverMode,
+                        onFinished = { splashDone = true },
+                    )
+                }
             }
         }
     }
@@ -112,14 +159,25 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        handleIncomingShare(intent)
+        handleIncomingIntent(intent)
     }
 
-    private fun handleIncomingShare(intent: Intent?) {
-        if (intent?.action == Intent.ACTION_SEND && intent.type?.startsWith("text/") == true) {
-            val text = intent.getStringExtra(Intent.EXTRA_TEXT)
-            if (!text.isNullOrBlank()) {
-                sharedTextState = text
+    private fun handleIncomingIntent(intent: Intent?) {
+        if (intent == null) return
+        when (intent.action) {
+            Intent.ACTION_SEND -> {
+                if (intent.type?.startsWith("text/") == true) {
+                    val text = intent.getStringExtra(Intent.EXTRA_TEXT)
+                    if (!text.isNullOrBlank()) {
+                        sharedTextState = text
+                    }
+                }
+            }
+            ACTION_QUICK_PASTE,
+            ACTION_NEW_PROJECT,
+            ACTION_OPEN_CLIPBOARD,
+            ACTION_OPEN_WIKI -> {
+                shortcutActionState = intent.action
             }
         }
     }
@@ -128,14 +186,19 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun MfthNavHost(
     container: AppContainer,
+    activePrefs: UserPrefs,
     pendingSharedText: String?,
     onConsumeSharedText: () -> Unit,
+    pendingShortcutAction: String?,
+    onConsumeShortcutAction: () -> Unit,
 ) {
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRouteName = backStackEntry?.destination?.route.orEmpty()
     val isOnClipboardScreen = currentRouteName.contains("ClipboardRoute")
+    val isOnTypingScreen = currentRouteName.contains("BlockEditorRoute") || currentRouteName.contains("AssistantRoute")
     val captureEvent by container.clipboardMonitor.latestEvent.collectAsStateWithLifecycle()
+    var showFloatingThemeSheet by remember { mutableStateOf(false) }
 
     LaunchedEffect(captureEvent?.timestamp) {
         if (captureEvent != null) {
@@ -158,8 +221,55 @@ private fun MfthNavHost(
         }
     }
 
+    LaunchedEffect(pendingShortcutAction) {
+        when (pendingShortcutAction) {
+            MainActivity.ACTION_OPEN_CLIPBOARD -> {
+                onConsumeShortcutAction()
+                navController.navigate(ClipboardRoute) { launchSingleTop = true }
+            }
+            MainActivity.ACTION_OPEN_WIKI -> {
+                onConsumeShortcutAction()
+                navController.navigate(WikiRoute) { launchSingleTop = true }
+            }
+            MainActivity.ACTION_NEW_PROJECT,
+            MainActivity.ACTION_QUICK_PASTE -> {
+                navController.navigate(HomeRoute) {
+                    launchSingleTop = true
+                    popUpTo(HomeRoute) { inclusive = false }
+                }
+            }
+        }
+    }
+
+    val transitionDuration = if (activePrefs.batterySaverMode) 70 else 220
+
     Box(modifier = Modifier.fillMaxSize()) {
-        NavHost(navController = navController, startDestination = HomeRoute) {
+        NavHost(
+            navController = navController,
+            startDestination = HomeRoute,
+            enterTransition = {
+                if (activePrefs.batterySaverMode) {
+                    fadeIn(animationSpec = tween(transitionDuration))
+                } else {
+                    fadeIn(animationSpec = tween(transitionDuration)) +
+                        slideIntoContainer(AnimatedContentTransitionScope.SlideDirection.Start, tween(transitionDuration)) { it / 12 }
+                }
+            },
+            exitTransition = {
+                fadeOut(animationSpec = tween(transitionDuration))
+            },
+            popEnterTransition = {
+                if (activePrefs.batterySaverMode) {
+                    fadeIn(animationSpec = tween(transitionDuration))
+                } else {
+                    fadeIn(animationSpec = tween(transitionDuration)) +
+                        slideIntoContainer(AnimatedContentTransitionScope.SlideDirection.End, tween(transitionDuration)) { it / 12 }
+                }
+            },
+            popExitTransition = {
+                fadeOut(animationSpec = tween(transitionDuration))
+            },
+        ) {
             composable<HomeRoute> {
                 val vm: HomeViewModel = viewModel(
                     factory = singleArgFactory { HomeViewModel(container) }
@@ -168,12 +278,15 @@ private fun MfthNavHost(
                     viewModel = vm,
                     pendingSharedText = pendingSharedText,
                     onConsumeSharedText = onConsumeSharedText,
+                    pendingShortcutAction = pendingShortcutAction,
+                    onConsumeShortcutAction = onConsumeShortcutAction,
                     onOpenProject = { id -> navController.navigate(ProjectRoute(id)) },
                     onOpenBlock = { projId, blockId -> navController.navigate(BlockEditorRoute(projId, blockId)) },
                     onOpenSettings = { navController.navigate(SettingsRoute) },
                     onOpenTrash = { navController.navigate(TrashRoute) },
                     onOpenProviders = { navController.navigate(ProvidersRoute) },
                     onOpenClipboard = { navController.navigate(ClipboardRoute) },
+                    onOpenWiki = { navController.navigate(WikiRoute) },
                 )
             }
 
@@ -239,6 +352,8 @@ private fun MfthNavHost(
                     onOpenTemplates = { navController.navigate(TemplatesRoute) },
                     onOpenTrash = { navController.navigate(TrashRoute) },
                     onOpenClipboard = { navController.navigate(ClipboardRoute) },
+                    onOpenWiki = { navController.navigate(WikiRoute) },
+                    onOpenAbout = { navController.navigate(AboutRoute) },
                 )
             }
 
@@ -269,6 +384,43 @@ private fun MfthNavHost(
                     onBack = { navController.popBackStack() },
                 )
             }
+
+            composable<WikiRoute> {
+                val vm: WikiViewModel = viewModel(
+                    factory = singleArgFactory { WikiViewModel(container) }
+                )
+                WikiScreen(
+                    viewModel = vm,
+                    onBack = { navController.popBackStack() },
+                    onNavigateTarget = { target ->
+                        when (target) {
+                            WikiTargetRoute.NONE -> Unit
+                            WikiTargetRoute.HOME -> navController.navigate(HomeRoute) { launchSingleTop = true }
+                            WikiTargetRoute.PROVIDERS -> navController.navigate(ProvidersRoute)
+                            WikiTargetRoute.AI_ACTIONS -> navController.navigate(AiActionsRoute)
+                            WikiTargetRoute.CLIPBOARD -> navController.navigate(ClipboardRoute)
+                            WikiTargetRoute.TEMPLATES -> navController.navigate(TemplatesRoute)
+                            WikiTargetRoute.SETTINGS -> navController.navigate(SettingsRoute)
+                            WikiTargetRoute.TRASH -> navController.navigate(TrashRoute)
+                            WikiTargetRoute.ABOUT -> navController.navigate(AboutRoute)
+                        }
+                    },
+                )
+            }
+
+            composable<AboutRoute> {
+                AboutScreen(
+                    onBack = { navController.popBackStack() },
+                    onOpenWiki = { navController.navigate(WikiRoute) },
+                    onReplayTutorial = {
+                        settingsViewModel.setHasSeenOnboarding(false)
+                        navController.navigate(HomeRoute) {
+                            launchSingleTop = true
+                            popUpTo(HomeRoute) { inclusive = false }
+                        }
+                    },
+                )
+            }
         }
 
         ClipboardAutoCapturedBanner(
@@ -284,6 +436,33 @@ private fun MfthNavHost(
                 .statusBarsPadding()
                 .padding(horizontal = 16.dp, vertical = 10.dp),
         )
+
+        if (activePrefs.floatingMenuEnabled && !isOnTypingScreen) {
+            FloatingQuickMenu(
+                batterySaverMode = activePrefs.batterySaverMode,
+                onOpenHome = {
+                    navController.navigate(HomeRoute) {
+                        launchSingleTop = true
+                        popUpTo(HomeRoute) { inclusive = false }
+                    }
+                },
+                onOpenClipboard = { navController.navigate(ClipboardRoute) { launchSingleTop = true } },
+                onOpenProviders = { navController.navigate(ProvidersRoute) { launchSingleTop = true } },
+                onOpenThemes = { showFloatingThemeSheet = true },
+                onOpenWiki = { navController.navigate(WikiRoute) { launchSingleTop = true } },
+                onOpenSettings = { navController.navigate(SettingsRoute) { launchSingleTop = true } },
+            )
+        }
+
+        if (showFloatingThemeSheet) {
+            QuickThemeSheet(
+                currentMode = activePrefs.themeMode,
+                currentPalette = activePrefs.themePalette,
+                onSelectMode = settingsViewModel::setThemeMode,
+                onSelectPalette = settingsViewModel::setThemePalette,
+                onDismiss = { showFloatingThemeSheet = false },
+            )
+        }
     }
 }
 

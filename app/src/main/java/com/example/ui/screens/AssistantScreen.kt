@@ -27,11 +27,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.NoteAdd
 import androidx.compose.material.icons.automirrored.outlined.Send
+import androidx.compose.material.icons.automirrored.outlined.Undo
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Key
-import androidx.compose.material.icons.automirrored.outlined.Undo
+import androidx.compose.material.icons.outlined.StopCircle
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
@@ -40,8 +42,10 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -66,6 +70,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.data.model.AiRoutingMode
 import com.example.data.model.AssistantActionProposal
 import com.example.data.model.ChatMessageEntity
 import com.example.ui.components.AiStatusChip
@@ -74,6 +79,7 @@ import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.OfflineBanner
 import com.example.ui.viewmodel.ProjectViewModel
 import com.example.util.ClipboardHelper
+import com.example.util.SoundFeedbackHelper
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 
@@ -115,7 +121,10 @@ fun AssistantScreen(
         topBar = {
             TopAppBar(
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
+                    IconButton(
+                        onClick = onBack,
+                        modifier = Modifier.testTag("assistant_back_button"),
+                    ) {
                         Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Retour")
                     }
                 },
@@ -130,11 +139,17 @@ fun AssistantScreen(
                     }
                 },
                 actions = {
-                    IconButton(onClick = { showContextDialog = true }) {
+                    IconButton(
+                        onClick = { showContextDialog = true },
+                        modifier = Modifier.testTag("assistant_context_button"),
+                    ) {
                         Icon(Icons.Outlined.Visibility, contentDescription = "Voir le contexte envoyé")
                     }
                     if (state.chatMessages.isNotEmpty()) {
-                        IconButton(onClick = { showClearConfirm = true }) {
+                        IconButton(
+                            onClick = { showClearConfirm = true },
+                            modifier = Modifier.testTag("assistant_clear_button"),
+                        ) {
                             Icon(Icons.Outlined.DeleteOutline, contentDescription = "Effacer la discussion")
                         }
                     }
@@ -251,7 +266,7 @@ fun AssistantScreen(
             LazyRow(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(bottom = 8.dp),
+                    .padding(bottom = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -262,6 +277,22 @@ fun AssistantScreen(
                         onClick = onOpenProviders,
                     )
                 }
+                items(AiRoutingMode.entries, key = { it.name }) { mode ->
+                    FilterChip(
+                        selected = state.prefs.aiRoutingMode == mode,
+                        onClick = { viewModel.setAiRoutingMode(mode) },
+                        label = { Text(mode.labelFr) },
+                    )
+                }
+            }
+
+            LazyRow(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 item {
                     FilledTonalButton(
                         onClick = { showPlanDialog = true },
@@ -277,6 +308,7 @@ fun AssistantScreen(
                     AssistChip(
                         onClick = {
                             if (!state.isAssistantBusy) {
+                                SoundFeedbackHelper.play(context, state.prefs.soundFeedbackEnabled, SoundFeedbackHelper.SoundKind.TAP)
                                 viewModel.sendAssistantMessage(
                                     userText = q,
                                     onErrorRestore = { failed -> if (input.isBlank()) input = failed },
@@ -285,6 +317,66 @@ fun AssistantScreen(
                         },
                         label = { Text(q) },
                     )
+                }
+            }
+
+            if (state.isAssistantBusy) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 8.dp),
+                ) {
+                    Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                text = state.assistantStatusLine.ifBlank { "Génération en cours…" },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.weight(1f),
+                            )
+                            OutlinedButton(
+                                onClick = viewModel::stopAssistantMessage,
+                                modifier = Modifier.testTag("assistant_stop_button"),
+                            ) {
+                                Icon(Icons.Outlined.StopCircle, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Arrêter")
+                            }
+                        }
+                    }
+                }
+            }
+
+            state.assistantFallbackNotice?.let { notice ->
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.tertiaryContainer,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 8.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = notice,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onTertiaryContainer,
+                            modifier = Modifier.weight(1f),
+                        )
+                        IconButton(onClick = viewModel::dismissFallbackNotice) {
+                            Icon(Icons.Outlined.Close, contentDescription = "Fermer l'avis de bascule", modifier = Modifier.size(18.dp))
+                        }
+                    }
                 }
             }
 
@@ -302,8 +394,17 @@ fun AssistantScreen(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onErrorContainer,
                         )
-                        if (err.contains("Aucun modèle", true) || err.contains("clé API", true)) {
-                            OutlinedButton(onClick = onOpenProviders) {
+                        if (
+                            err.contains("Aucun modèle", true) ||
+                            err.contains("clé API", true) ||
+                            err.contains("Mode B", true) ||
+                            err.contains("local", true) ||
+                            err.contains("hors ligne", true)
+                        ) {
+                            OutlinedButton(
+                                onClick = onOpenProviders,
+                                modifier = Modifier.testTag("assistant_open_providers_button"),
+                            ) {
                                 Icon(Icons.Outlined.Key, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text("Ouvrir les fournisseurs IA")
@@ -337,16 +438,24 @@ fun AssistantScreen(
                             msg = msg,
                             json = json,
                             onCopy = { text ->
-                                ClipboardHelper.copyText(context, "Assistant IA", text, vibrate = state.prefs.vibrateOnCopy)
+                                ClipboardHelper.copyText(
+                                    context,
+                                    "Assistant IA",
+                                    text,
+                                    vibrate = state.prefs.vibrateOnCopy,
+                                    playSound = state.prefs.soundFeedbackEnabled,
+                                )
                                 scope.launch { snackbarHostState.showSnackbar("Réponse copiée.") }
                             },
                             onSaveBlock = { text ->
                                 viewModel.createBlockFromAssistant("Réponse Assistant IA", text) { info ->
+                                    SoundFeedbackHelper.play(context, state.prefs.soundFeedbackEnabled, SoundFeedbackHelper.SoundKind.SUCCESS)
                                     scope.launch { snackbarHostState.showSnackbar(info) }
                                 }
                             },
                             onApply = { chosen ->
                                 viewModel.applyAssistantProposals(msg.id, chosen) { info ->
+                                    SoundFeedbackHelper.play(context, state.prefs.soundFeedbackEnabled, SoundFeedbackHelper.SoundKind.SUCCESS)
                                     scope.launch { snackbarHostState.showSnackbar(info) }
                                 }
                             },
@@ -389,6 +498,7 @@ fun AssistantScreen(
                         )
                     },
                     enabled = sentence.isNotBlank(),
+                    modifier = Modifier.testTag("assistant_plan_confirm_button"),
                 ) { Text("Proposer") }
             },
             dismissButton = { TextButton(onClick = { showPlanDialog = false }) { Text("Annuler") } },
@@ -396,19 +506,39 @@ fun AssistantScreen(
     }
 
     if (showContextDialog) {
+        val ctxPreview = state.lastUsedContextPreview
         AlertDialog(
             onDismissRequest = { showContextDialog = false },
             title = { Text("Contexte envoyé à l'IA") },
             text = {
                 Text(
-                    text = state.lastUsedContextPreview.ifBlank {
+                    text = ctxPreview.ifBlank {
                         "Aucun appel effectué pour l'instant. Lors du prochain message, les rubriques et blocs valides/à vérifier seront transmis."
                     },
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.verticalScroll(rememberScrollState()),
                 )
             },
-            confirmButton = { TextButton(onClick = { showContextDialog = false }) { Text("Fermer") } },
+            confirmButton = {
+                TextButton(onClick = { showContextDialog = false }) { Text("Fermer") }
+            },
+            dismissButton = if (ctxPreview.isNotBlank()) {
+                {
+                    TextButton(
+                        onClick = {
+                            ClipboardHelper.copyText(
+                                context,
+                                "Contexte IA",
+                                ctxPreview,
+                                vibrate = state.prefs.vibrateOnCopy,
+                                playSound = state.prefs.soundFeedbackEnabled,
+                            )
+                            scope.launch { snackbarHostState.showSnackbar("Contexte copié.") }
+                        },
+                        modifier = Modifier.testTag("assistant_copy_context_button"),
+                    ) { Text("Copier") }
+                }
+            } else null,
         )
     }
 

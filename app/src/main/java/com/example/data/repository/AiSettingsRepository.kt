@@ -98,6 +98,10 @@ class AiSettingsRepository(
         aiDao.upsertAction(action)
     }
 
+    suspend fun saveActions(actions: List<AiActionEntity>) {
+        aiDao.upsertActions(actions)
+    }
+
     suspend fun deleteAction(actionId: String) {
         aiDao.deleteActionById(actionId)
     }

@@ -7,15 +7,19 @@ import com.example.data.model.AiActionEntity
 import com.example.data.model.AiActionSlot
 import com.example.data.model.AiModelEntity
 import com.example.data.model.AiProviderEntity
+import com.example.data.model.AiRoutingMode
 import com.example.data.model.BlockEntity
 import com.example.data.model.DiscoverModelsResult
 import com.example.data.model.DiscoveredModel
+import com.example.data.model.LocalServerDetection
 import com.example.data.model.ProjectTemplateEntity
 import com.example.data.model.ProviderType
+import com.example.data.model.TextScaleOption
 import com.example.data.model.ThemeMode
 import com.example.data.model.ThemePalette
 import com.example.data.prefs.UserPrefs
 import com.example.data.security.CryptoManager
+import com.example.util.AppErrorLog
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -39,8 +43,13 @@ data class SettingsUiState(
     val testingModelId: String? = null,
     val isTestingChain: Boolean = false,
     val chainTestSummary: String? = null,
+    val isScanningLocal: Boolean = false,
+    val localServers: List<LocalServerDetection> = emptyList(),
+    val testingLocalPort: Int? = null,
+    val localServerTestResults: Map<Int, Pair<Boolean, String>> = emptyMap(),
     val isOnline: Boolean = true,
     val clipboardCount: Int = 0,
+    val errorLogCount: Int = 0,
     val statusMessage: String? = null,
 )
 
@@ -52,20 +61,60 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
     private val testingModelId = MutableStateFlow<String?>(null)
     private val isTestingChain = MutableStateFlow(false)
     private val chainTestSummary = MutableStateFlow<String?>(null)
+    private val isScanningLocal = MutableStateFlow(false)
+    private val localServers = MutableStateFlow<List<LocalServerDetection>>(emptyList())
+    private val testingLocalPort = MutableStateFlow<Int?>(null)
+    private val localServerTestResults = MutableStateFlow<Map<Int, Pair<Boolean, String>>>(emptyMap())
     private val statusMessage = MutableStateFlow<String?>(null)
+
+    private val localScanFlow = combine(
+        isScanningLocal,
+        localServers,
+        testingLocalPort,
+        localServerTestResults,
+        AppErrorLog.entries,
+    ) { scanning, servers, testPort, testResults, errors ->
+        LocalScanBundle(scanning, servers, testPort, testResults, errors.size)
+    }
+
+    private data class LocalScanBundle(
+        val scanning: Boolean,
+        val servers: List<LocalServerDetection>,
+        val testingPort: Int?,
+        val testResults: Map<Int, Pair<Boolean, String>>,
+        val errorCount: Int,
+    )
 
     private val chainFlow = combine(
         isTestingChain,
         chainTestSummary,
         container.networkMonitor.isOnlineFlow,
         container.clipboardRepository.activeCount,
-    ) { testing, sum, online, clipCount -> ChainMeta(testing, sum, online, clipCount) }
+        localScanFlow,
+    ) { testing, sum, online, clipCount, local ->
+        ChainMeta(
+            testing = testing,
+            summary = sum,
+            online = online,
+            clipboardCount = clipCount,
+            isScanningLocal = local.scanning,
+            localServers = local.servers,
+            testingLocalPort = local.testingPort,
+            localServerTestResults = local.testResults,
+            errorLogCount = local.errorCount,
+        )
+    }
 
     private data class ChainMeta(
         val testing: Boolean,
         val summary: String?,
         val online: Boolean,
         val clipboardCount: Int,
+        val isScanningLocal: Boolean,
+        val localServers: List<LocalServerDetection>,
+        val testingLocalPort: Int?,
+        val localServerTestResults: Map<Int, Pair<Boolean, String>>,
+        val errorLogCount: Int,
     )
 
     val uiState: StateFlow<SettingsUiState> = combine(
@@ -99,8 +148,13 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
             statusMessage = extra.meta.msg,
             isTestingChain = extra.meta.chain.testing,
             chainTestSummary = extra.meta.chain.summary,
+            isScanningLocal = extra.meta.chain.isScanningLocal,
+            localServers = extra.meta.chain.localServers,
+            testingLocalPort = extra.meta.chain.testingLocalPort,
+            localServerTestResults = extra.meta.chain.localServerTestResults,
             isOnline = extra.meta.chain.online,
             clipboardCount = extra.meta.chain.clipboardCount,
+            errorLogCount = extra.meta.chain.errorLogCount,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), SettingsUiState())
 
@@ -124,11 +178,270 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
 
     fun setThemeMode(mode: ThemeMode) { viewModelScope.launch { container.prefs.setThemeMode(mode) } }
     fun setThemePalette(palette: ThemePalette) { viewModelScope.launch { container.prefs.setThemePalette(palette) } }
+    fun setTextScale(scale: TextScaleOption) { viewModelScope.launch { container.prefs.setTextScale(scale) } }
+    fun setBatterySaverMode(enabled: Boolean) { viewModelScope.launch { container.prefs.setBatterySaverMode(enabled) } }
+    fun setFloatingMenuEnabled(enabled: Boolean) { viewModelScope.launch { container.prefs.setFloatingMenuEnabled(enabled) } }
+    fun setHasSeenOnboarding(seen: Boolean) { viewModelScope.launch { container.prefs.setHasSeenOnboarding(seen) } }
     fun setAutoMarkSent(enabled: Boolean) { viewModelScope.launch { container.prefs.setAutoMarkSentOnCopy(enabled) } }
     fun setVibrateOnCopy(enabled: Boolean) { viewModelScope.launch { container.prefs.setVibrateOnCopy(enabled) } }
+    fun setSoundFeedbackEnabled(enabled: Boolean) { viewModelScope.launch { container.prefs.setSoundFeedbackEnabled(enabled) } }
     fun setTimeoutSec(sec: Int) { viewModelScope.launch { container.prefs.setTimeoutSec(sec) } }
     fun setAiTemperature(temp: Float) { viewModelScope.launch { container.prefs.setAiTemperature(temp) } }
     fun setAiMaxTokens(tokens: Int) { viewModelScope.launch { container.prefs.setAiMaxTokens(tokens) } }
+    fun setAiRoutingMode(mode: AiRoutingMode) { viewModelScope.launch { container.prefs.setAiRoutingMode(mode) } }
+
+    fun activateSingleProvider(providerId: String?) {
+        viewModelScope.launch {
+            val all = uiState.value.providers
+            all.forEach { p ->
+                val shouldEnable = providerId == null || p.id == providerId
+                if (p.isEnabled != shouldEnable) {
+                    container.aiSettingsRepository.saveProvider(
+                        id = p.id,
+                        name = p.name,
+                        type = p.type,
+                        baseUrl = p.baseUrl,
+                        plainApiKey = null,
+                        customHeadersJson = p.customHeadersJson,
+                        isEnabled = shouldEnable,
+                    )
+                }
+            }
+            val label = if (providerId == null) {
+                "Tous les profils IA activés (secours auto)."
+            } else {
+                val chosen = all.firstOrNull { it.id == providerId }?.name ?: "Profil"
+                "Profil actif : $chosen"
+            }
+            statusMessage.value = label
+        }
+    }
+
+    fun toggleQuickAction(actionId: String) {
+        viewModelScope.launch {
+            val current = uiState.value.prefs.enabledQuickActionIds.toMutableList()
+            if (actionId in current) {
+                if (current.size > 1) current.remove(actionId)
+            } else {
+                current.add(actionId)
+            }
+            container.prefs.setEnabledQuickActions(current)
+        }
+    }
+
+    fun moveQuickAction(actionId: String, direction: Int) {
+        viewModelScope.launch {
+            val current = uiState.value.prefs.enabledQuickActionIds.toMutableList()
+            val idx = current.indexOf(actionId)
+            val target = idx + direction
+            if (idx >= 0 && target in current.indices) {
+                val item = current.removeAt(idx)
+                current.add(target, item)
+                container.prefs.setEnabledQuickActions(current)
+            }
+        }
+    }
+
+    fun resetQuickActions() {
+        viewModelScope.launch {
+            container.prefs.setEnabledQuickActions(com.example.data.model.HomeQuickAction.DEFAULT_ORDER)
+        }
+    }
+
+    fun toggleFavoriteAction(actionId: String) {
+        viewModelScope.launch { container.prefs.toggleFavoriteAction(actionId) }
+    }
+
+    fun toggleFavoriteTemplate(templateId: String) {
+        viewModelScope.launch { container.prefs.toggleFavoriteTemplate(templateId) }
+    }
+
+    fun toggleFavoritePromptPreset(presetId: String) {
+        viewModelScope.launch { container.prefs.toggleFavoritePromptPreset(presetId) }
+    }
+
+    fun savePromptPreset(
+        id: String?,
+        title: String,
+        description: String,
+        content: String,
+        category: com.example.data.model.PromptPresetCategory,
+    ) {
+        val cleanTitle = title.trim()
+        val cleanContent = content.trim()
+        if (cleanTitle.isEmpty() || cleanContent.isEmpty()) return
+        viewModelScope.launch {
+            val current = uiState.value.prefs.userPromptPresets.toMutableList()
+            val builtInIds = com.example.data.db.SeedData.defaultPromptPresets.map { it.id }.toSet()
+            val existingIdx = if (id != null && id !in builtInIds) current.indexOfFirst { it.id == id } else -1
+            if (existingIdx >= 0) {
+                current[existingIdx] = current[existingIdx].copy(
+                    title = cleanTitle,
+                    description = description.trim(),
+                    content = cleanContent,
+                    category = category,
+                )
+            } else {
+                val created = com.example.data.model.PromptPreset(
+                    id = "pre_user_${UUID.randomUUID()}",
+                    title = cleanTitle,
+                    description = description.trim(),
+                    content = cleanContent,
+                    category = category,
+                    isBuiltIn = false,
+                )
+                current.add(0, created)
+            }
+            container.prefs.setUserPromptPresets(current)
+            statusMessage.value = "Preset « $cleanTitle » enregistré."
+        }
+    }
+
+    fun duplicatePromptPreset(preset: com.example.data.model.PromptPreset) {
+        viewModelScope.launch {
+            val current = uiState.value.prefs.userPromptPresets.toMutableList()
+            val copy = preset.copy(
+                id = "pre_user_${UUID.randomUUID()}",
+                title = "${preset.title} (perso)",
+                isBuiltIn = false,
+            )
+            current.add(0, copy)
+            container.prefs.setUserPromptPresets(current)
+            statusMessage.value = "Preset dupliqué."
+        }
+    }
+
+    fun deletePromptPreset(presetId: String) {
+        viewModelScope.launch {
+            val next = uiState.value.prefs.userPromptPresets.filterNot { it.id == presetId }
+            container.prefs.setUserPromptPresets(next)
+            statusMessage.value = "Preset supprimé."
+        }
+    }
+
+    fun exportPromptPresetsJson(): String {
+        val all = com.example.data.db.SeedData.defaultPromptPresets + uiState.value.prefs.userPromptPresets
+        return json.encodeToString(all)
+    }
+
+    fun importPromptPresetsJson(rawJson: String, onDone: (String) -> Unit) {
+        viewModelScope.launch {
+            val res = runCatching {
+                val incoming = json.decodeFromString<List<com.example.data.model.PromptPreset>>(rawJson.trim())
+                val builtInIds = com.example.data.db.SeedData.defaultPromptPresets.map { it.id }.toSet()
+                val merged = com.example.data.repository.BackupRepository.mergePromptPresetsWithoutDuplicates(
+                    existing = com.example.data.db.SeedData.defaultPromptPresets + uiState.value.prefs.userPromptPresets,
+                    incoming = incoming,
+                ).filter { !it.isBuiltIn && it.id !in builtInIds }
+                container.prefs.setUserPromptPresets(merged)
+                "${incoming.size} preset(s) analysé(s), bibliothèque fusionnée sans doublon."
+            }
+            val msg = res.getOrElse { "JSON invalide pour les presets." }
+            statusMessage.value = msg
+            onDone(msg)
+        }
+    }
+
+    fun exportActionsJson(): String = json.encodeToString(uiState.value.actions)
+
+    fun importActionsJson(rawJson: String, onDone: (String) -> Unit) {
+        viewModelScope.launch {
+            val res = runCatching {
+                val incoming = json.decodeFromString<List<AiActionEntity>>(rawJson.trim())
+                val merged = com.example.data.repository.BackupRepository.mergeActionsWithoutDuplicates(
+                    existing = uiState.value.actions,
+                    incoming = incoming,
+                )
+                if (merged.isNotEmpty()) {
+                    container.aiSettingsRepository.saveActions(merged)
+                }
+                "${merged.size} nouvelle(s) action(s) IA importée(s) sans doublon."
+            }
+            val msg = res.getOrElse { "JSON invalide pour les actions IA." }
+            statusMessage.value = msg
+            onDone(msg)
+        }
+    }
+
+    fun exportTemplatesJson(): String = json.encodeToString(uiState.value.templates)
+
+    fun importTemplatesJson(rawJson: String, onDone: (String) -> Unit) {
+        viewModelScope.launch {
+            val res = runCatching {
+                val incoming = json.decodeFromString<List<ProjectTemplateEntity>>(rawJson.trim())
+                val merged = com.example.data.repository.BackupRepository.mergeTemplatesWithoutDuplicates(
+                    existing = uiState.value.templates,
+                    incoming = incoming,
+                )
+                merged.forEach { container.plannerRepository.saveTemplate(it.copy(isBuiltIn = false)) }
+                "${merged.size} nouveau(x) modèle(s) importé(s) sans doublon."
+            }
+            val msg = res.getOrElse { "JSON invalide pour les modèles de projet." }
+            statusMessage.value = msg
+            onDone(msg)
+        }
+    }
+
+    fun saveCustomSystemPrompts(assistant: String, finalPrompt: String, split: String) {
+        viewModelScope.launch {
+            container.prefs.setCustomSystemPrompts(assistant, finalPrompt, split)
+            statusMessage.value = "Prompts système enregistrés."
+        }
+    }
+
+    fun scanLocalServers(host: String, customPortText: String) {
+        val port = customPortText.trim().toIntOrNull()?.takeIf { it in 1..65535 }
+        isScanningLocal.value = true
+        viewModelScope.launch {
+            val found = container.aiClient.scanLocalServers(host, port)
+            localServers.value = found
+            isScanningLocal.value = false
+            val runningCount = found.count { it.isRunning }
+            statusMessage.value = if (runningCount > 0) {
+                "$runningCount serveur(s) local(aux) détecté(s) !"
+            } else {
+                "Aucun serveur local détecté sur ${host.ifBlank { "127.0.0.1" }}."
+            }
+        }
+    }
+
+    fun testDetectedLocalServer(server: LocalServerDetection) {
+        testingLocalPort.value = server.port
+        viewModelScope.launch {
+            val result = container.aiClient.quickTestLocalServer(server)
+            localServerTestResults.value = localServerTestResults.value + (server.port to result)
+            testingLocalPort.value = null
+            statusMessage.value = "${server.label} (:${server.port}) : ${result.second}"
+        }
+    }
+
+    fun addDetectedLocalServer(server: LocalServerDetection) {
+        viewModelScope.launch {
+            val existing = uiState.value.providers.firstOrNull {
+                it.baseUrl.equals(server.baseUrl, ignoreCase = true)
+            }
+            val saved = existing ?: container.aiSettingsRepository.saveProvider(
+                id = null,
+                name = "${server.label} (Mode B)",
+                type = ProviderType.OPENAI_COMPATIBLE,
+                baseUrl = server.baseUrl,
+                plainApiKey = "",
+                customHeadersJson = "{}",
+                isEnabled = true,
+            )
+            if (server.models.isNotEmpty()) {
+                container.aiSettingsRepository.addModels(
+                    providerId = saved.id,
+                    items = server.models.map { it.modelId to it.displayName },
+                )
+            }
+            statusMessage.value = if (server.models.isNotEmpty()) {
+                "${saved.name} prêt avec ${server.models.size} modèle(s)."
+            } else {
+                "${saved.name} ajouté. Ajoutez un modèle si nécessaire."
+            }
+        }
+    }
 
     fun setPreferredModel(slot: AiActionSlot, modelId: String?) {
         viewModelScope.launch { container.prefs.setPreferredModel(slot, modelId) }

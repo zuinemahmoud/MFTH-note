@@ -29,6 +29,7 @@ data class HomeUiState(
     val isOnline: Boolean = true,
     val activeModelCount: Int = 0,
     val prefs: UserPrefs = UserPrefs(),
+    val isLoaded: Boolean = false,
 )
 
 class HomeViewModel(private val container: AppContainer) : ViewModel() {
@@ -91,6 +92,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
             activeModelCount = meta.activeModelCount,
             prefs = meta.prefs,
             clipboardCount = meta.clipboardCount,
+            isLoaded = true,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), HomeUiState())
 
@@ -103,6 +105,37 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
 
     fun setThemePalette(palette: ThemePalette) {
         viewModelScope.launch { container.prefs.setThemePalette(palette) }
+    }
+
+    fun toggleQuickAction(actionId: String) {
+        viewModelScope.launch {
+            val current = uiState.value.prefs.enabledQuickActionIds.toMutableList()
+            if (actionId in current) {
+                if (current.size > 1) current.remove(actionId)
+            } else {
+                current.add(actionId)
+            }
+            container.prefs.setEnabledQuickActions(current)
+        }
+    }
+
+    fun moveQuickAction(actionId: String, direction: Int) {
+        viewModelScope.launch {
+            val current = uiState.value.prefs.enabledQuickActionIds.toMutableList()
+            val idx = current.indexOf(actionId)
+            val target = idx + direction
+            if (idx >= 0 && target in current.indices) {
+                val item = current.removeAt(idx)
+                current.add(target, item)
+                container.prefs.setEnabledQuickActions(current)
+            }
+        }
+    }
+
+    fun resetQuickActions() {
+        viewModelScope.launch {
+            container.prefs.setEnabledQuickActions(com.example.data.model.HomeQuickAction.DEFAULT_ORDER)
+        }
     }
 
     fun createProject(
@@ -147,12 +180,14 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
     fun quickPasteIntoProject(projectId: String, text: String, onDone: (Boolean) -> Unit) {
         viewModelScope.launch {
             val dup = container.plannerRepository.checkDuplicateContent(projectId, text)
+            val info = com.example.util.ClipboardClassifier.classify(text)
             container.plannerRepository.createBlock(
                 projectId = projectId,
                 sectionId = null,
-                title = "",
+                title = info.title,
                 content = text,
-                type = BlockType.NOTE,
+                type = info.category.suggestedBlockType,
+                tags = info.autoTags,
                 isCollapsed = false,
             )
             onDone(dup)

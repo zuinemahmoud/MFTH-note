@@ -22,13 +22,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.DriveFileMove
 import androidx.compose.material.icons.outlined.ArrowDownward
 import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.DriveFileMove
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
@@ -81,6 +81,7 @@ fun BlockCard(
     onMoveDown: () -> Unit,
     canMoveUp: Boolean,
     canMoveDown: Boolean,
+    reduceAnimations: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val borderColor = when {
@@ -241,12 +242,74 @@ fun BlockCard(
                 }
 
                 // Mode agrandi : texte sélectionnable complet + tags + barre d'actions
-                AnimatedVisibility(visible = !block.isCollapsed) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 10.dp),
-                    ) {
+                if (reduceAnimations) {
+                    if (!block.isCollapsed) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 10.dp),
+                        ) {
+                            BlockExpandedContent(
+                                block = block,
+                                onEdit = onEdit,
+                                onAi = onAi,
+                                onDuplicate = onDuplicate,
+                                onMove = onMove,
+                                onShare = onShare,
+                                onTogglePin = onTogglePin,
+                                onMoveUp = onMoveUp,
+                                onMoveDown = onMoveDown,
+                                canMoveUp = canMoveUp,
+                                canMoveDown = canMoveDown,
+                                onDelete = onDelete,
+                            )
+                        }
+                    }
+                } else {
+                    AnimatedVisibility(visible = !block.isCollapsed) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 10.dp),
+                        ) {
+                            BlockExpandedContent(
+                                block = block,
+                                onEdit = onEdit,
+                                onAi = onAi,
+                                onDuplicate = onDuplicate,
+                                onMove = onMove,
+                                onShare = onShare,
+                                onTogglePin = onTogglePin,
+                                onMoveUp = onMoveUp,
+                                onMoveDown = onMoveDown,
+                                canMoveUp = canMoveUp,
+                                canMoveDown = canMoveDown,
+                                onDelete = onDelete,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun BlockExpandedContent(
+    block: BlockEntity,
+    onEdit: () -> Unit,
+    onAi: () -> Unit,
+    onDuplicate: () -> Unit,
+    onMove: () -> Unit,
+    onShare: () -> Unit,
+    onTogglePin: () -> Unit,
+    onMoveUp: () -> Unit,
+    onMoveDown: () -> Unit,
+    canMoveUp: Boolean,
+    canMoveDown: Boolean,
+    onDelete: () -> Unit,
+) {
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                         Spacer(modifier = Modifier.height(10.dp))
 
@@ -317,7 +380,7 @@ fun BlockCard(
                                 Icon(Icons.Outlined.FileCopy, contentDescription = "Dupliquer", modifier = Modifier.size(19.dp))
                             }
                             IconButton(onClick = onMove) {
-                                Icon(Icons.Outlined.DriveFileMove, contentDescription = "Déplacer", modifier = Modifier.size(20.dp))
+                                Icon(Icons.AutoMirrored.Outlined.DriveFileMove, contentDescription = "Déplacer", modifier = Modifier.size(20.dp))
                             }
                             IconButton(onClick = onShare) {
                                 Icon(Icons.Outlined.Share, contentDescription = "Partager", modifier = Modifier.size(19.dp))
@@ -349,9 +412,4 @@ fun BlockCard(
                                 )
                             }
                         }
-                    }
-                }
-            }
-        }
-    }
 }

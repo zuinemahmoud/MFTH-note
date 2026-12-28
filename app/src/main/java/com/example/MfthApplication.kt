@@ -35,6 +35,7 @@ class AppContainer(application: Application) {
         templateDao = database.templateDao(),
         chatDao = database.chatDao(),
         clipboardDao = database.clipboardDao(),
+        prefs = prefs,
     )
     val clipboardRepository = com.example.data.repository.ClipboardRepository(
         clipboardDao = database.clipboardDao(),
@@ -52,11 +53,16 @@ class AppContainer(application: Application) {
 
     init {
         appScope.launch {
-            if (database.templateDao().count() == 0) {
-                database.templateDao().upsertAll(SeedData.defaultTemplates)
+            val existingTplIds = database.templateDao().getAllOnce().map { it.id }.toSet()
+            val missingTpls = SeedData.defaultTemplates.filter { it.id !in existingTplIds }
+            if (missingTpls.isNotEmpty()) {
+                database.templateDao().upsertAll(missingTpls)
             }
-            if (database.aiDao().countActions() == 0) {
-                database.aiDao().upsertActions(SeedData.defaultActions)
+
+            val existingActionIds = database.aiDao().getActionsOnce().map { it.id }.toSet()
+            val missingActions = SeedData.defaultActions.filter { it.id !in existingActionIds }
+            if (missingActions.isNotEmpty()) {
+                database.aiDao().upsertActions(missingActions)
             }
         }
     }

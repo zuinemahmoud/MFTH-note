@@ -76,6 +76,7 @@ data class AiStreamUiState(
     val isFinalPrompt: Boolean = false,
     val isUpdateMode: Boolean = false,
     val finalPromptLengthLabel: String = "",
+    val fallbackNotice: String? = null,
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -158,6 +159,13 @@ fun AiStreamBottomSheet(
                             text = state.statusLine,
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    state.fallbackNotice?.let { notice ->
+                        Text(
+                            text = notice,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.tertiary,
                         )
                     }
                 }

@@ -8,13 +8,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.HelpOutline
+import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.outlined.Cancel
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.EditNote
-import androidx.compose.material.icons.outlined.HelpOutline
 import androidx.compose.material.icons.outlined.HourglassTop
 import androidx.compose.material.icons.outlined.RadioButtonUnchecked
-import androidx.compose.material.icons.outlined.Send
 import androidx.compose.material.icons.outlined.TaskAlt
 import androidx.compose.material.icons.outlined.Upcoming
 import androidx.compose.material3.Icon
@@ -90,7 +90,7 @@ fun SendStatusPill(
 ) {
     val colors = MfthThemeTokens.status
     val pair = if (status == SendStatus.SENT) colors.sent else colors.neutral
-    val icon = if (status == SendStatus.SENT) Icons.Outlined.Send else Icons.Outlined.Upcoming
+    val icon = if (status == SendStatus.SENT) Icons.AutoMirrored.Outlined.Send else Icons.Outlined.Upcoming
     val label = if (status == SendStatus.SENT && !compact) {
         buildString {
             append("Envoyé")
@@ -121,7 +121,7 @@ fun ValidityStatusPill(
     val (pair, icon) = when (status) {
         ValidityStatus.VALID -> colors.valid to Icons.Outlined.CheckCircle
         ValidityStatus.INVALID -> colors.invalid to Icons.Outlined.Cancel
-        ValidityStatus.TO_VERIFY -> colors.toVerify to Icons.Outlined.HelpOutline
+        ValidityStatus.TO_VERIFY -> colors.toVerify to Icons.AutoMirrored.Outlined.HelpOutline
     }
     StatusPill(
         label = status.labelFr,

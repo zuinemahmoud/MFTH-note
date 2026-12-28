@@ -29,11 +29,14 @@ import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.CloudDownload
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.Radar
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.outlined.WarningAmber
@@ -76,6 +79,7 @@ import com.example.data.ai.UrlUtils
 import com.example.data.model.AiActionSlot
 import com.example.data.model.AiModelEntity
 import com.example.data.model.AiProviderEntity
+import com.example.data.model.AiRoutingMode
 import com.example.data.model.ProviderPresets
 import com.example.data.model.ProviderType
 import com.example.ui.components.ConfirmDangerDialog
@@ -99,6 +103,9 @@ fun ProvidersScreen(
     var modelToDelete by remember { mutableStateOf<AiModelEntity?>(null) }
     var manualModelFor by remember { mutableStateOf<AiProviderEntity?>(null) }
     var modelSearch by remember { mutableStateOf("") }
+    var localHostInput by remember { mutableStateOf("127.0.0.1") }
+    var localPortInput by remember { mutableStateOf("") }
+    var showSystemPromptsDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(state.statusMessage) {
         state.statusMessage?.let {
@@ -112,7 +119,7 @@ fun ProvidersScreen(
         topBar = {
             TopAppBar(
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
+                    IconButton(onClick = onBack, modifier = Modifier.testTag("providers_back_button")) {
                         Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Retour")
                     }
                 },
@@ -157,6 +164,204 @@ fun ProvidersScreen(
                             text = "Vos clés API sont chiffrées via Android Keystore (AES-GCM), masquées à l'écran et exclues de tout export ou sauvegarde.",
                             style = MaterialTheme.typography.bodySmall,
                         )
+                    }
+                }
+            }
+
+            // Sélecteur Mode A (API perso) / Mode B (Modèles locaux) + Bascule automatique
+            item {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text("Mode IA (API perso vs Modèles locaux)", style = MaterialTheme.typography.titleSmall)
+                            TextButton(
+                                onClick = { showSystemPromptsDialog = true },
+                                modifier = Modifier.testTag("system_prompts_button"),
+                            ) {
+                                Icon(Icons.Outlined.Tune, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Prompts")
+                            }
+                        }
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            AiRoutingMode.entries.forEach { mode ->
+                                FilterChip(
+                                    selected = state.prefs.aiRoutingMode == mode,
+                                    onClick = { viewModel.setAiRoutingMode(mode) },
+                                    label = { Text(mode.labelFr) },
+                                    modifier = Modifier.testTag("routing_mode_${mode.name.lowercase()}"),
+                                )
+                            }
+                        }
+                        Text(
+                            text = state.prefs.aiRoutingMode.subtitleFr,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        if (state.providers.size > 1) {
+                            HorizontalDivider()
+                            Text("Profil actif en un geste", style = MaterialTheme.typography.labelLarge)
+                            val allEnabled = state.providers.all { it.isEnabled }
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                FilterChip(
+                                    selected = allEnabled,
+                                    onClick = { viewModel.activateSingleProvider(null) },
+                                    label = { Text("Tous (secours auto)") },
+                                )
+                                state.providers.forEach { p ->
+                                    val isSolo = p.isEnabled && !allEnabled && state.providers.count { it.isEnabled } == 1
+                                    val tag = if (UrlUtils.isLocalEndpoint(p.baseUrl)) "B" else "A"
+                                    FilterChip(
+                                        selected = isSolo,
+                                        onClick = { viewModel.activateSingleProvider(p.id) },
+                                        label = { Text("${p.name} ($tag)") },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Mode B : Détection automatique des serveurs locaux sur le téléphone / LAN
+            item {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Icon(Icons.Outlined.Dns, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Mode B — Détection de serveurs locaux", style = MaterialTheme.typography.titleSmall)
+                                Text(
+                                    "Détecte Ollama (11434), LM Studio (1234), llama.cpp (8080), vLLM (8000) ou un port dédié.",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            OutlinedTextField(
+                                value = localHostInput,
+                                onValueChange = { localHostInput = it },
+                                label = { Text("Hôte / IP") },
+                                singleLine = true,
+                                modifier = Modifier.weight(1.4f),
+                            )
+                            OutlinedTextField(
+                                value = localPortInput,
+                                onValueChange = { localPortInput = it.filter { ch -> ch.isDigit() }.take(5) },
+                                label = { Text("Port") },
+                                placeholder = { Text("auto") },
+                                singleLine = true,
+                                modifier = Modifier.weight(0.9f),
+                            )
+                        }
+                        Button(
+                            onClick = { viewModel.scanLocalServers(localHostInput, localPortInput) },
+                            enabled = !state.isScanningLocal,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("scan_local_servers_button"),
+                        ) {
+                            if (state.isScanningLocal) {
+                                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Analyse des ports locaux…")
+                            } else {
+                                Icon(Icons.Outlined.Radar, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Scanner les serveurs locaux")
+                            }
+                        }
+                        if (state.localServers.isNotEmpty()) {
+                            HorizontalDivider()
+                            val running = state.localServers.filter { it.isRunning }
+                            val stopped = state.localServers.filter { !it.isRunning }
+                            Text(
+                                text = "${running.size} en marche · ${stopped.size} arrêté(s)",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            state.localServers.forEach { srv ->
+                                val isTestingThis = state.testingLocalPort == srv.port
+                                val testRes = state.localServerTestResults[srv.port]
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = if (srv.isRunning) MfthThemeTokens.status.valid.container.copy(alpha = 0.65f)
+                                    else MaterialTheme.colorScheme.surfaceContainerLow,
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                    Text("${srv.label} (:${srv.port})", style = MaterialTheme.typography.titleSmall)
+                                                    Surface(
+                                                        shape = RoundedCornerShape(6.dp),
+                                                        color = if (srv.isRunning) MfthThemeTokens.status.valid.content.copy(alpha = 0.16f)
+                                                        else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                                                    ) {
+                                                        Text(
+                                                            text = if (srv.isRunning) "En marche" else "Arrêté",
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = if (srv.isRunning) MfthThemeTokens.status.valid.content else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                                        )
+                                                    }
+                                                }
+                                                Text(
+                                                    text = srv.statusDetail,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = if (srv.isRunning) MfthThemeTokens.status.valid.content else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                )
+                                            }
+                                            OutlinedButton(
+                                                onClick = { viewModel.testDetectedLocalServer(srv) },
+                                                enabled = !isTestingThis,
+                                            ) {
+                                                if (isTestingThis) {
+                                                    CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
+                                                } else {
+                                                    Text("Tester")
+                                                }
+                                            }
+                                            if (srv.isRunning) {
+                                                FilledTonalButton(onClick = { viewModel.addDetectedLocalServer(srv) }) {
+                                                    Text("Ajouter")
+                                                }
+                                            }
+                                        }
+                                        testRes?.let { (ok, msg) ->
+                                            Text(
+                                                text = msg,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = if (ok) MfthThemeTokens.status.valid.content else MfthThemeTokens.status.invalid.content,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -619,6 +824,109 @@ fun ProvidersScreen(
             },
             confirmButton = {
                 TextButton(onClick = viewModel::clearChainSummary) { Text("Fermer") }
+            },
+        )
+    }
+
+    if (showSystemPromptsDialog) {
+        var assistPrompt by remember(state.prefs.customSystemAssistant) { mutableStateOf(state.prefs.customSystemAssistant) }
+        var finalPrompt by remember(state.prefs.customSystemFinalPrompt) { mutableStateOf(state.prefs.customSystemFinalPrompt) }
+        var splitPrompt by remember(state.prefs.customSystemSplit) { mutableStateOf(state.prefs.customSystemSplit) }
+
+        AlertDialog(
+            onDismissRequest = { showSystemPromptsDialog = false },
+            title = { Text("Prompts système personnalisés") },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text(
+                        "Laissez un champ vide pour utiliser le prompt intégré optimisé.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FilterChip(
+                            selected = false,
+                            onClick = {
+                                assistPrompt = "Sois direct, concis, oriente chaque réponse vers des actions concrètes et liste les risques."
+                                finalPrompt = "Rédige un cahier des charges exécutable et ultra-structuré en français sans perdre aucun détail."
+                                splitPrompt = ""
+                            },
+                            label = { Text("Préréglage : Architecte strict") },
+                        )
+                        FilterChip(
+                            selected = false,
+                            onClick = {
+                                assistPrompt = "Réponds de manière pédagogique en expliquant chaque étape et en proposant des alternatives simples."
+                                finalPrompt = ""
+                                splitPrompt = ""
+                            },
+                            label = { Text("Préréglage : Pédagogique") },
+                        )
+                        FilterChip(
+                            selected = false,
+                            onClick = {
+                                assistPrompt = "Va droit au but en puces courtes (max 5 lignes), sans blabla introductif."
+                                finalPrompt = "Condense en cahier d'action minimaliste et vérifiable."
+                                splitPrompt = "Découpe en blocs courts et autonomes."
+                            },
+                            label = { Text("Préréglage : Ultra-concis") },
+                        )
+                        FilterChip(
+                            selected = false,
+                            onClick = {
+                                assistPrompt = "Analyse chaque proposition sous l'angle fiabilité, cas limites, sécurité et régressions possibles."
+                                finalPrompt = "Structure le prompt final avec une section explicite des contraintes, risques critiques et critères de vérification."
+                                splitPrompt = "Sépare clairement faits, risques, hypothèses et actions correctives."
+                            },
+                            label = { Text("Préréglage : Audit & risques") },
+                        )
+                    }
+                    OutlinedTextField(
+                        value = assistPrompt,
+                        onValueChange = { assistPrompt = it },
+                        label = { Text("Consigne Assistant Projet") },
+                        minLines = 2,
+                        maxLines = 4,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = finalPrompt,
+                        onValueChange = { finalPrompt = it },
+                        label = { Text("Consigne Prompt Final") },
+                        minLines = 2,
+                        maxLines = 4,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = splitPrompt,
+                        onValueChange = { splitPrompt = it },
+                        label = { Text("Consigne Découpage IA") },
+                        minLines = 2,
+                        maxLines = 4,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    TextButton(
+                        onClick = {
+                            assistPrompt = ""
+                            finalPrompt = ""
+                            splitPrompt = ""
+                        },
+                    ) { Text("Réinitialiser aux modèles par défaut") }
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    viewModel.saveCustomSystemPrompts(assistPrompt, finalPrompt, splitPrompt)
+                    showSystemPromptsDialog = false
+                }) { Text("Enregistrer") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showSystemPromptsDialog = false }) { Text("Annuler") }
             },
         )
     }

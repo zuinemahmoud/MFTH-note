@@ -3,12 +3,14 @@ package com.example.data.db
 import com.example.data.model.AiActionEntity
 import com.example.data.model.AiActionSlot
 import com.example.data.model.ProjectTemplateEntity
+import com.example.data.model.PromptPreset
+import com.example.data.model.PromptPresetCategory
 import com.example.data.model.TemplateSectionDef
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
 /**
- * Données de référence intégrées (modèles de projet et actions IA par défaut).
+ * Données de référence intégrées (modèles de projet, actions IA et bibliothèque de presets par défaut).
  * Aucun faux projet ni faux bloc n'est créé.
  */
 object SeedData {
@@ -132,18 +134,189 @@ object SeedData {
                 ),
             ),
             ProjectTemplateEntity(
+                id = "tpl_study",
+                name = "Étude & apprentissage",
+                description = "Cours, fiches de synthèse, exercices, révisions et questions clés.",
+                iconKey = "school",
+                colorHex = 0xFF0B7A75L,
+                isBuiltIn = true,
+                sortOrder = 6,
+                sectionsJson = json.encodeToString(
+                    listOf(
+                        TemplateSectionDef("Objectifs & programme", 0xFF0B7A75L),
+                        TemplateSectionDef("Notes de cours", 0xFF2B3A67L),
+                        TemplateSectionDef("Fiches & résumés", 0xFF1F6A52L),
+                        TemplateSectionDef("Exercices & quiz", 0xFFC96A1BL),
+                        TemplateSectionDef("Points à revoir", 0xFFC62828L),
+                        TemplateSectionDef("Prompts finaux", 0xFF5E3F8CL, isFinalPrompts = true),
+                    )
+                ),
+            ),
+            ProjectTemplateEntity(
+                id = "tpl_debug",
+                name = "Audit & débogage",
+                description = "Symptômes, logs, hypothèses, correctifs et tests de non-régression.",
+                iconKey = "bug_report",
+                colorHex = 0xFFC4512DL,
+                isBuiltIn = true,
+                sortOrder = 7,
+                sectionsJson = json.encodeToString(
+                    listOf(
+                        TemplateSectionDef("Symptômes & logs", 0xFFC62828L),
+                        TemplateSectionDef("Hypothèses & pistes", 0xFFC4512DL),
+                        TemplateSectionDef("Fichiers concernés", 0xFF2B3A67L),
+                        TemplateSectionDef("Correctifs appliqués", 0xFF1E7E4AL),
+                        TemplateSectionDef("Tests de vérification", 0xFF0E7C7BL),
+                        TemplateSectionDef("Prompts finaux", 0xFF5E3F8CL, isFinalPrompts = true),
+                    )
+                ),
+            ),
+            ProjectTemplateEntity(
+                id = "tpl_ai_workflow",
+                name = "Workflow IA & prompts",
+                description = "Rôles système, exemples, chaînes d'appels, évaluation et itérations.",
+                iconKey = "auto_awesome",
+                colorHex = 0xFF5E3F8CL,
+                isBuiltIn = true,
+                sortOrder = 8,
+                sectionsJson = json.encodeToString(
+                    listOf(
+                        TemplateSectionDef("Rôle & instructions système", 0xFF5E3F8CL),
+                        TemplateSectionDef("Contexte & données", 0xFF2B3A67L),
+                        TemplateSectionDef("Exemples (few-shot)", 0xFF0E7C7BL),
+                        TemplateSectionDef("Contraintes & formats JSON", 0xFFC96A1BL),
+                        TemplateSectionDef("Évaluation & tests", 0xFF1E7E4AL),
+                        TemplateSectionDef("Prompts finaux", 0xFF1D4ED8L, isFinalPrompts = true),
+                    )
+                ),
+            ),
+            ProjectTemplateEntity(
                 id = "tpl_free",
                 name = "Projet libre",
                 description = "Structure minimale prête à être personnalisée librement.",
                 iconKey = "note",
                 colorHex = 0xFF52606DL,
                 isBuiltIn = true,
-                sortOrder = 6,
+                sortOrder = 9,
                 sectionsJson = json.encodeToString(
                     listOf(
                         TemplateSectionDef("Notes générales", 0xFF2B3A67L),
                         TemplateSectionDef("Idées", 0xFF0E7C7BL),
                         TemplateSectionDef("Prompts finaux", 0xFFC96A1BL, isFinalPrompts = true),
+                    )
+                ),
+            ),
+            ProjectTemplateEntity(
+                id = "tpl_meeting",
+                name = "Réunion & décisions",
+                description = "Ordre du jour, notes en direct, décisions actées et actions avec responsables.",
+                iconKey = "event",
+                colorHex = 0xFF3E6487L,
+                isBuiltIn = true,
+                sortOrder = 10,
+                sectionsJson = json.encodeToString(
+                    listOf(
+                        TemplateSectionDef("Ordre du jour", 0xFF3E6487L),
+                        TemplateSectionDef("Notes en direct", 0xFF2B3A67L),
+                        TemplateSectionDef("Décisions actées", 0xFF1E7E4AL),
+                        TemplateSectionDef("Actions & responsables", 0xFFC96A1BL),
+                        TemplateSectionDef("Questions ouvertes", 0xFFC62828L),
+                        TemplateSectionDef("Prompts finaux", 0xFF5E3F8CL, isFinalPrompts = true),
+                    )
+                ),
+            ),
+            ProjectTemplateEntity(
+                id = "tpl_research",
+                name = "Recherche & veille",
+                description = "Sources, citations, comparatifs et synthèses pour structurer une veille.",
+                iconKey = "school",
+                colorHex = 0xFF0E6480L,
+                isBuiltIn = true,
+                sortOrder = 11,
+                sectionsJson = json.encodeToString(
+                    listOf(
+                        TemplateSectionDef("Problématique", 0xFF0E6480L),
+                        TemplateSectionDef("Sources & liens", 0xFF1565C0L),
+                        TemplateSectionDef("Extraits & citations", 0xFF6B4C9AL),
+                        TemplateSectionDef("Synthèse comparative", 0xFF1F6A52L),
+                        TemplateSectionDef("Pistes d'action", 0xFFC96A1BL),
+                        TemplateSectionDef("Prompts finaux", 0xFF2B3A67L, isFinalPrompts = true),
+                    )
+                ),
+            ),
+            ProjectTemplateEntity(
+                id = "tpl_docs",
+                name = "Documentation & guide",
+                description = "Vue d'ensemble, prise en main, tutoriels, FAQ et suivi des versions.",
+                iconKey = "school",
+                colorHex = 0xFF0F4C5CL,
+                isBuiltIn = true,
+                sortOrder = 12,
+                sectionsJson = json.encodeToString(
+                    listOf(
+                        TemplateSectionDef("Vue d'ensemble", 0xFF0F4C5CL),
+                        TemplateSectionDef("Installation & démarrage", 0xFF1F6A52L),
+                        TemplateSectionDef("Guides & tutoriels", 0xFF2B3A67L),
+                        TemplateSectionDef("FAQ & dépannage", 0xFFC96A1BL),
+                        TemplateSectionDef("Journal des versions", 0xFF5E3F8CL),
+                        TemplateSectionDef("Prompts finaux", 0xFF0E7C7BL, isFinalPrompts = true),
+                    )
+                ),
+            ),
+            ProjectTemplateEntity(
+                id = "tpl_launch",
+                name = "Lancement & checklist",
+                description = "Préparation complète avant mise en ligne, communication et suivi J+7.",
+                iconKey = "business",
+                colorHex = 0xFFB84A27L,
+                isBuiltIn = true,
+                sortOrder = 13,
+                sectionsJson = json.encodeToString(
+                    listOf(
+                        TemplateSectionDef("Message clé & cible", 0xFFB84A27L),
+                        TemplateSectionDef("Vérifications techniques", 0xFF2B3A67L),
+                        TemplateSectionDef("Support & FAQ", 0xFF0E7C7BL),
+                        TemplateSectionDef("Annonce & canaux", 0xFF6B4C9AL),
+                        TemplateSectionDef("Suivi J+7 & retours", 0xFF1E7E4AL),
+                        TemplateSectionDef("Prompts finaux", 0xFFC96A1BL, isFinalPrompts = true),
+                    )
+                ),
+            ),
+            ProjectTemplateEntity(
+                id = "tpl_course_plan",
+                name = "Formation & atelier",
+                description = "Objectifs pédagogiques, déroulé des modules, exercices pratiques et évaluation.",
+                iconKey = "school",
+                colorHex = 0xFF6B5B95L,
+                isBuiltIn = true,
+                sortOrder = 14,
+                sectionsJson = json.encodeToString(
+                    listOf(
+                        TemplateSectionDef("Objectifs & public", 0xFF6B5B95L),
+                        TemplateSectionDef("Plan des modules", 0xFF2B3A67L),
+                        TemplateSectionDef("Supports & démos", 0xFF0E7C7BL),
+                        TemplateSectionDef("Exercices pratiques", 0xFFC96A1BL),
+                        TemplateSectionDef("Évaluation & FAQ", 0xFF1E7E4AL),
+                        TemplateSectionDef("Prompts finaux", 0xFF5E3F8CL, isFinalPrompts = true),
+                    )
+                ),
+            ),
+            ProjectTemplateEntity(
+                id = "tpl_product_spec",
+                name = "Produit & roadmap",
+                description = "Vision produit, retours utilisateurs, feuille de route et indicateurs clés.",
+                iconKey = "business",
+                colorHex = 0xFF2B5B6CL,
+                isBuiltIn = true,
+                sortOrder = 15,
+                sectionsJson = json.encodeToString(
+                    listOf(
+                        TemplateSectionDef("Vision & problème", 0xFF2B5B6CL),
+                        TemplateSectionDef("Besoins utilisateurs", 0xFF0E7C7BL),
+                        TemplateSectionDef("Roadmap & priorités", 0xFFC96A1BL),
+                        TemplateSectionDef("Spécifications clés", 0xFF2B3A67L),
+                        TemplateSectionDef("Indicateurs & risques", 0xFFC62828L),
+                        TemplateSectionDef("Prompts finaux", 0xFF1E7E4AL, isFinalPrompts = true),
                     )
                 ),
             ),
@@ -161,13 +334,40 @@ object SeedData {
             sortOrder = 0,
         ),
         AiActionEntity(
+            id = "act_rephrase",
+            name = "Reformuler",
+            instruction = "Reformule ce texte dans un français fluide, naturel et professionnel tout en conservant exactement le sens, les faits et les contraintes d'origine. Retourne uniquement la version reformulée.",
+            iconKey = "edit",
+            isBuiltIn = true,
+            preferredSlot = AiActionSlot.FAST.key,
+            sortOrder = 1,
+        ),
+        AiActionEntity(
+            id = "act_explain",
+            name = "Expliquer",
+            instruction = "Explique clairement ce texte étape par étape en français accessible, avec un exemple concret si utile et les points clés à retenir.",
+            iconKey = "school",
+            isBuiltIn = true,
+            preferredSlot = AiActionSlot.DEFAULT.key,
+            sortOrder = 2,
+        ),
+        AiActionEntity(
+            id = "act_continue",
+            name = "Continuer",
+            instruction = "Poursuis logiquement ce texte dans le même ton, le même niveau de détail et le même format sans répéter ce qui est déjà écrit.",
+            iconKey = "arrow_forward",
+            isBuiltIn = true,
+            preferredSlot = AiActionSlot.DEFAULT.key,
+            sortOrder = 3,
+        ),
+        AiActionEntity(
             id = "act_shorten",
             name = "Abréger",
             instruction = "Condense ce texte pour qu'il soit nettement plus court et percutant tout en gardant tous les faits essentiels et contraintes. Réponds en français.",
             iconKey = "compress",
             isBuiltIn = true,
             preferredSlot = AiActionSlot.FAST.key,
-            sortOrder = 1,
+            sortOrder = 4,
         ),
         AiActionEntity(
             id = "act_summarize",
@@ -176,7 +376,7 @@ object SeedData {
             iconKey = "summarize",
             isBuiltIn = true,
             preferredSlot = AiActionSlot.FAST.key,
-            sortOrder = 2,
+            sortOrder = 5,
         ),
         AiActionEntity(
             id = "act_expand",
@@ -185,7 +385,7 @@ object SeedData {
             iconKey = "unfold_more",
             isBuiltIn = true,
             preferredSlot = AiActionSlot.DEFAULT.key,
-            sortOrder = 3,
+            sortOrder = 6,
         ),
         AiActionEntity(
             id = "act_fix",
@@ -194,7 +394,7 @@ object SeedData {
             iconKey = "spellcheck",
             isBuiltIn = true,
             preferredSlot = AiActionSlot.FAST.key,
-            sortOrder = 4,
+            sortOrder = 7,
         ),
         AiActionEntity(
             id = "act_prepare_prompt",
@@ -203,7 +403,7 @@ object SeedData {
             iconKey = "terminal",
             isBuiltIn = true,
             preferredSlot = AiActionSlot.FINAL_PROMPT.key,
-            sortOrder = 5,
+            sortOrder = 8,
         ),
         AiActionEntity(
             id = "act_translate_fr",
@@ -212,7 +412,7 @@ object SeedData {
             iconKey = "translate",
             isBuiltIn = true,
             preferredSlot = AiActionSlot.FAST.key,
-            sortOrder = 6,
+            sortOrder = 9,
         ),
         AiActionEntity(
             id = "act_translate_en",
@@ -221,7 +421,7 @@ object SeedData {
             iconKey = "translate",
             isBuiltIn = true,
             preferredSlot = AiActionSlot.FAST.key,
-            sortOrder = 7,
+            sortOrder = 10,
         ),
         AiActionEntity(
             id = "act_translate_ar",
@@ -230,7 +430,7 @@ object SeedData {
             iconKey = "translate",
             isBuiltIn = true,
             preferredSlot = AiActionSlot.FAST.key,
-            sortOrder = 8,
+            sortOrder = 11,
         ),
         AiActionEntity(
             id = "act_to_tasks",
@@ -239,7 +439,7 @@ object SeedData {
             iconKey = "checklist",
             isBuiltIn = true,
             preferredSlot = AiActionSlot.FAST.key,
-            sortOrder = 9,
+            sortOrder = 12,
         ),
         AiActionEntity(
             id = "act_title_tags",
@@ -248,7 +448,7 @@ object SeedData {
             iconKey = "label",
             isBuiltIn = true,
             preferredSlot = AiActionSlot.FAST.key,
-            sortOrder = 10,
+            sortOrder = 13,
         ),
         AiActionEntity(
             id = "act_audit",
@@ -257,7 +457,7 @@ object SeedData {
             iconKey = "fact_check",
             isBuiltIn = true,
             preferredSlot = AiActionSlot.FINAL_PROMPT.key,
-            sortOrder = 11,
+            sortOrder = 14,
         ),
         AiActionEntity(
             id = "act_questions",
@@ -266,7 +466,216 @@ object SeedData {
             iconKey = "help",
             isBuiltIn = true,
             preferredSlot = AiActionSlot.DEFAULT.key,
-            sortOrder = 12,
+            sortOrder = 15,
+        ),
+        AiActionEntity(
+            id = "act_risks_mitigations",
+            name = "Risques & parades",
+            instruction = "Identifie les 5 principaux risques ou angles morts dans ce texte et propose pour chacun une parade concrète, réaliste et priorisée en français.",
+            iconKey = "fact_check",
+            isBuiltIn = true,
+            preferredSlot = AiActionSlot.ASSISTANT.key,
+            sortOrder = 16,
+        ),
+        AiActionEntity(
+            id = "act_exec_brief",
+            name = "Synthèse exécutive",
+            instruction = "Condense ce texte en un brief décisionnel de 5 lignes maximum : contexte, faits clés, blocages éventuels et prochaine action immédiate. Réponds en français.",
+            iconKey = "summarize",
+            isBuiltIn = true,
+            preferredSlot = AiActionSlot.FAST.key,
+            sortOrder = 17,
+        ),
+        AiActionEntity(
+            id = "act_to_table",
+            name = "Mettre en tableau",
+            instruction = "Organise les informations essentielles de ce texte dans un tableau Markdown propre et lisible avec des colonnes pertinentes. Réponds en français.",
+            iconKey = "summarize",
+            isBuiltIn = true,
+            preferredSlot = AiActionSlot.FAST.key,
+            sortOrder = 18,
+        ),
+        AiActionEntity(
+            id = "act_changelog",
+            name = "Notes de version",
+            instruction = "Transforme ces modifications techniques en notes de version claires pour l'utilisateur final (Nouveautés, Améliorations, Corrections) sans jargon interne. Réponds en français.",
+            iconKey = "edit",
+            isBuiltIn = true,
+            preferredSlot = AiActionSlot.FAST.key,
+            sortOrder = 19,
+        ),
+        AiActionEntity(
+            id = "act_simplify_eli5",
+            name = "Vulgariser",
+            instruction = "Explique ce texte avec des mots très simples, sans jargon technique, avec une analogie du quotidien en français clair.",
+            iconKey = "school",
+            isBuiltIn = true,
+            preferredSlot = AiActionSlot.FAST.key,
+            sortOrder = 20,
+        ),
+        AiActionEntity(
+            id = "act_accept_criteria",
+            name = "Critères d'acceptation",
+            instruction = "Transforme ce besoin en 5 à 7 critères d'acceptation vérifiables (format Étant donné / Quand / Alors) couvrant aussi les cas d'erreur. Réponds en français.",
+            iconKey = "checklist",
+            isBuiltIn = true,
+            preferredSlot = AiActionSlot.DEFAULT.key,
+            sortOrder = 21,
+        ),
+    )
+
+    val defaultPromptPresets: List<PromptPreset> = listOf(
+        PromptPreset(
+            id = "pre_spec_complete",
+            title = "Cahier des charges express",
+            description = "Transforme une idée brute en spécification complète prête à exécuter.",
+            category = PromptPresetCategory.PLANNING,
+            isBuiltIn = true,
+            content = "RÔLE : Architecte produit senior.\nOBJECTIF : Transformer les notes suivantes en spécification claire.\nATTENDU :\n1. Problème et utilisateurs cibles\n2. Fonctionnalités MVP prioritaires\n3. Cas limites et contraintes techniques\n4. Plan d'étapes concret et critères de validation.",
+        ),
+        PromptPreset(
+            id = "pre_code_review",
+            title = "Revue de code & bugs",
+            description = "Détecte bugs, fuites mémoire, cas limites et corrections prêtes à copier.",
+            category = PromptPresetCategory.CODING,
+            isBuiltIn = true,
+            content = "Agis comme un ingénieur principal Android/Kotlin. Analyse ce code selon 4 axes :\n1. Bugs critiques et plantages potentiels (null, concurrence, cycle de vie)\n2. Fuites mémoire ou lenteurs UI\n3. Edge cases non gérés\n4. Correctif complet et concis sans casser l'existant.",
+        ),
+        PromptPreset(
+            id = "pre_clarity_mail",
+            title = "Note / Message pro clair",
+            description = "Structure un brouillon en message net, poli et orienté action.",
+            category = PromptPresetCategory.WRITING,
+            isBuiltIn = true,
+            content = "Réécris ce brouillon en message clair, structuré et professionnel :\n- Objet court\n- Contexte en 2 phrases max\n- Points clés en puces\n- Prochaine action attendue et échéance.",
+        ),
+        PromptPreset(
+            id = "pre_contradictions",
+            title = "Audit cohérence & manques",
+            description = "Repère contradictions, ambiguïtés et oublis dans un dossier de notes.",
+            category = PromptPresetCategory.ANALYSIS,
+            isBuiltIn = true,
+            content = "Lis attentivement l'ensemble de ces blocs et produis un audit structuré :\n- Contradictions directes (cite les blocs concernés)\n- Zones floues nécessitant une décision\n- Informations manquantes critiques\n- Proposition d'arbitrage recommandée.",
+        ),
+        PromptPreset(
+            id = "pre_json_extract",
+            title = "Extraction JSON propre",
+            description = "Convertit un texte libre en tableau JSON strictement structuré.",
+            category = PromptPresetCategory.CODING,
+            isBuiltIn = true,
+            content = "Extrais toutes les informations structurées du texte ci-dessous et retourne UNIQUEMENT un JSON valide (aucun texte avant ou après), avec des clés en snake_case et des valeurs nettoyées.",
+        ),
+        PromptPreset(
+            id = "pre_tech_translate",
+            title = "Traduction technique bilingue",
+            description = "Traduit fidèlement en préservant les termes techniques et le ton.",
+            category = PromptPresetCategory.TRANSLATION,
+            isBuiltIn = true,
+            content = "Traduis le texte ci-dessous vers la langue cible demandée en préservant exactement les termes techniques, blocs de code, variables et balises. Propose un ton naturel et précis.",
+        ),
+        PromptPreset(
+            id = "pre_prioritize_moscow",
+            title = "Priorisation MoSCoW",
+            description = "Classe une liste d'idées en Must / Should / Could / Won't.",
+            category = PromptPresetCategory.PLANNING,
+            isBuiltIn = true,
+            content = "Classe toutes les demandes et idées ci-dessous selon la méthode MoSCoW (Indispensable, Important, Souhaitable, Plus tard), en justifiant chaque arbitrage en une phrase courte.",
+        ),
+        PromptPreset(
+            id = "pre_synthesis_exec",
+            title = "Synthèse exécutive 60s",
+            description = "Condense un long dossier en 5 points décisionnels maximum.",
+            category = PromptPresetCategory.ANALYSIS,
+            isBuiltIn = true,
+            content = "Produis une synthèse exécutive lisible en moins de 60 secondes :\n- Résumé en 2 phrases\n- 3 à 5 décisions/faits majeurs\n- Risque principal\n- Prochaine étape immédiate.",
+        ),
+        PromptPreset(
+            id = "pre_bug_repro",
+            title = "Rapport de bug reproductible",
+            description = "Transforme un symptôme flou en fiche de reproduction claire.",
+            category = PromptPresetCategory.CODING,
+            isBuiltIn = true,
+            content = "Transforme ces notes en rapport de bug structuré et exploitable :\n- Résumé du problème\n- Étapes exactes pour reproduire\n- Comportement observé vs attendu\n- Pistes de cause probable et tests de vérification.",
+        ),
+        PromptPreset(
+            id = "pre_user_story",
+            title = "Récit utilisateur & critères",
+            description = "Formalise une fonctionnalité en user story et critères d'acceptation.",
+            category = PromptPresetCategory.PLANNING,
+            isBuiltIn = true,
+            content = "Rédige une fiche produit claire à partir de cette idée :\n- En tant que [utilisateur], je veux [action] afin de [bénéfice]\n- 4 à 6 critères d'acceptation vérifiables\n- Cas limites et scénarios d'erreur à couvrir.",
+        ),
+        PromptPreset(
+            id = "pre_meeting_minutes",
+            title = "Compte rendu de réunion",
+            description = "Organise des notes rapides en compte rendu structuré avec plan d'action.",
+            category = PromptPresetCategory.PLANNING,
+            isBuiltIn = true,
+            content = "Transforme ces notes de réunion brutes en compte rendu propre :\n- Contexte et objectif en 2 phrases\n- Décisions prises (numérotées)\n- Tableau d'actions : Action | Responsable | Échéance\n- Points restant à arbitrer.",
+        ),
+        PromptPreset(
+            id = "pre_compare_options",
+            title = "Tableau comparatif décisionnel",
+            description = "Compare plusieurs pistes selon coûts, délais, risques et valeur.",
+            category = PromptPresetCategory.ANALYSIS,
+            isBuiltIn = true,
+            content = "Compare les options présentées ci-dessous sous forme de tableau Markdown (Critères : Bénéfices, Effort, Coût/Ressources, Risques, Adéquation). Termine par une recommandation argumentée en 3 lignes.",
+        ),
+        PromptPreset(
+            id = "pre_release_notes",
+            title = "Notes de version utilisateur",
+            description = "Transforme une liste technique de changements en changelog lisible.",
+            category = PromptPresetCategory.WRITING,
+            isBuiltIn = true,
+            content = "Rédige des notes de version claires et chaleureuses destinées aux utilisateurs finaux, regroupées en 3 rubriques : Nouveautés, Améliorations, Corrections. Évite le jargon interne et garde des phrases courtes.",
+        ),
+        PromptPreset(
+            id = "pre_test_plan",
+            title = "Plan de tests & cas limites",
+            description = "Génère des scénarios de vérification nominaux, erreurs et régressions.",
+            category = PromptPresetCategory.CODING,
+            isBuiltIn = true,
+            content = "Élabore un plan de test structuré pour la fonctionnalité ci-dessous :\n1. Scénarios nominaux (pas à pas)\n2. Cas limites (valeurs vides, longues, hors ligne, refus de permission)\n3. Tests de non-régression prioritaires\n4. Critère clair de validation (OK/KO).",
+        ),
+        PromptPreset(
+            id = "pre_faq_builder",
+            title = "FAQ utilisateur claire",
+            description = "Transforme une doc brute en questions-réponses simples et actionnables.",
+            category = PromptPresetCategory.WRITING,
+            isBuiltIn = true,
+            content = "À partir du texte ci-dessous, rédige une FAQ de 6 à 8 questions concrètes que se posent réellement les utilisateurs. Chaque réponse doit tenir en 2 à 4 lignes, sans jargon, avec l'action exacte à effectuer.",
+        ),
+        PromptPreset(
+            id = "pre_localize_ui",
+            title = "Adaptation UI multilingue",
+            description = "Localise des libellés d'interface courts en respectant l'espace écran.",
+            category = PromptPresetCategory.TRANSLATION,
+            isBuiltIn = true,
+            content = "Localise ces libellés d'interface vers la langue cible demandée en gardant :\n- des formulations très courtes (adaptées aux boutons et menus mobiles)\n- un ton cohérent\n- les variables (%s, {name}) et icônes intactes.",
+        ),
+        PromptPreset(
+            id = "pre_retrospective",
+            title = "Rétrospective d'itération",
+            description = "Fait le bilan d'une session ou d'un sprint : réussites, freins et actions concrètes.",
+            category = PromptPresetCategory.PLANNING,
+            isBuiltIn = true,
+            content = "À partir de ces notes de session, rédige une rétrospective claire :\n- Ce qui a bien fonctionné (3 points)\n- Ce qui a ralenti ou bloqué (3 points)\n- 3 actions d'amélioration concrètes et mesurables pour la prochaine session.",
+        ),
+        PromptPreset(
+            id = "pre_security_audit",
+            title = "Audit sécurité & permissions",
+            description = "Vérifie fuites de clés, permissions excessives, injections et stockage sensible.",
+            category = PromptPresetCategory.ANALYSIS,
+            isBuiltIn = true,
+            content = "Réalise un audit de sécurité concis du contenu ci-dessous selon 4 axes :\n1. Secrets, clés ou jetons exposés\n2. Permissions excessives ou risques de fuite de données\n3. Validation des entrées et cas d'erreur sensibles\n4. Recommandations classées par gravité (Critique, Moyen, Mineur).",
+        ),
+        PromptPreset(
+            id = "pre_microcopy_ux",
+            title = "Micro-textes d'interface (UX)",
+            description = "Rédige boutons, états vides et messages d'erreur clairs et rassurants.",
+            category = PromptPresetCategory.WRITING,
+            isBuiltIn = true,
+            content = "Améliore ou rédige les micro-textes d'interface suivants en français naturel et orienté action :\n- Boutons (2 à 3 mots max)\n- États vides (explication courte + action utile)\n- Messages d'erreur (cause simple + solution immédiate).",
         ),
     )
 }

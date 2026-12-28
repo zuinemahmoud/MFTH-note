@@ -1,4 +1,12 @@
 <resources>
     <string name="app_name">MFTH Planner</string>
     <string name="share_action_label">Envoyer vers MFTH Planner</string>
+    <string name="shortcut_paste_short">Coller bloc</string>
+    <string name="shortcut_paste_long">Coller le presse-papiers dans le projet</string>
+    <string name="shortcut_new_project_short">Nouveau projet</string>
+    <string name="shortcut_new_project_long">Créer un nouveau projet</string>
+    <string name="shortcut_clipboard_short">Presse-papiers</string>
+    <string name="shortcut_clipboard_long">Ouvrir le gestionnaire de presse-papiers</string>
+    <string name="shortcut_wiki_short">Wiki &amp; aide</string>
+    <string name="shortcut_wiki_long">Ouvrir le Wiki interactif hors ligne</string>
 </resources>

@@ -5,11 +5,18 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import com.example.data.model.AiModelEntity
 import com.example.data.model.AiProviderEntity
+import com.example.data.model.ChatTurn
 import com.example.data.model.DiscoverModelsResult
 import com.example.data.model.DiscoveredModel
+import com.example.data.model.LocalServerDetection
 import com.example.data.model.ProviderType
 import com.example.data.security.CryptoManager
+import com.example.util.AppErrorLog
+import com.example.util.ErrorSeverity
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -70,25 +77,126 @@ class AiClient(private val context: Context) {
             .build()
     }
 
-    private fun isLocalHostUrl(url: String): Boolean {
-        val lower = url.lowercase()
-        val host = lower.substringAfter("://", lower).substringBefore("/").substringBefore(":")
-        return host == "localhost" ||
-            host == "127.0.0.1" ||
-            host == "10.0.2.2" ||
-            host.startsWith("192.168.") ||
-            host.startsWith("10.") ||
-            host.endsWith(".local") ||
-            Regex("^172\\.(1[6-9]|2[0-9]|3[0-1])\\.").containsMatchIn(host)
-    }
-
     fun isNetworkAvailable(baseUrl: String? = null): Boolean {
-        if (!baseUrl.isNullOrBlank() && isLocalHostUrl(baseUrl)) return true
+        if (!baseUrl.isNullOrBlank() && UrlUtils.isLocalEndpoint(baseUrl)) return true
         val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
             ?: return true
         val network = cm.activeNetwork ?: return false
         val caps = cm.getNetworkCapabilities(network) ?: return false
         return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+    }
+
+    /**
+     * Mode B : détecte automatiquement les serveurs locaux d'inférence (Ollama, LM Studio, llama.cpp, vLLM, KoboldCpp, OpenWebUI)
+     * sur le téléphone (127.0.0.1 / localhost) ou un hôte LAN personnalisé.
+     */
+    suspend fun scanLocalServers(
+        customHost: String = "127.0.0.1",
+        customPort: Int? = null,
+    ): List<LocalServerDetection> = withContext(Dispatchers.IO) {
+        val cleanedHost = customHost.trim().ifBlank { "127.0.0.1" }
+            .removePrefix("http://")
+            .removePrefix("https://")
+            .substringBefore("/")
+        val host = (if (cleanedHost.startsWith("[")) cleanedHost else cleanedHost.substringBefore(":"))
+            .ifBlank { "127.0.0.1" }
+
+        val probeClient = baseClient.newBuilder()
+            .connectTimeout(900, TimeUnit.MILLISECONDS)
+            .readTimeout(1800, TimeUnit.MILLISECONDS)
+            .writeTimeout(1500, TimeUnit.MILLISECONDS)
+            .callTimeout(2500, TimeUnit.MILLISECONDS)
+            .build()
+
+        val targets = buildList {
+            if (customPort != null && customPort in 1..65535) {
+                add(customPort to "Port personnalisé ($customPort)")
+            }
+            add(11434 to "Ollama")
+            add(1234 to "LM Studio")
+            add(8080 to "llama.cpp / LocalAI")
+            add(8000 to "vLLM / OpenAI local")
+            add(5001 to "KoboldCpp")
+            add(3000 to "Serveur local (3000)")
+        }.distinctBy { it.first }
+
+        coroutineScope {
+            targets.map { (port, label) ->
+                async {
+                    probeSingleLocalPort(probeClient, host, port, label)
+                }
+            }.awaitAll()
+        }
+    }
+
+    private fun probeSingleLocalPort(
+        client: OkHttpClient,
+        host: String,
+        port: Int,
+        label: String,
+    ): LocalServerDetection {
+        val baseV1 = "http://$host:$port/v1"
+        val modelsV1 = runCatching {
+            val req = Request.Builder().url("$baseV1/models").get().build()
+            client.newCall(req).execute().use { resp ->
+                if (resp.isSuccessful) {
+                    val body = resp.body?.string().orEmpty()
+                    parseModelsJson(body) to true
+                } else {
+                    emptyList<DiscoveredModel>() to (resp.code in 200..499)
+                }
+            }
+        }.getOrNull()
+
+        if (modelsV1 != null && modelsV1.first.isNotEmpty()) {
+            return LocalServerDetection(
+                label = label,
+                port = port,
+                baseUrl = baseV1,
+                isRunning = true,
+                models = modelsV1.first,
+                statusDetail = "En marche · ${modelsV1.first.size} modèle(s) détecté(s)",
+            )
+        }
+
+        // Essai format Ollama natif (/api/tags) si /v1/models vide ou absent
+        if (port == 11434 || modelsV1?.second == true) {
+            val ollamaModels = runCatching {
+                val req = Request.Builder().url("http://$host:$port/api/tags").get().build()
+                client.newCall(req).execute().use { resp ->
+                    if (resp.isSuccessful) parseModelsJson(resp.body?.string().orEmpty()) else emptyList()
+                }
+            }.getOrDefault(emptyList())
+            if (ollamaModels.isNotEmpty()) {
+                return LocalServerDetection(
+                    label = label,
+                    port = port,
+                    baseUrl = baseV1,
+                    isRunning = true,
+                    models = ollamaModels,
+                    statusDetail = "En marche · ${ollamaModels.size} modèle(s) (/api/tags)",
+                )
+            }
+            if (modelsV1?.second == true) {
+                return LocalServerDetection(
+                    label = label,
+                    port = port,
+                    baseUrl = baseV1,
+                    isRunning = true,
+                    models = emptyList(),
+                    statusDetail = "En marche · aucun modèle chargé",
+                )
+            }
+        }
+
+        return LocalServerDetection(
+            label = label,
+            port = port,
+            baseUrl = baseV1,
+            isRunning = false,
+            models = emptyList(),
+            statusDetail = "Arrêté (port $port inactif)",
+        )
     }
 
     private fun parseCustomHeaders(provider: AiProviderEntity): Map<String, String> {
@@ -249,6 +357,43 @@ class AiClient(private val context: Context) {
         }
     }
 
+    suspend fun quickTestLocalServer(server: LocalServerDetection): Pair<Boolean, String> = withContext(Dispatchers.IO) {
+        val probeClient = baseClient.newBuilder()
+            .connectTimeout(2, TimeUnit.SECONDS)
+            .readTimeout(12, TimeUnit.SECONDS)
+            .writeTimeout(5, TimeUnit.SECONDS)
+            .callTimeout(15, TimeUnit.SECONDS)
+            .build()
+        val firstModel = server.models.firstOrNull()?.modelId
+        if (firstModel == null) {
+            val req = Request.Builder().url("${server.baseUrl}/models").get().build()
+            return@withContext runCatching {
+                probeClient.newCall(req).execute().use { resp ->
+                    if (resp.isSuccessful) true to "Serveur joignable (HTTP ${resp.code}), aucun modèle actif détecté."
+                    else false to "Serveur HTTP ${resp.code}."
+                }
+            }.getOrElse { false to explainNetworkError(it as? Exception ?: Exception(it)) }
+        }
+        val dummyProvider = AiProviderEntity(
+            id = "probe",
+            name = server.label,
+            type = ProviderType.OPENAI_COMPATIBLE,
+            baseUrl = server.baseUrl,
+            encryptedApiKey = "",
+            customHeadersJson = "{}",
+            isEnabled = true,
+        )
+        val dummyModel = AiModelEntity(
+            id = "probe_m",
+            providerId = "probe",
+            modelId = firstModel,
+            displayName = firstModel,
+            priority = 0,
+        )
+        val (ok, res) = testModel(dummyProvider, dummyModel, timeoutSec = 15)
+        ok to "$firstModel : ${res.second}"
+    }
+
     suspend fun streamCompletion(
         provider: AiProviderEntity,
         modelId: String,
@@ -257,6 +402,7 @@ class AiClient(private val context: Context) {
         timeoutSec: Int,
         maxTokens: Int = 4096,
         temperature: Float? = null,
+        historyTurns: List<ChatTurn> = emptyList(),
         handle: ActiveStreamHandle?,
         onToken: (String) -> Unit,
     ): String = withContext(Dispatchers.IO) {
@@ -269,12 +415,16 @@ class AiClient(private val context: Context) {
         }
         val apiKey = CryptoManager.decrypt(provider.encryptedApiKey)
 
-        val endpoint = when (provider.type) {
+        val sanitizedHistory = historyTurns.filter {
+            it.content.isNotBlank() && (it.role == "user" || it.role == "assistant")
+        }
+
+        val chatEndpoint = when (provider.type) {
             ProviderType.OPENAI_COMPATIBLE -> "$cleanUrl/chat/completions"
             ProviderType.ANTHROPIC -> "$cleanUrl/messages"
         }
 
-        val payload = when (provider.type) {
+        val chatPayload = when (provider.type) {
             ProviderType.OPENAI_COMPATIBLE -> buildJsonObject {
                 put("model", modelId)
                 put("stream", true)
@@ -287,52 +437,99 @@ class AiClient(private val context: Context) {
                             put("content", systemPrompt)
                         })
                     }
+                    sanitizedHistory.forEach { turn ->
+                        add(buildJsonObject {
+                            put("role", turn.role)
+                            put("content", turn.content)
+                        })
+                    }
                     add(buildJsonObject {
                         put("role", "user")
                         put("content", userPrompt)
                     })
                 })
             }
-            ProviderType.ANTHROPIC -> buildJsonObject {
-                put("model", modelId)
-                put("stream", true)
-                put("max_tokens", maxTokens)
-                if (temperature != null) put("temperature", temperature.coerceIn(0f, 1f).toDouble())
-                if (systemPrompt.isNotBlank()) {
-                    put("system", systemPrompt)
-                }
-                put("messages", buildJsonArray {
-                    add(buildJsonObject {
-                        put("role", "user")
-                        put("content", userPrompt)
+            ProviderType.ANTHROPIC -> {
+                val anthropicTurns = normalizeHistoryForAnthropic(sanitizedHistory)
+                buildJsonObject {
+                    put("model", modelId)
+                    put("stream", true)
+                    put("max_tokens", maxTokens)
+                    if (temperature != null) put("temperature", temperature.coerceIn(0f, 1f).toDouble())
+                    if (systemPrompt.isNotBlank()) {
+                        put("system", systemPrompt)
+                    }
+                    put("messages", buildJsonArray {
+                        anthropicTurns.forEach { turn ->
+                            add(buildJsonObject {
+                                put("role", turn.role)
+                                put("content", turn.content)
+                            })
+                        }
+                        add(buildJsonObject {
+                            put("role", "user")
+                            put("content", userPrompt)
+                        })
                     })
-                })
+                }
             }
         }
 
-        val request = Request.Builder()
-            .url(endpoint)
-            .header("Accept", "text/event-stream")
-            .post(payload.toString().toRequestBody(jsonMediaType))
-            .apply { applyHeaders(this, provider, apiKey) }
-            .build()
+        fun buildCompletionFallbackPayload(): String {
+            val formatted = buildString {
+                if (systemPrompt.isNotBlank()) {
+                    appendLine("### Instructions")
+                    appendLine(systemPrompt)
+                    appendLine()
+                }
+                sanitizedHistory.forEach { turn ->
+                    appendLine(if (turn.role == "assistant") "Assistant: ${turn.content}" else "Utilisateur: ${turn.content}")
+                }
+                append("Utilisateur: $userPrompt\nAssistant:")
+            }
+            return buildJsonObject {
+                put("model", modelId)
+                put("stream", true)
+                put("max_tokens", maxTokens)
+                if (temperature != null) put("temperature", temperature.toDouble())
+                put("prompt", formatted)
+            }.toString()
+        }
 
         val client = buildClient(timeoutSec)
-        val call = client.newCall(request)
-        handle?.call = call
+
+        fun newPostCall(url: String, bodyStr: String): Call {
+            val req = Request.Builder()
+                .url(url)
+                .header("Accept", "text/event-stream")
+                .post(bodyStr.toRequestBody(jsonMediaType))
+                .apply { applyHeaders(this, provider, apiKey) }
+                .build()
+            return client.newCall(req).also { handle?.call = it }
+        }
 
         val acc = StringBuilder()
         try {
-            call.execute().use { response ->
-                if (!response.isSuccessful) {
-                    val errBody = response.body?.string().orEmpty()
+            var response = newPostCall(chatEndpoint, chatPayload.toString()).execute()
+            // Compatibilité universelle Mode B : si /chat/completions renvoie 404/405, bascule vers /completions
+            if ((response.code == 404 || response.code == 405) &&
+                provider.type == ProviderType.OPENAI_COMPATIBLE &&
+                handle?.cancelled != true
+            ) {
+                response.close()
+                response = newPostCall("$cleanUrl/completions", buildCompletionFallbackPayload()).execute()
+            }
+
+            response.use { resp ->
+                if (!resp.isSuccessful) {
+                    val errBody = resp.body?.string().orEmpty()
                     throw AiCallException(
-                        messageFr = explainHttpError(response.code, errBody),
-                        httpCode = response.code,
+                        messageFr = explainHttpError(resp.code, errBody),
+                        httpCode = resp.code,
                     )
                 }
-                val body = response.body ?: throw AiCallException("Réponse vide du serveur.")
-                val contentType = response.header("Content-Type").orEmpty().lowercase()
+                val body = resp.body ?: throw AiCallException("Réponse vide du serveur.")
+                val contentType = resp.header("Content-Type").orEmpty().lowercase()
 
                 // Certains serveurs locaux renvoient du JSON non-streamé malgré stream=true
                 if (!contentType.contains("event-stream")) {
@@ -388,11 +585,13 @@ class AiClient(private val context: Context) {
                 }
             }
         } catch (e: AiCallException) {
+            AppErrorLog.record("AiClient", e.messageFr, severity = ErrorSeverity.WARNING)
             throw e
         } catch (e: IOException) {
             if (handle?.cancelled == true) {
                 return@withContext acc.toString()
             }
+            AppErrorLog.record("AiClient", "Interruption réseau IA (${provider.name})", e)
             if (acc.isNotEmpty()) {
                 throw AiCallException(
                     messageFr = "Connexion interrompue en cours de réponse (${explainNetworkError(e)}). Le texte reçu a été conservé.",
@@ -403,6 +602,7 @@ class AiClient(private val context: Context) {
             throw AiCallException(explainNetworkError(e))
         } catch (e: Exception) {
             if (handle?.cancelled == true) return@withContext acc.toString()
+            AppErrorLog.record("AiClient", "Erreur inattendue appel IA (${provider.name})", e)
             if (acc.isNotEmpty()) {
                 throw AiCallException(
                     messageFr = "Réponse interrompue (${e.localizedMessage ?: "erreur inconnue"}). Le texte reçu a été conservé.",
@@ -478,19 +678,23 @@ class AiClient(private val context: Context) {
             val obj = json.parseToJsonElement(body).jsonObject
             when (type) {
                 ProviderType.OPENAI_COMPATIBLE -> {
-                    val choice = obj["choices"]?.jsonArray?.firstOrNull()?.jsonObject ?: return ""
-                    val msg = choice["message"]?.jsonObject
-                    val contentEl = msg?.get("content")
-                    val text = when (contentEl) {
-                        is JsonPrimitive -> contentEl.contentOrNull.orEmpty()
-                        is JsonArray -> contentEl.mapNotNull { part ->
-                            (part as? JsonObject)?.get("text")?.jsonPrimitive?.contentOrNull
-                        }.joinToString("")
-                        else -> ""
-                    }
-                    text.ifBlank {
-                        msg?.get("reasoning_content")?.jsonPrimitive?.contentOrNull
-                            ?: choice["text"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                    val choice = obj["choices"]?.jsonArray?.firstOrNull()?.jsonObject
+                    if (choice != null) {
+                        val msg = choice["message"]?.jsonObject
+                        val contentEl = msg?.get("content")
+                        val text = when (contentEl) {
+                            is JsonPrimitive -> contentEl.contentOrNull.orEmpty()
+                            is JsonArray -> contentEl.mapNotNull { part ->
+                                (part as? JsonObject)?.get("text")?.jsonPrimitive?.contentOrNull
+                            }.joinToString("")
+                            else -> ""
+                        }
+                        text.ifBlank {
+                            msg?.get("reasoning_content")?.jsonPrimitive?.contentOrNull
+                                ?: choice["text"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                        }
+                    } else {
+                        obj["response"]?.jsonPrimitive?.contentOrNull.orEmpty()
                     }
                 }
                 ProviderType.ANTHROPIC -> {
@@ -532,5 +736,32 @@ class AiClient(private val context: Context) {
         is ConnectException -> "Connexion refusée. Si vous utilisez Ollama/LM Studio, vérifiez l'adresse IP, le port et le réseau local."
         is SSLException -> "Erreur de certificat TLS/HTTPS."
         else -> "Erreur réseau : ${e.localizedMessage ?: "inconnue"}"
+    }
+
+    companion object {
+        /**
+         * Garantit une alternance stricte user/assistant et un début en "user"
+         * avant d'ajouter le message courant pour l'API Anthropic (/v1/messages).
+         */
+        fun normalizeHistoryForAnthropic(turns: List<ChatTurn>): List<ChatTurn> {
+            val cleaned = turns.filter {
+                it.content.isNotBlank() && (it.role == "user" || it.role == "assistant")
+            }
+            val withoutLeadingAssistant = cleaned.dropWhile { it.role != "user" }
+            val merged = mutableListOf<ChatTurn>()
+            for (turn in withoutLeadingAssistant) {
+                val last = merged.lastOrNull()
+                if (last != null && last.role == turn.role) {
+                    merged[merged.lastIndex] = last.copy(content = "${last.content}\n\n${turn.content}")
+                } else {
+                    merged.add(turn)
+                }
+            }
+            // Le message suivant ajouté par l'appelant a toujours le rôle "user".
+            while (merged.lastOrNull()?.role == "user") {
+                merged.removeAt(merged.lastIndex)
+            }
+            return merged
+        }
     }
 }

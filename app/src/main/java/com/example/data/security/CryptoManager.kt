@@ -3,6 +3,7 @@ package com.example.data.security
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import com.example.util.AppErrorLog
 import java.nio.charset.StandardCharsets
 import java.security.KeyStore
 import javax.crypto.Cipher
@@ -21,6 +22,7 @@ object CryptoManager {
     private const val GCM_TAG_BITS = 128
     private const val SEPARATOR = ":"
 
+    @Synchronized
     private fun getOrCreateKey(): SecretKey {
         val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
         val existing = keyStore.getKey(KEY_ALIAS, null) as? SecretKey
@@ -50,6 +52,7 @@ object CryptoManager {
                 SEPARATOR +
                 Base64.encodeToString(encrypted, Base64.NO_WRAP)
         } catch (e: Exception) {
+            AppErrorLog.record("CryptoManager", "Échec chiffrement Keystore", e)
             ""
         }
     }
@@ -65,6 +68,7 @@ object CryptoManager {
             cipher.init(Cipher.DECRYPT_MODE, getOrCreateKey(), spec)
             String(cipher.doFinal(cipherBytes), StandardCharsets.UTF_8)
         } catch (e: Exception) {
+            AppErrorLog.record("CryptoManager", "Échec déchiffrement Keystore", e)
             ""
         }
     }

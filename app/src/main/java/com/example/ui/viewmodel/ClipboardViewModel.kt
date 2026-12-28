@@ -4,12 +4,15 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.AppContainer
 import com.example.data.model.AiActionSlot
+import com.example.data.model.AiRoutingMode
 import com.example.data.model.ClipboardCategory
 import com.example.data.model.ClipboardEntryEntity
 import com.example.data.model.ProjectSummary
 import com.example.data.model.SectionEntity
 import com.example.data.prefs.UserPrefs
 import com.example.data.repository.CaptureOutcome
+import com.example.data.repository.ClipboardRepository
+import kotlinx.serialization.encodeToString
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -190,6 +193,12 @@ class ClipboardViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
+    fun setAiRoutingMode(mode: AiRoutingMode) {
+        viewModelScope.launch {
+            container.prefs.setAiRoutingMode(mode)
+        }
+    }
+
     fun captureNow() {
         container.clipboardMonitor.checkClipboardNow(bypassAutoFlag = true, emitBanner = false) { outcome ->
             statusMessage.value = when (outcome) {
@@ -332,7 +341,8 @@ class ClipboardViewModel(private val container: AppContainer) : ViewModel() {
                     )
                     updatedCount++
                 }
-                statusMessage.value = "IA (${res.modelUsedLabel}) : $updatedCount élément(s) organisé(s)."
+                val notice = res.fallbackNotice?.let { " ($it)" }.orEmpty()
+                statusMessage.value = "IA (${res.modelUsedLabel}) : $updatedCount élément(s) organisé(s)$notice."
             } finally {
                 isOrganizingWithAi.value = false
             }
@@ -350,29 +360,51 @@ class ClipboardViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
-    fun deleteEntry(id: String) {
+    fun deleteEntry(id: String, emitStatus: Boolean = true) {
         viewModelScope.launch {
             container.clipboardRepository.deleteById(id)
             selectedIds.value = selectedIds.value - id
-            statusMessage.value = "Supprimé de l'historique."
+            if (emitStatus) statusMessage.value = "Supprimé de l'historique."
         }
     }
 
-    fun deleteSelected() {
+    fun restoreEntry(entry: ClipboardEntryEntity) {
+        viewModelScope.launch {
+            container.clipboardRepository.restoreEntry(entry)
+        }
+    }
+
+    fun restoreEntries(entries: List<ClipboardEntryEntity>) {
+        viewModelScope.launch {
+            container.clipboardRepository.restoreEntries(entries)
+        }
+    }
+
+    fun deleteSelected(
+        emitStatus: Boolean = true,
+        onSnapshotReady: (List<ClipboardEntryEntity>) -> Unit = {},
+    ) {
         val ids = selectedIds.value
         if (ids.isEmpty()) return
+        val snapshot = uiState.value.allEntries.filter { it.id in ids }
         viewModelScope.launch {
             container.clipboardRepository.deleteByIds(ids)
             selectedIds.value = emptySet()
-            statusMessage.value = "${ids.size} élément(s) supprimé(s)."
+            onSnapshotReady(snapshot)
+            if (emitStatus) statusMessage.value = "${ids.size} élément(s) supprimé(s)."
         }
     }
 
-    fun clearUnpinned() {
+    fun clearUnpinned(
+        emitStatus: Boolean = true,
+        onSnapshotReady: (List<ClipboardEntryEntity>) -> Unit = {},
+    ) {
+        val snapshot = uiState.value.allEntries.filter { !it.isPinned && !it.isFavorite }
         viewModelScope.launch {
             container.clipboardRepository.clearUnpinned()
             selectedIds.value = emptySet()
-            statusMessage.value = "Historique non épinglé effacé."
+            onSnapshotReady(snapshot)
+            if (emitStatus) statusMessage.value = "Historique non épinglé effacé."
         }
     }
 
@@ -405,6 +437,12 @@ class ClipboardViewModel(private val container: AppContainer) : ViewModel() {
 
     fun formatForCopy(entries: List<ClipboardEntryEntity>): String =
         container.clipboardRepository.formatEntriesForCopy(entries)
+
+    fun formatForMarkdownExport(entries: List<ClipboardEntryEntity>): String =
+        ClipboardRepository.formatEntriesAsMarkdown(entries)
+
+    fun exportEntriesJson(entries: List<ClipboardEntryEntity>): String =
+        json.encodeToString(entries)
 
     private fun extractJsonObject(raw: String): String? {
         val fenceRegex = Regex("```(?:json)?\\s*(\\{.*\\})\\s*```", RegexOption.DOT_MATCHES_ALL)

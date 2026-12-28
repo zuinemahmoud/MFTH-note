@@ -44,6 +44,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -55,6 +56,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.model.BlockType
 import com.example.data.model.ProgressStatus
@@ -83,11 +87,23 @@ fun BlockEditorScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     var showHistory by remember { mutableStateOf(false) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
     var showAiSheet by remember { mutableStateOf(false) }
+
+    // Sauvegarde automatique garantie en arrière-plan ou rotation
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) {
+                viewModel.persistNow()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     // Sauvegarde automatique garantie même via le geste Retour système
     BackHandler {
@@ -124,7 +140,13 @@ fun BlockEditorScreen(
                         Icon(Icons.Outlined.AutoAwesome, contentDescription = "Actions IA", tint = MaterialTheme.colorScheme.secondary)
                     }
                     IconButton(onClick = {
-                        ClipboardHelper.copyText(context, state.title, state.content, vibrate = state.vibrateOnCopy)
+                        ClipboardHelper.copyText(
+                            context = context,
+                            label = state.title,
+                            text = state.content,
+                            vibrate = state.vibrateOnCopy,
+                            playSound = state.soundFeedbackEnabled,
+                        )
                         scope.launch { snackbarHostState.showSnackbar("Texte copié.") }
                     }) {
                         Icon(Icons.Outlined.ContentCopy, contentDescription = "Copier")
@@ -290,6 +312,24 @@ fun BlockEditorScreen(
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Text("Actions IA sur ce bloc", style = MaterialTheme.typography.titleLarge)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilterChip(
+                        selected = state.aiRoutingMode == com.example.data.model.AiRoutingMode.AUTO_CLOUD_FIRST,
+                        onClick = { viewModel.setAiRoutingMode(com.example.data.model.AiRoutingMode.AUTO_CLOUD_FIRST) },
+                        label = { Text("Auto") },
+                    )
+                    FilterChip(
+                        selected = state.aiRoutingMode == com.example.data.model.AiRoutingMode.CLOUD_ONLY,
+                        onClick = { viewModel.setAiRoutingMode(com.example.data.model.AiRoutingMode.CLOUD_ONLY) },
+                        label = { Text("Mode A (API)") },
+                    )
+                    FilterChip(
+                        selected = state.aiRoutingMode == com.example.data.model.AiRoutingMode.LOCAL_ONLY ||
+                            state.aiRoutingMode == com.example.data.model.AiRoutingMode.LOCAL_FIRST,
+                        onClick = { viewModel.setAiRoutingMode(com.example.data.model.AiRoutingMode.LOCAL_FIRST) },
+                        label = { Text("Mode B (Local)") },
+                    )
+                }
                 if (!state.isOnline) OfflineBanner(modifier = Modifier.padding(vertical = 4.dp))
                 if (state.activeModelCount == 0) {
                     androidx.compose.material3.OutlinedButton(onClick = { showAiSheet = false; onOpenProviders() }) {
@@ -434,11 +474,19 @@ fun BlockEditorScreen(
             }
         },
         onCopy = { edited ->
-            ClipboardHelper.copyText(context, state.aiStream.title, edited, vibrate = state.vibrateOnCopy)
+            ClipboardHelper.copyText(
+                context = context,
+                label = state.aiStream.title,
+                text = edited,
+                vibrate = state.vibrateOnCopy,
+                playSound = state.soundFeedbackEnabled,
+            )
             scope.launch { snackbarHostState.showSnackbar("Réponse copiée.") }
         },
         onShare = { edited ->
-            ClipboardHelper.shareText(context, state.aiStream.title, edited)
+            if (!ClipboardHelper.shareText(context, state.aiStream.title, edited)) {
+                scope.launch { snackbarHostState.showSnackbar("Aucune application de partage trouvée.") }
+            }
         },
         onRetryNext = { viewModel.retryAiStream(skipLast = true) },
         onRetrySame = { viewModel.retryAiStream(skipLast = false) },

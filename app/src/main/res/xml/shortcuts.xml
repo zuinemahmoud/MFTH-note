@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="shortcut_quick_paste"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_paste"
+        android:shortcutShortLabel="@string/shortcut_paste_short"
+        android:shortcutLongLabel="@string/shortcut_paste_long">
+        <intent
+            android:action="com.example.ACTION_QUICK_PASTE"
+            android:targetPackage="com.aistudio.mfthplanner.kqzmpw"
+            android:targetClass="com.example.MainActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="shortcut_new_project"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_add"
+        android:shortcutShortLabel="@string/shortcut_new_project_short"
+        android:shortcutLongLabel="@string/shortcut_new_project_long">
+        <intent
+            android:action="com.example.ACTION_NEW_PROJECT"
+            android:targetPackage="com.aistudio.mfthplanner.kqzmpw"
+            android:targetClass="com.example.MainActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="shortcut_clipboard"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_clipboard"
+        android:shortcutShortLabel="@string/shortcut_clipboard_short"
+        android:shortcutLongLabel="@string/shortcut_clipboard_long">
+        <intent
+            android:action="com.example.ACTION_OPEN_CLIPBOARD"
+            android:targetPackage="com.aistudio.mfthplanner.kqzmpw"
+            android:targetClass="com.example.MainActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="shortcut_wiki"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_wiki"
+        android:shortcutShortLabel="@string/shortcut_wiki_short"
+        android:shortcutLongLabel="@string/shortcut_wiki_long">
+        <intent
+            android:action="com.example.ACTION_OPEN_WIKI"
+            android:targetPackage="com.aistudio.mfthplanner.kqzmpw"
+            android:targetClass="com.example.MainActivity" />
+    </shortcut>
+</shortcuts>

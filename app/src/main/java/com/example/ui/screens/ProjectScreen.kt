@@ -26,30 +26,30 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.CallSplit
+import androidx.compose.material.icons.automirrored.outlined.Chat
+import androidx.compose.material.icons.automirrored.outlined.DriveFileMove
+import androidx.compose.material.icons.automirrored.outlined.HelpOutline
+import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.BookmarkAdd
-import androidx.compose.material.icons.outlined.CallSplit
-import androidx.compose.material.icons.outlined.Chat
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.DriveFileMove
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.FilterList
-import androidx.compose.material.icons.outlined.HelpOutline
 import androidx.compose.material.icons.outlined.Merge
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.SelectAll
-import androidx.compose.material.icons.outlined.Send
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.UnfoldLess
 import androidx.compose.material.icons.outlined.UnfoldMore
@@ -164,7 +164,13 @@ fun ProjectScreen(
     }
 
     fun copySingleBlock(block: BlockEntity) {
-        ClipboardHelper.copyText(context, block.title, block.content, vibrate = state.prefs.vibrateOnCopy)
+        ClipboardHelper.copyText(
+            context = context,
+            label = block.title,
+            text = block.content,
+            vibrate = state.prefs.vibrateOnCopy,
+            playSound = state.prefs.soundFeedbackEnabled,
+        )
         if (state.autoMarkSentOnCopy) {
             viewModel.markSent(block, true)
             showToast("Copié et marqué comme envoyé.")
@@ -281,7 +287,7 @@ fun ProjectScreen(
                                 )
                                 DropdownMenuItem(
                                     text = { Text("Découper avec l'IA") },
-                                    leadingIcon = { Icon(Icons.Outlined.CallSplit, contentDescription = null) },
+                                    leadingIcon = { Icon(Icons.AutoMirrored.Outlined.CallSplit, contentDescription = null) },
                                     onClick = { showMoreMenu = false; showSplitDialog = true },
                                 )
                                 DropdownMenuItem(
@@ -349,7 +355,7 @@ fun ProjectScreen(
                             Text("Statuts")
                         }
                         TextButton(onClick = { showMoveTargets = state.selectedBlockIds }) {
-                            Icon(Icons.Outlined.DriveFileMove, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(Icons.AutoMirrored.Outlined.DriveFileMove, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(4.dp))
                             Text("Déplacer")
                         }
@@ -414,7 +420,7 @@ fun ProjectScreen(
                                 .size(48.dp)
                                 .testTag("open_assistant_button"),
                         ) {
-                            Icon(Icons.Outlined.Chat, contentDescription = "Assistant IA", tint = MaterialTheme.colorScheme.secondary)
+                            Icon(Icons.AutoMirrored.Outlined.Chat, contentDescription = "Assistant IA", tint = MaterialTheme.colorScheme.secondary)
                         }
                         IconButton(
                             onClick = { showNewBlockDialog = true },
@@ -606,6 +612,7 @@ fun ProjectScreen(
                                     accentColor = Color(section.colorHex),
                                     isSelectionMode = isSelectionMode,
                                     isSelected = block.id in state.selectedBlockIds,
+                                    reduceAnimations = state.prefs.batterySaverMode,
                                     onTap = {
                                         if (isSelectionMode) viewModel.toggleSelection(block.id)
                                         else viewModel.toggleBlockCollapsed(block)
@@ -619,7 +626,11 @@ fun ProjectScreen(
                                         showToast("Bloc dupliqué.")
                                     },
                                     onMove = { showMoveTargets = setOf(block.id) },
-                                    onShare = { ClipboardHelper.shareText(context, block.title, block.content) },
+                                    onShare = {
+                                        if (!ClipboardHelper.shareText(context, block.title, block.content)) {
+                                            showToast("Aucune application de partage trouvée.")
+                                        }
+                                    },
                                     onDelete = { showDeleteConfirm = setOf(block.id) },
                                     onCycleSend = {
                                         if (block.sendStatus == SendStatus.SENT) viewModel.markSent(block, false)
@@ -651,7 +662,7 @@ fun ProjectScreen(
                 add(
                     SmartInsight(
                         "$unsentCount non envoyé(s)",
-                        Icons.Outlined.Send,
+                        Icons.AutoMirrored.Outlined.Send,
                         statusColors.neutral.content,
                         statusColors.neutral.container,
                         onClick = { viewModel.updateFilter(BlockFilter(sendStatuses = setOf(SendStatus.NOT_SENT))) },
@@ -662,7 +673,7 @@ fun ProjectScreen(
                 add(
                     SmartInsight(
                         "$toVerifyCount à vérifier",
-                        Icons.Outlined.HelpOutline,
+                        Icons.AutoMirrored.Outlined.HelpOutline,
                         statusColors.toVerify.content,
                         statusColors.toVerify.container,
                         onClick = { viewModel.updateFilter(BlockFilter(validityStatuses = setOf(ValidityStatus.TO_VERIFY))) },
@@ -727,13 +738,13 @@ fun ProjectScreen(
                     ClipboardHelper.copyText(context, "Prompt brut MD", raw, vibrate = state.prefs.vibrateOnCopy)
                     showToast("Prompt Markdown brut copié (hors ligne).")
                 },
-                QuickActionItem(Icons.Outlined.CallSplit, "Découper avec l'IA", "Coller un long texte brut") {
+                QuickActionItem(Icons.AutoMirrored.Outlined.CallSplit, "Découper avec l'IA", "Coller un long texte brut") {
                     showSplitDialog = true
                 },
                 QuickActionItem(Icons.Outlined.ContentPaste, "Presse-papiers auto", "Extraits capturés & classés") {
                     onOpenClipboard()
                 },
-                QuickActionItem(Icons.Outlined.Chat, "Assistant IA", "Planifier & réorganiser") {
+                QuickActionItem(Icons.AutoMirrored.Outlined.Chat, "Assistant IA", "Planifier & réorganiser") {
                     onOpenAssistant()
                 },
                 QuickActionItem(Icons.Outlined.BarChart, "Statistiques", "Tokens, mots et statuts") {
@@ -884,9 +895,24 @@ fun ProjectScreen(
             message = "${ids.size} bloc(s) seront envoyés dans la corbeille (récupérables à tout moment).",
             confirmLabel = "Corbeille",
             onConfirm = {
-                viewModel.deleteBlocks(ids)
+                val deletedIds = ids.toSet()
+                viewModel.deleteBlocks(deletedIds)
                 showDeleteConfirm = null
-                showToast("Déplacé vers la corbeille.")
+                com.example.util.SoundFeedbackHelper.play(
+                    context,
+                    state.prefs.soundFeedbackEnabled,
+                    com.example.util.SoundFeedbackHelper.SoundKind.UNDO,
+                )
+                scope.launch {
+                    val res = snackbarHostState.showSnackbar(
+                        message = "${deletedIds.size} bloc(s) envoyé(s) à la corbeille.",
+                        actionLabel = "Annuler",
+                        duration = SnackbarDuration.Short,
+                    )
+                    if (res == SnackbarResult.ActionPerformed) {
+                        viewModel.restoreDeletedBlocks(deletedIds)
+                    }
+                }
             },
             onDismiss = { showDeleteConfirm = null },
         )
@@ -909,7 +935,7 @@ fun ProjectScreen(
                                 .padding(vertical = 12.dp, horizontal = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Icon(Icons.Outlined.Send, contentDescription = null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+                            Icon(Icons.AutoMirrored.Outlined.Send, contentDescription = null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
                             Spacer(modifier = Modifier.width(12.dp))
                             Text(dest.labelFr, style = MaterialTheme.typography.bodyLarge)
                         }
@@ -941,6 +967,30 @@ fun ProjectScreen(
                     style = MaterialTheme.typography.titleLarge,
                     modifier = Modifier.padding(bottom = 4.dp),
                 )
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    item {
+                        FilterChip(
+                            selected = state.prefs.aiRoutingMode == com.example.data.model.AiRoutingMode.AUTO_CLOUD_FIRST,
+                            onClick = { viewModel.setAiRoutingMode(com.example.data.model.AiRoutingMode.AUTO_CLOUD_FIRST) },
+                            label = { Text("Auto") },
+                        )
+                    }
+                    item {
+                        FilterChip(
+                            selected = state.prefs.aiRoutingMode == com.example.data.model.AiRoutingMode.CLOUD_ONLY,
+                            onClick = { viewModel.setAiRoutingMode(com.example.data.model.AiRoutingMode.CLOUD_ONLY) },
+                            label = { Text("Mode A (API)") },
+                        )
+                    }
+                    item {
+                        FilterChip(
+                            selected = state.prefs.aiRoutingMode == com.example.data.model.AiRoutingMode.LOCAL_ONLY ||
+                                state.prefs.aiRoutingMode == com.example.data.model.AiRoutingMode.LOCAL_FIRST,
+                            onClick = { viewModel.setAiRoutingMode(com.example.data.model.AiRoutingMode.LOCAL_FIRST) },
+                            label = { Text("Mode B (Local)") },
+                        )
+                    }
+                }
                 if (!state.isOnline) {
                     OfflineBanner(modifier = Modifier.padding(bottom = 6.dp))
                 }
@@ -1096,11 +1146,19 @@ fun ProjectScreen(
             viewModel.applyAiSaveAsNew(edited) { msg -> showToast(msg) }
         },
         onCopy = { edited ->
-            ClipboardHelper.copyText(context, state.aiStream.title, edited, vibrate = state.prefs.vibrateOnCopy)
+            ClipboardHelper.copyText(
+                context = context,
+                label = state.aiStream.title,
+                text = edited,
+                vibrate = state.prefs.vibrateOnCopy,
+                playSound = state.prefs.soundFeedbackEnabled,
+            )
             showToast("Réponse copiée.")
         },
         onShare = { edited ->
-            ClipboardHelper.shareText(context, state.aiStream.title, edited)
+            if (!ClipboardHelper.shareText(context, state.aiStream.title, edited)) {
+                showToast("Aucune application de partage trouvée.")
+            }
         },
         onRetryNext = { viewModel.retryAiStream(skipLastModel = true) },
         onRetrySame = { viewModel.retryAiStream(skipLastModel = false) },
