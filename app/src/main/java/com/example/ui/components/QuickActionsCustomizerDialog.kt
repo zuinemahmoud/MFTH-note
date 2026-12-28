@@ -20,8 +20,11 @@ import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Key
+import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Terminal
+import androidx.compose.material.icons.outlined.ViewKanban
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
@@ -49,6 +52,9 @@ fun iconForHomeQuickAction(action: HomeQuickAction): ImageVector = when (action)
     HomeQuickAction.WIKI -> Icons.AutoMirrored.Outlined.MenuBook
     HomeQuickAction.TRASH -> Icons.Outlined.DeleteOutline
     HomeQuickAction.SETTINGS -> Icons.Outlined.Settings
+    HomeQuickAction.OVERLAY_HUB -> Icons.Outlined.Layers
+    HomeQuickAction.TEMPLATES -> Icons.Outlined.ViewKanban
+    HomeQuickAction.PROMPT_PRESETS -> Icons.Outlined.Terminal
 }
 
 @Composable

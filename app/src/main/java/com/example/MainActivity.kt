@@ -293,6 +293,8 @@ private fun MfthNavHost(
                     onOpenProviders = { navController.navigate(ProvidersRoute) },
                     onOpenClipboard = { navController.navigate(ClipboardRoute) },
                     onOpenWiki = { navController.navigate(WikiRoute) },
+                    onOpenTemplates = { navController.navigate(TemplatesRoute) },
+                    onOpenAiActions = { navController.navigate(AiActionsRoute) },
                 )
             }
 

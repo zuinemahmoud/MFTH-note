@@ -20,6 +20,7 @@ object SoundFeedbackHelper {
         TAP(ToneGenerator.TONE_PROP_BEEP, 28, 22),
         SUCCESS(ToneGenerator.TONE_PROP_ACK, 55, 28),
         UNDO(ToneGenerator.TONE_PROP_BEEP2, 45, 24),
+        WARNING(ToneGenerator.TONE_PROP_NACK, 65, 26),
     }
 
     fun play(context: Context, enabled: Boolean, kind: SoundKind = SoundKind.TAP) {

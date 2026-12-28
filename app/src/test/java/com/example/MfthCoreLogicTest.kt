@@ -127,9 +127,9 @@ class MfthCoreLogicTest {
     }
 
     @Test
-    fun `ThemePalette count includes FJORD_PINE and GRAPHITE_CITRUS without duplicates`() {
+    fun `ThemePalette count includes new palettes without duplicates`() {
         val labels = ThemePalette.entries.map { it.labelFr }
-        assertEquals(22, ThemePalette.entries.size)
+        assertEquals(24, ThemePalette.entries.size)
         assertEquals(labels.size, labels.distinct().size)
         assertTrue(ThemePalette.entries.contains(ThemePalette.LAVENDER))
         assertTrue(ThemePalette.entries.contains(ThemePalette.PETROL_COPPER))
@@ -137,6 +137,8 @@ class MfthCoreLogicTest {
         assertTrue(ThemePalette.entries.contains(ThemePalette.CRIMSON_SLATE))
         assertTrue(ThemePalette.entries.contains(ThemePalette.FJORD_PINE))
         assertTrue(ThemePalette.entries.contains(ThemePalette.GRAPHITE_CITRUS))
+        assertTrue(ThemePalette.entries.contains(ThemePalette.AURORA_BOREALIS))
+        assertTrue(ThemePalette.entries.contains(ThemePalette.COPPER_DUSK))
     }
 
     @Test
@@ -347,10 +349,10 @@ class MfthCoreLogicTest {
 
     @Test
     fun `HomeQuickAction default order and BackupPayload v2 round-trip`() {
-        assertEquals(9, HomeQuickAction.entries.size)
+        assertEquals(12, HomeQuickAction.entries.size)
         assertEquals(HomeQuickAction.DEFAULT_ORDER.size, HomeQuickAction.DEFAULT_ORDER.distinct().size)
         assertTrue(HomeQuickAction.DEFAULT_ORDER.all { HomeQuickAction.fromId(it) != null })
-        assertTrue(HomeQuickAction.THEMES.subtitleFr.contains("22"))
+        assertTrue(HomeQuickAction.THEMES.subtitleFr.contains("24"))
 
         val payload = BackupPayload(
             formatVersion = 2,

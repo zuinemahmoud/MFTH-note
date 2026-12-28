@@ -131,6 +131,8 @@ fun HomeScreen(
     onOpenProviders: () -> Unit,
     onOpenClipboard: () -> Unit = {},
     onOpenWiki: () -> Unit = {},
+    onOpenTemplates: () -> Unit = {},
+    onOpenAiActions: () -> Unit = {},
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -329,6 +331,15 @@ fun HomeScreen(
                                     HomeQuickAction.WIKI -> onOpenWiki()
                                     HomeQuickAction.TRASH -> onOpenTrash()
                                     HomeQuickAction.SETTINGS -> onOpenSettings()
+                                    HomeQuickAction.OVERLAY_HUB -> {
+                                        if (com.example.util.AppWindowHelper.hasOverlayPermission(context)) {
+                                            com.example.service.OverlayFloatingService.start(context, openPanelImmediately = true)
+                                        } else {
+                                            onOpenSettings()
+                                        }
+                                    }
+                                    HomeQuickAction.TEMPLATES -> onOpenTemplates()
+                                    HomeQuickAction.PROMPT_PRESETS -> onOpenAiActions()
                                 }
                             }
                             .testTag("quick_bar_${action.id}"),

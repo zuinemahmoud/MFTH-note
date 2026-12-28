@@ -100,6 +100,8 @@ enum class ThemePalette(
     CRIMSON_SLATE("Bordeaux & Ardoise", 0xFF7A2338L, "Bordeaux sobre & gris bleu", 0xFF3E4E5EL, 0xFFAE7C3CL),
     FJORD_PINE("Fjord & Pin", 0xFF1E5266L, "Bleu fjord & pin boréal", 0xFF3D6E5EL, 0xFFB8864BL),
     GRAPHITE_CITRUS("Graphite & Agrume", 0xFF374151L, "Ardoise mate & agrume doux", 0xFF0E7490L, 0xFFD97706L),
+    AURORA_BOREALIS("Aurore Boréale", 0xFF059669L, "Vert boréal & bleu nuit", 0xFF0284C7L, 0xFF8B5CF6L),
+    COPPER_DUSK("Crépuscule Cuivré", 0xFF9A3412L, "Cuivre profond & indigo", 0xFF4338CAL, 0xFFD97706L),
 }
 
 @Serializable
@@ -149,17 +151,21 @@ enum class HomeQuickAction(
     NEW_PROJECT("new_project", "Nouveau projet", "Créer depuis un modèle"),
     CLIPBOARD("clipboard", "Presse-papiers", "Extraits capturés et classés"),
     SMART_POPUP("smart_popup", "Popup IA", "Outils contextuels intelligents"),
-    THEMES("themes", "Thèmes", "22 palettes clair / sombre"),
+    THEMES("themes", "Thèmes", "24 palettes clair / sombre"),
     PROVIDERS("providers", "IA Mode A/B", "API perso & serveurs locaux"),
     WIKI("wiki", "Wiki", "Guides hors ligne et aide"),
     TRASH("trash", "Corbeille", "Blocs supprimés récupérables"),
-    SETTINGS("settings", "Réglages", "Sauvegarde JSON & options");
+    SETTINGS("settings", "Réglages", "Sauvegarde JSON & options"),
+    OVERLAY_HUB("overlay_hub", "Bulle flottante", "Hub d'injection & fenêtres"),
+    TEMPLATES("templates", "Modèles", "18 modèles de projet prêts à l'emploi"),
+    PROMPT_PRESETS("presets", "Presets IA", "22 préréglages de prompts utiles");
 
     companion object {
         val DEFAULT_ORDER: List<String> = listOf(
             QUICK_PASTE.id,
             CLIPBOARD.id,
             SMART_POPUP.id,
+            OVERLAY_HUB.id,
             THEMES.id,
             PROVIDERS.id,
             WIKI.id,
