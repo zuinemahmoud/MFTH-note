@@ -36,6 +36,9 @@ class ClipboardMonitor(
     private var lastObservedHash: String? = null
 
     @Volatile
+    private var lastCheckElapsedMs: Long = 0L
+
+    @Volatile
     private var isRegistered: Boolean = false
 
     private val _latestEvent = MutableStateFlow<ClipboardCaptureEvent?>(null)
@@ -75,6 +78,13 @@ class ClipboardMonitor(
         emitBanner: Boolean = true,
         onResult: ((CaptureOutcome) -> Unit)? = null,
     ) {
+        val now = android.os.SystemClock.uptimeMillis()
+        if (!bypassAutoFlag && (now - lastCheckElapsedMs) < CHECK_THROTTLE_MS) {
+            onResult?.invoke(CaptureOutcome.SkippedEmpty)
+            return
+        }
+        lastCheckElapsedMs = now
+
         val snapshot = ClipboardHelper.readClipSnapshot(appContext)
         if (snapshot == null) {
             onResult?.invoke(CaptureOutcome.SkippedEmpty)
@@ -133,5 +143,9 @@ class ClipboardMonitor(
 
     fun dismissSensitiveNotice() {
         _lastSkippedSensitiveAt.value = null
+    }
+
+    private companion object {
+        const val CHECK_THROTTLE_MS = 600L
     }
 }

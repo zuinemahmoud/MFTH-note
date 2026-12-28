@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -142,7 +143,7 @@ class MainActivity : ComponentActivity() {
             emitBanner = true,
         )
         if (com.example.util.AppWindowHelper.hasOverlayPermission(this)) {
-            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+            lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
                 com.example.service.OverlayFloatingService.syncWithPrefs(this@MainActivity)
             }
         }

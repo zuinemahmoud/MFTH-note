@@ -2,6 +2,7 @@ package com.example.service
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -36,6 +37,8 @@ data class OverlayPanelCallbacks(
     val onRemoveWebsite: (String) -> Unit,
     val onLaunchApp: (String) -> Unit,
     val onToggleAppFavorite: (String) -> Unit,
+    val onRequestAppsLoad: () -> Unit,
+    val onLoadAppIcon: (String, (Bitmap) -> Unit) -> Unit,
     val onRequestKeyboardFocus: (Boolean) -> Unit,
     val onOpenMfthHome: () -> Unit,
     val onCollapse: () -> Unit,
@@ -50,7 +53,7 @@ data class OverlayPanelCallbacks(
 @SuppressLint("ViewConstructor")
 class OverlayPanelView(
     context: Context,
-    private val maxHeightPx: Int,
+    private var maxHeightPx: Int,
     private val cb: OverlayPanelCallbacks,
 ) : LinearLayout(context) {
 
@@ -63,9 +66,18 @@ class OverlayPanelView(
     private var favoriteApps: Set<String> = emptySet()
     private var recentApps: List<String> = emptyList()
     private var appSearchQuery: String = ""
+    private var showAllApps = false
     private var isAccessibilityActive: Boolean = false
     private var activeForegroundPackage: String? = null
     private var activeWindowTitle: String? = null
+    private var statusBannerView: TextView? = null
+
+    private var lastRenderedClipKey: Int = 0
+    private var lastRenderedSiteKey: Int = 0
+    private var lastRenderedAppsKey: Int = 0
+
+    private var pendingSearchRunnable: Runnable? = null
+    private var pendingKeyboardRunnable: Runnable? = null
 
     private val colorBg = Color.parseColor("#F8FAFC")
     private val colorCard = Color.parseColor("#FFFFFF")
@@ -81,6 +93,7 @@ class OverlayPanelView(
     private val listContainer = LinearLayout(context).apply {
         orientation = VERTICAL
     }
+    private val listScrollView: ScrollView
     private val editorBox: EditText
     private val editorSection = LinearLayout(context).apply { orientation = VERTICAL }
     private val siteInputSection = LinearLayout(context).apply { orientation = VERTICAL }
@@ -89,7 +102,7 @@ class OverlayPanelView(
     init {
         orientation = VERTICAL
         background = roundedBg(colorBg, dp(18), colorBorder, dp(1))
-        elevation = dp(12).toFloat()
+        elevation = dp(4).toFloat()
         setPadding(dp(12), dp(10), dp(12), dp(10))
 
         // En-tête
@@ -105,7 +118,9 @@ class OverlayPanelView(
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
             layoutParams = LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
         }
-        val closeBtn = chipButton("✕", Color.parseColor("#E2E8F0"), colorText) { cb.onCollapse() }
+        val closeBtn = chipButton("✕", Color.parseColor("#E2E8F0"), colorText, "Fermer le panneau") {
+            cb.onCollapse()
+        }
         header.addView(title)
         header.addView(closeBtn)
         addView(header)
@@ -125,16 +140,21 @@ class OverlayPanelView(
             val btn = TextView(context).apply {
                 text = label
                 gravity = Gravity.CENTER
+                minHeight = dp(44)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
                 setTypeface(typeface, Typeface.BOLD)
-                setPadding(dp(8), dp(9), dp(8), dp(9))
+                setPadding(dp(8), dp(8), dp(8), dp(8))
                 layoutParams = LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply {
                     if (idx < 2) marginEnd = dp(6)
                 }
                 setOnClickListener {
+                    if (activeTab == tab) return@setOnClickListener
                     activeTab = tab
                     cb.onRequestKeyboardFocus(false)
-                    refreshTabsAndContent()
+                    if (tab == Tab.WINDOWS && allApps.isEmpty()) {
+                        cb.onRequestAppsLoad()
+                    }
+                    refreshTabsAndContent(forceRender = true)
                 }
             }
             tabButtons[tab] = btn
@@ -225,7 +245,7 @@ class OverlayPanelView(
         }
         urlRow.addView(urlInput, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6) })
         urlRow.addView(
-            chipButton("★+", colorPrimary, Color.WHITE) {
+            chipButton("★+", colorPrimary, Color.WHITE, "Ajouter aux favoris") {
                 val raw = urlInput.text?.toString().orEmpty().trim()
                 if (raw.isNotEmpty()) {
                     cb.onAddWebsite(raw, true)
@@ -236,7 +256,7 @@ class OverlayPanelView(
         siteInputSection.addView(urlRow)
         addView(siteInputSection)
 
-        // Zone recherche apps (onglet Fenêtres)
+        // Zone recherche apps (onglet Fenêtres) avec anti-rebond (debounce 140 ms)
         val appSearchInput = EditText(context).apply {
             hint = "Rechercher une application / fenêtre…"
             isSingleLine = true
@@ -253,8 +273,16 @@ class OverlayPanelView(
             addTextChangedListener(object : TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
                 override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                    appSearchQuery = s?.toString().orEmpty().trim().lowercase()
-                    if (activeTab == Tab.WINDOWS) renderWindowsList()
+                    val nextQuery = s?.toString().orEmpty().trim().lowercase()
+                    if (nextQuery == appSearchQuery) return
+                    pendingSearchRunnable?.let { removeCallbacks(it) }
+                    val task = Runnable {
+                        pendingSearchRunnable = null
+                        appSearchQuery = nextQuery
+                        if (activeTab == Tab.WINDOWS) renderWindowsList(force = true)
+                    }
+                    pendingSearchRunnable = task
+                    postDelayed(task, SEARCH_DEBOUNCE_MS)
                 }
                 override fun afterTextChanged(s: Editable?) = Unit
             })
@@ -266,15 +294,14 @@ class OverlayPanelView(
         addView(appSearchSection)
 
         // Liste scrollable
-        val scroll = ScrollView(context).apply {
+        listScrollView = ScrollView(context).apply {
             isVerticalScrollBarEnabled = true
             addView(
                 listContainer,
                 ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT),
             )
         }
-        val listHeight = (maxHeightPx * 0.56f).toInt().coerceAtLeast(dp(180))
-        addView(scroll, LayoutParams(LayoutParams.MATCH_PARENT, listHeight))
+        addView(listScrollView, LayoutParams(LayoutParams.MATCH_PARENT, computeListHeight()))
 
         // Barre inférieure
         val footer = LinearLayout(context).apply {
@@ -287,34 +314,71 @@ class OverlayPanelView(
         footer.addView(actionPill("Arrêter", Color.parseColor("#FEE2E2"), colorDanger, 0.85f, marginStart = dp(6)) { cb.onStopService() })
         addView(footer)
 
-        refreshTabsAndContent()
+        refreshTabsAndContent(forceRender = true)
+    }
+
+    private fun computeListHeight(): Int = (maxHeightPx * 0.56f).toInt().coerceAtLeast(dp(180))
+
+    fun updateMaxHeight(newMaxHeightPx: Int) {
+        if (maxHeightPx == newMaxHeightPx) return
+        maxHeightPx = newMaxHeightPx
+        val lp = listScrollView.layoutParams ?: return
+        lp.height = computeListHeight()
+        listScrollView.layoutParams = lp
+    }
+
+    fun clearTransientState() {
+        pendingSearchRunnable?.let { removeCallbacks(it) }
+        pendingSearchRunnable = null
+        pendingKeyboardRunnable?.let { removeCallbacks(it) }
+        pendingKeyboardRunnable = null
+        statusBannerView = null
+        listContainer.removeAllViews()
+    }
+
+    override fun onDetachedFromWindow() {
+        clearTransientState()
+        super.onDetachedFromWindow()
     }
 
     fun updateClips(next: List<ClipboardEntryEntity>) {
         clips = next
-        if (activeTab == Tab.CLIPBOARD) renderClipsList()
+        if (activeTab == Tab.CLIPBOARD) renderClipsList(force = false)
     }
 
     fun updateWebsites(next: List<SavedWebsite>) {
         sites = next
-        if (activeTab == Tab.SITES) renderSitesList()
+        if (activeTab == Tab.SITES) renderSitesList(force = false)
     }
 
     fun updateApps(apps: List<LaunchableAppInfo>, favorites: Set<String>, recents: List<String>) {
         allApps = apps
         favoriteApps = favorites
         recentApps = recents
-        if (activeTab == Tab.WINDOWS) renderWindowsList()
+        if (activeTab == Tab.WINDOWS) renderWindowsList(force = false)
     }
 
+    /**
+     * Met à jour uniquement le bandeau de fenêtre active sans détruire ni recréer
+     * la liste complète des applications à chaque changement d'écran.
+     */
     fun updateAccessibilityState(isActive: Boolean, foregroundPkg: String?, windowTitle: String?) {
+        val stateChanged = isAccessibilityActive != isActive
         isAccessibilityActive = isActive
         activeForegroundPackage = foregroundPkg
         activeWindowTitle = windowTitle
-        if (activeTab == Tab.WINDOWS) renderWindowsList()
+        if (activeTab != Tab.WINDOWS) return
+        if (stateChanged || statusBannerView == null) {
+            renderWindowsList(force = true)
+        } else {
+            val activeWin = activeWindowTitle ?: activeForegroundPackage
+            if (!activeWin.isNullOrBlank()) {
+                statusBannerView?.text = "🟢 Fenêtre active : $activeWin"
+            }
+        }
     }
 
-    private fun refreshTabsAndContent() {
+    private fun refreshTabsAndContent(forceRender: Boolean) {
         tabButtons.forEach { (tab, btn) ->
             val selected = tab == activeTab
             btn.background = roundedBg(
@@ -328,14 +392,19 @@ class OverlayPanelView(
         appSearchSection.visibility = if (activeTab == Tab.WINDOWS) VISIBLE else GONE
 
         when (activeTab) {
-            Tab.CLIPBOARD -> renderClipsList()
-            Tab.SITES -> renderSitesList()
-            Tab.WINDOWS -> renderWindowsList()
+            Tab.CLIPBOARD -> renderClipsList(force = forceRender)
+            Tab.SITES -> renderSitesList(force = forceRender)
+            Tab.WINDOWS -> renderWindowsList(force = forceRender)
         }
     }
 
-    private fun renderClipsList() {
+    private fun renderClipsList(force: Boolean) {
+        val key = clips.hashCode()
+        if (!force && key == lastRenderedClipKey && listContainer.childCount > 0) return
+        lastRenderedClipKey = key
+        statusBannerView = null
         listContainer.removeAllViews()
+
         if (clips.isEmpty()) {
             listContainer.addView(emptyLabel("Aucun extrait enregistré. Appuyez sur « Lire » ou copiez du texte."))
             return
@@ -377,14 +446,14 @@ class OverlayPanelView(
                 ellipsize = TextUtils.TruncateAt.END
             })
             card.addView(textCol)
-            card.addView(chipButton("Éditer", Color.parseColor("#E2E8F0"), colorText) {
+            card.addView(chipButton("Éditer", Color.parseColor("#E2E8F0"), colorText, "Éditer l'extrait") {
                 editorBox.setText(entry.content)
                 editorBox.setSelection(entry.content.length)
                 cb.onRequestKeyboardFocus(true)
                 editorBox.requestFocus()
                 showKeyboard(editorBox)
             })
-            val copyBtn = chipButton("Copier", colorPrimary, Color.WHITE) {
+            val copyBtn = chipButton("Copier", colorPrimary, Color.WHITE, "Copier l'extrait") {
                 cb.onCopyText(entry.content, true)
             }.apply {
                 layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
@@ -396,8 +465,13 @@ class OverlayPanelView(
         }
     }
 
-    private fun renderSitesList() {
+    private fun renderSitesList(force: Boolean) {
+        val key = sites.hashCode()
+        if (!force && key == lastRenderedSiteKey && listContainer.childCount > 0) return
+        lastRenderedSiteKey = key
+        statusBannerView = null
         listContainer.removeAllViews()
+
         if (sites.isEmpty()) {
             listContainer.addView(emptyLabel("Aucun site enregistré. Ajoutez une URL ci-dessus ou copiez un lien."))
             return
@@ -445,10 +519,17 @@ class OverlayPanelView(
             ellipsize = TextUtils.TruncateAt.END
         })
         card.addView(col)
-        card.addView(chipButton(if (site.isFavorite) "★" else "☆", Color.parseColor("#FEF3C7"), colorStar) {
-            cb.onToggleWebsiteFavorite(site.id)
-        })
-        val delBtn = chipButton("✕", Color.parseColor("#FEE2E2"), colorDanger) {
+        card.addView(
+            chipButton(
+                if (site.isFavorite) "★" else "☆",
+                Color.parseColor("#FEF3C7"),
+                colorStar,
+                if (site.isFavorite) "Retirer des favoris" else "Ajouter aux favoris",
+            ) {
+                cb.onToggleWebsiteFavorite(site.id)
+            }
+        )
+        val delBtn = chipButton("✕", Color.parseColor("#FEE2E2"), colorDanger, "Supprimer le site") {
             cb.onRemoveWebsite(site.id)
         }.apply {
             layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { marginStart = dp(4) }
@@ -457,7 +538,11 @@ class OverlayPanelView(
         return card
     }
 
-    private fun renderWindowsList() {
+    private fun renderWindowsList(force: Boolean) {
+        val key = listOf(allApps.size, favoriteApps, recentApps, appSearchQuery, showAllApps, isAccessibilityActive).hashCode()
+        if (!force && key == lastRenderedAppsKey && listContainer.childCount > 0) return
+        lastRenderedAppsKey = key
+        statusBannerView = null
         listContainer.removeAllViews()
 
         // Barre d'actions système
@@ -480,14 +565,16 @@ class OverlayPanelView(
                 setPadding(dp(10), dp(6), dp(10), dp(6))
                 layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(6) }
             }
-            statusCard.addView(TextView(context).apply {
+            val bannerTv = TextView(context).apply {
                 text = "🟢 Fenêtre active : $activeWin"
                 setTextColor(Color.parseColor("#065F46"))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
                 setTypeface(typeface, Typeface.BOLD)
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
-            })
+            }
+            statusBannerView = bannerTv
+            statusCard.addView(bannerTv)
             listContainer.addView(statusCard)
         } else if (!isAccessibilityActive) {
             val hintCard = LinearLayout(context).apply {
@@ -507,6 +594,12 @@ class OverlayPanelView(
             listContainer.addView(hintCard)
         }
 
+        if (allApps.isEmpty()) {
+            listContainer.addView(emptyLabel("Chargement des applications…"))
+            cb.onRequestAppsLoad()
+            return
+        }
+
         val filtered = if (appSearchQuery.isBlank()) allApps
         else allApps.filter {
             it.label.lowercase().contains(appSearchQuery) || it.packageName.lowercase().contains(appSearchQuery)
@@ -524,8 +617,31 @@ class OverlayPanelView(
             recentList.forEach { listContainer.addView(buildAppRow(it)) }
         }
         if (others.isNotEmpty()) {
+            val shouldCap = appSearchQuery.isBlank() && !showAllApps && others.size > INITIAL_OTHER_APPS_LIMIT
+            val displayedOthers = if (shouldCap) others.take(INITIAL_OTHER_APPS_LIMIT) else others
             listContainer.addView(sectionHeader("Applications installées (${others.size})"))
-            others.forEach { listContainer.addView(buildAppRow(it)) }
+            displayedOthers.forEach { listContainer.addView(buildAppRow(it)) }
+            if (shouldCap) {
+                val remaining = others.size - displayedOthers.size
+                val expandBtn = TextView(context).apply {
+                    text = "Afficher les $remaining autres applications"
+                    gravity = Gravity.CENTER
+                    minHeight = dp(44)
+                    setTextColor(colorPrimary)
+                    setTypeface(typeface, Typeface.BOLD)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                    background = roundedBg(Color.parseColor("#E2E8F0"), dp(10))
+                    layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                        topMargin = dp(4)
+                        bottomMargin = dp(4)
+                    }
+                    setOnClickListener {
+                        showAllApps = true
+                        renderWindowsList(force = true)
+                    }
+                }
+                listContainer.addView(expandBtn)
+            }
         }
         if (filtered.isEmpty()) {
             listContainer.addView(emptyLabel("Aucune application trouvée pour « $appSearchQuery »."))
@@ -552,8 +668,15 @@ class OverlayPanelView(
         }
         val iconView = ImageView(context).apply {
             layoutParams = LayoutParams(dp(28), dp(28)).apply { marginEnd = dp(8) }
-            app.icon?.let { setImageDrawable(it) }
             contentDescription = app.label
+            tag = app.packageName
+            background = roundedBg(Color.parseColor("#E2E8F0"), dp(6))
+        }
+        cb.onLoadAppIcon(app.packageName) { bmp ->
+            if (iconView.tag == app.packageName) {
+                iconView.background = null
+                iconView.setImageBitmap(bmp)
+            }
         }
         card.addView(iconView)
         val label = TextView(context).apply {
@@ -565,9 +688,16 @@ class OverlayPanelView(
             layoutParams = LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6) }
         }
         card.addView(label)
-        card.addView(chipButton(if (isFav) "★" else "☆", Color.parseColor("#FEF3C7"), colorStar) {
-            cb.onToggleAppFavorite(app.packageName)
-        })
+        card.addView(
+            chipButton(
+                if (isFav) "★" else "☆",
+                Color.parseColor("#FEF3C7"),
+                colorStar,
+                if (isFav) "Retirer des favoris" else "Ajouter aux favoris",
+            ) {
+                cb.onToggleAppFavorite(app.packageName)
+            }
+        )
         return card
     }
 
@@ -587,14 +717,21 @@ class OverlayPanelView(
         setPadding(dp(12), dp(20), dp(12), dp(20))
     }
 
-    private fun chipButton(label: String, bgColor: Int, fgColor: Int, onClick: () -> Unit) = TextView(context).apply {
+    private fun chipButton(
+        label: String,
+        bgColor: Int,
+        fgColor: Int,
+        accessibilityLabel: String,
+        onClick: () -> Unit,
+    ) = TextView(context).apply {
         text = label
+        contentDescription = accessibilityLabel
         setTextColor(fgColor)
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
         setTypeface(typeface, Typeface.BOLD)
         gravity = Gravity.CENTER
-        minWidth = dp(40)
-        minHeight = dp(40)
+        minWidth = dp(44)
+        minHeight = dp(44)
         setPadding(dp(10), dp(7), dp(10), dp(7))
         background = roundedBg(bgColor, dp(8))
         setOnClickListener { onClick() }
@@ -613,7 +750,8 @@ class OverlayPanelView(
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
         setTypeface(typeface, Typeface.BOLD)
         gravity = Gravity.CENTER
-        setPadding(dp(8), dp(9), dp(8), dp(9))
+        minHeight = dp(44)
+        setPadding(dp(8), dp(8), dp(8), dp(8))
         background = roundedBg(bgColor, dp(10))
         layoutParams = LayoutParams(0, LayoutParams.WRAP_CONTENT, weight).apply {
             this.marginStart = marginStart
@@ -630,8 +768,16 @@ class OverlayPanelView(
         }
 
     private fun showKeyboard(target: EditText) {
-        val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
-        target.postDelayed({ imm?.showSoftInput(target, InputMethodManager.SHOW_IMPLICIT) }, 60L)
+        pendingKeyboardRunnable?.let { removeCallbacks(it) }
+        val task = Runnable {
+            pendingKeyboardRunnable = null
+            if (isAttachedToWindow) {
+                val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+                imm?.showSoftInput(target, InputMethodManager.SHOW_IMPLICIT)
+            }
+        }
+        pendingKeyboardRunnable = task
+        postDelayed(task, 60L)
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -653,4 +799,9 @@ class OverlayPanelView(
 
     private fun dp(value: Int): Int =
         TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, value.toFloat(), resources.displayMetrics).toInt()
+
+    private companion object {
+        const val SEARCH_DEBOUNCE_MS = 140L
+        const val INITIAL_OTHER_APPS_LIMIT = 36
+    }
 }

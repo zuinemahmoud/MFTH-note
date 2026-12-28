@@ -19,9 +19,16 @@ import com.example.data.model.TextScaleOption
 import com.example.data.model.ThemeMode
 import com.example.data.model.ThemePalette
 import com.example.util.AppWindowHelper
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.util.UUID
@@ -63,7 +70,10 @@ data class UserPrefs(
     val recentAppPackages: List<String> = emptyList(),
 )
 
-class AppPreferences(private val context: Context) {
+class AppPreferences(
+    private val context: Context,
+    scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+) {
     private val json = Json { ignoreUnknownKeys = true }
 
     private object Keys {
@@ -187,6 +197,13 @@ class AppPreferences(private val context: Context) {
             recentAppPackages = recentApps,
         )
     }
+        .flowOn(Dispatchers.Default)
+        .distinctUntilChanged()
+        .shareIn(
+            scope = scope,
+            started = SharingStarted.WhileSubscribed(stopTimeoutMillis = 5_000L),
+            replay = 1,
+        )
 
     private fun decodeStringSet(raw: String?): Set<String> {
         if (raw.isNullOrBlank()) return emptySet()

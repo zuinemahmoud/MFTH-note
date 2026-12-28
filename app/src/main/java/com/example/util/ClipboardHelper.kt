@@ -54,13 +54,17 @@ object ClipboardHelper {
 
     fun readText(context: Context): String? = readClipSnapshot(context)?.text
 
+    const val MAX_CLIP_LENGTH = 100_000
+
     fun readClipSnapshot(context: Context): ClipSnapshot? {
         return runCatching {
             val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                 ?: return@runCatching null
             val clip = clipboard.primaryClip ?: return@runCatching null
             if (clip.itemCount == 0) return@runCatching null
-            val text = clip.getItemAt(0).coerceToText(context)?.toString()?.takeIf { it.isNotBlank() }
+            val rawSeq = clip.getItemAt(0).coerceToText(context) ?: return@runCatching null
+            val text = (if (rawSeq.length > MAX_CLIP_LENGTH) rawSeq.subSequence(0, MAX_CLIP_LENGTH).toString() else rawSeq.toString())
+                .takeIf { it.isNotBlank() }
                 ?: return@runCatching null
             val desc = clip.description
             val label = desc?.label?.toString().orEmpty()

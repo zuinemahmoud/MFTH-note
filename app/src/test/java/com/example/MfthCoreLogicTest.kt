@@ -442,4 +442,12 @@ class MfthCoreLogicTest {
         assertFalse(com.example.service.MfthAccessibilityService.performHome())
         assertFalse(com.example.service.MfthAccessibilityService.injectTextIntoFocusedInput("test"))
     }
+
+    @Test
+    fun `ClipboardHelper bounds max read length and AppWindowHelper clears caches safely`() {
+        assertEquals(100_000, ClipboardHelper.MAX_CLIP_LENGTH)
+        AppWindowHelper.clearMemoryCaches()
+        AppWindowHelper.clearIconCache()
+        assertEquals(null, AppWindowHelper.getCachedAppIcon("com.example.unknown"))
+    }
 }

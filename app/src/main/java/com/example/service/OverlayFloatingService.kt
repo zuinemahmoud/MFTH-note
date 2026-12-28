@@ -6,15 +6,18 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.ComponentCallbacks2
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.content.res.Configuration
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.IBinder
+import android.os.SystemClock
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
@@ -39,13 +42,16 @@ import com.example.util.LaunchableAppInfo
 import com.example.util.SoundFeedbackHelper
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
@@ -61,6 +67,9 @@ class OverlayFloatingService : Service() {
     private var isPanelFocusable = false
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var panelObserversJob: Job? = null
+    private var appsLoadJob: Job? = null
+    private var pendingClipboardReadRunnable: Runnable? = null
 
     private var latestClips: List<ClipboardEntryEntity> = emptyList()
     private var latestSites: List<SavedWebsite> = emptyList()
@@ -69,6 +78,7 @@ class OverlayFloatingService : Service() {
     private var installedApps: List<LaunchableAppInfo> = emptyList()
     private var vibrateEnabled: Boolean = true
     private var soundEnabled: Boolean = true
+    private var isLoadingApps = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -89,8 +99,9 @@ class OverlayFloatingService : Service() {
             return
         }
 
+        // Mode ultra-léger au repos : aucune observation de base de données ni chargement d'apps
+        // tant que le panneau n'est pas ouvert par l'utilisateur.
         attachBubbleView()
-        observeDataStreams()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -112,9 +123,39 @@ class OverlayFloatingService : Service() {
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         snapBubbleWithinBounds()
+        // Met simplement à jour les dimensions du panneau sans perdre le texte en cours de frappe
+        val wm = windowManager ?: return
+        val pv = panelView ?: return
+        val pp = panelParams ?: return
         if (isPanelOpen) {
-            closePanel()
-            openPanel()
+            val m = resources.displayMetrics
+            pp.width = minOf(m.widthPixels - dp(24), dp(356)).coerceAtLeast(dp(260))
+            val newMaxH = (m.heightPixels * 0.76f).toInt().coerceAtLeast(dp(300))
+            pv.updateMaxHeight(newMaxH)
+            runCatching { wm.updateViewLayout(pv, pp) }
+        }
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
+            AppWindowHelper.clearIconCache()
+            if (!isPanelOpen) {
+                latestClips = emptyList()
+                latestSites = emptyList()
+                installedApps = emptyList()
+                AppWindowHelper.clearMemoryCaches()
+            }
+        }
+    }
+
+    override fun onLowMemory() {
+        super.onLowMemory()
+        AppWindowHelper.clearMemoryCaches()
+        if (!isPanelOpen) {
+            latestClips = emptyList()
+            latestSites = emptyList()
+            installedApps = emptyList()
         }
     }
 
@@ -126,64 +167,91 @@ class OverlayFloatingService : Service() {
         super.onDestroy()
     }
 
-    private fun observeDataStreams() {
+    private fun startPanelObservers() {
+        stopPanelObservers()
         val app = application as? MfthApplication ?: return
         val container = app.container
 
-        scope.launch {
-            installedApps = withContext(Dispatchers.IO) {
-                AppWindowHelper.listLaunchableApps(this@OverlayFloatingService)
+        panelObserversJob = scope.launch {
+            launch {
+                container.clipboardRepository.entries
+                    .map { clips -> clips.filter { !it.isArchived }.take(35) }
+                    .distinctUntilChanged()
+                    .collect { clips ->
+                        latestClips = clips
+                        panelView?.updateClips(latestClips)
+                    }
             }
+
+            launch {
+                container.prefs.prefsFlow.collect { prefs ->
+                    latestSites = prefs.savedWebsites
+                    latestFavoriteApps = prefs.favoriteAppPackages
+                    latestRecentApps = prefs.recentAppPackages
+                    vibrateEnabled = prefs.vibrateOnCopy
+                    soundEnabled = prefs.soundFeedbackEnabled
+                    panelView?.updateWebsites(latestSites)
+                    if (installedApps.isNotEmpty()) {
+                        panelView?.updateApps(installedApps, latestFavoriteApps, latestRecentApps)
+                    }
+                }
+            }
+
+            launch {
+                MfthAccessibilityService.isServiceBound.collect { bound ->
+                    panelView?.updateAccessibilityState(
+                        isActive = bound,
+                        foregroundPkg = MfthAccessibilityService.currentForegroundPackage.value,
+                        windowTitle = MfthAccessibilityService.currentWindowTitle.value,
+                    )
+                }
+            }
+
+            launch {
+                MfthAccessibilityService.currentForegroundPackage.collect { pkg ->
+                    panelView?.updateAccessibilityState(
+                        isActive = MfthAccessibilityService.isConnected(),
+                        foregroundPkg = pkg,
+                        windowTitle = MfthAccessibilityService.currentWindowTitle.value,
+                    )
+                }
+            }
+
+            launch {
+                MfthAccessibilityService.currentWindowTitle.collect { title ->
+                    panelView?.updateAccessibilityState(
+                        isActive = MfthAccessibilityService.isConnected(),
+                        foregroundPkg = MfthAccessibilityService.currentForegroundPackage.value,
+                        windowTitle = title,
+                    )
+                }
+            }
+        }
+    }
+
+    private fun stopPanelObservers() {
+        panelObserversJob?.cancel()
+        panelObserversJob = null
+        appsLoadJob?.cancel()
+        appsLoadJob = null
+        isLoadingApps = false
+    }
+
+    private fun ensureAppsLoaded(forceRefresh: Boolean = false) {
+        if (isLoadingApps) return
+        if (!forceRefresh && installedApps.isNotEmpty()) {
             panelView?.updateApps(installedApps, latestFavoriteApps, latestRecentApps)
+            return
         }
-
-        scope.launch {
-            container.clipboardRepository.entries.collect { clips ->
-                latestClips = clips.filter { !it.isArchived }.take(40)
-                panelView?.updateClips(latestClips)
+        isLoadingApps = true
+        appsLoadJob?.cancel()
+        appsLoadJob = scope.launch {
+            val loaded = withContext(Dispatchers.IO) {
+                AppWindowHelper.listLaunchableApps(this@OverlayFloatingService, forceRefresh = forceRefresh)
             }
-        }
-
-        scope.launch {
-            container.prefs.prefsFlow.collect { prefs ->
-                latestSites = prefs.savedWebsites
-                latestFavoriteApps = prefs.favoriteAppPackages
-                latestRecentApps = prefs.recentAppPackages
-                vibrateEnabled = prefs.vibrateOnCopy
-                soundEnabled = prefs.soundFeedbackEnabled
-                panelView?.updateWebsites(latestSites)
-                panelView?.updateApps(installedApps, latestFavoriteApps, latestRecentApps)
-            }
-        }
-
-        scope.launch {
-            MfthAccessibilityService.isServiceBound.collect { bound ->
-                panelView?.updateAccessibilityState(
-                    isActive = bound,
-                    foregroundPkg = MfthAccessibilityService.currentForegroundPackage.value,
-                    windowTitle = MfthAccessibilityService.currentWindowTitle.value,
-                )
-            }
-        }
-
-        scope.launch {
-            MfthAccessibilityService.currentForegroundPackage.collect { pkg ->
-                panelView?.updateAccessibilityState(
-                    isActive = MfthAccessibilityService.isConnected(),
-                    foregroundPkg = pkg,
-                    windowTitle = MfthAccessibilityService.currentWindowTitle.value,
-                )
-            }
-        }
-
-        scope.launch {
-            MfthAccessibilityService.currentWindowTitle.collect { title ->
-                panelView?.updateAccessibilityState(
-                    isActive = MfthAccessibilityService.isConnected(),
-                    foregroundPkg = MfthAccessibilityService.currentForegroundPackage.value,
-                    windowTitle = title,
-                )
-            }
+            installedApps = loaded
+            isLoadingApps = false
+            panelView?.updateApps(installedApps, latestFavoriteApps, latestRecentApps)
         }
     }
 
@@ -255,7 +323,7 @@ class OverlayFloatingService : Service() {
         val wm = windowManager ?: return
         if (bubbleView != null) return
 
-        val sizePx = dp(52)
+        val sizePx = dp(50)
         val metrics = resources.displayMetrics
         val overlayType = overlayWindowType()
 
@@ -277,13 +345,14 @@ class OverlayFloatingService : Service() {
                 setColor(Color.parseColor("#2B3A67"))
                 setStroke(dp(2), Color.parseColor("#E6FFFFFF"))
             }
-            elevation = dp(8).toFloat()
+            // Ombre légère pour réduire le coût de composition GPU au-dessus des autres apps
+            elevation = dp(3).toFloat()
             contentDescription = "Bulle flottante MFTH : copier-coller, sites et fenêtres"
         }
 
         val glyph = TextView(this).apply {
             text = "⚡"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f)
             setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
         }
@@ -300,6 +369,8 @@ class OverlayFloatingService : Service() {
         var startParamX = 0
         var startParamY = 0
         var moved = false
+        var lastLayoutUpdateMs = 0L
+        val dragSlop = dp(6)
 
         container.setOnTouchListener { _, event ->
             val p = bubbleParams ?: return@setOnTouchListener false
@@ -310,25 +381,36 @@ class OverlayFloatingService : Service() {
                     startParamX = p.x
                     startParamY = p.y
                     moved = false
+                    lastLayoutUpdateMs = 0L
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
                     val dx = (event.rawX - downX).toInt()
                     val dy = (event.rawY - downY).toInt()
-                    if (abs(dx) > dp(6) || abs(dy) > dp(6)) moved = true
+                    if (!moved && (abs(dx) > dragSlop || abs(dy) > dragSlop)) {
+                        moved = true
+                    }
                     if (moved) {
-                        val m = resources.displayMetrics
-                        p.x = (startParamX + dx).coerceIn(dp(6), (m.widthPixels - p.width - dp(6)).coerceAtLeast(dp(6)))
-                        p.y = (startParamY + dy).coerceIn(dp(36), (m.heightPixels - p.height - dp(48)).coerceAtLeast(dp(36)))
-                        runCatching { wm.updateViewLayout(container, p) }
+                        val now = SystemClock.uptimeMillis()
+                        if (now - lastLayoutUpdateMs >= DRAG_UPDATE_INTERVAL_MS) {
+                            val m = resources.displayMetrics
+                            val nextX = (startParamX + dx).coerceIn(dp(6), (m.widthPixels - p.width - dp(6)).coerceAtLeast(dp(6)))
+                            val nextY = (startParamY + dy).coerceIn(dp(36), (m.heightPixels - p.height - dp(48)).coerceAtLeast(dp(36)))
+                            if (nextX != p.x || nextY != p.y) {
+                                p.x = nextX
+                                p.y = nextY
+                                lastLayoutUpdateMs = now
+                                runCatching { wm.updateViewLayout(container, p) }
+                            }
+                        }
                     }
                     true
                 }
-                MotionEvent.ACTION_UP -> {
-                    if (!moved) {
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    if (!moved && event.actionMasked == MotionEvent.ACTION_UP) {
                         SoundFeedbackHelper.play(this, soundEnabled, SoundFeedbackHelper.SoundKind.TAP)
                         if (isPanelOpen) closePanel() else openPanel()
-                    } else {
+                    } else if (moved) {
                         snapBubbleWithinBounds()
                     }
                     true
@@ -353,9 +435,13 @@ class OverlayFloatingService : Service() {
         val p = bubbleParams ?: return
         val m = resources.displayMetrics
         val mid = m.widthPixels / 2
-        p.x = if (p.x + p.width / 2 < mid) dp(8) else (m.widthPixels - p.width - dp(8)).coerceAtLeast(dp(8))
-        p.y = p.y.coerceIn(dp(36), (m.heightPixels - p.height - dp(48)).coerceAtLeast(dp(36)))
-        runCatching { wm.updateViewLayout(bv, p) }
+        val targetX = if (p.x + p.width / 2 < mid) dp(8) else (m.widthPixels - p.width - dp(8)).coerceAtLeast(dp(8))
+        val targetY = p.y.coerceIn(dp(36), (m.heightPixels - p.height - dp(48)).coerceAtLeast(dp(36)))
+        if (targetX != p.x || targetY != p.y) {
+            p.x = targetX
+            p.y = targetY
+            runCatching { wm.updateViewLayout(bv, p) }
+        }
     }
 
     private fun detachBubbleView() {
@@ -371,10 +457,11 @@ class OverlayFloatingService : Service() {
     private fun openPanel() {
         val wm = windowManager ?: return
         if (isPanelOpen) return
+        val app = application as? MfthApplication ?: return
+        val container = app.container
         val m = resources.displayMetrics
         val panelWidth = minOf(m.widthPixels - dp(24), dp(356)).coerceAtLeast(dp(260))
-        val panelMaxHeight = (m.heightPixels * 0.76f).toInt().coerceAtLeast(dp(320))
-        val container = (application as MfthApplication).container
+        val panelMaxHeight = (m.heightPixels * 0.76f).toInt().coerceAtLeast(dp(300))
 
         val callbacks = OverlayPanelCallbacks(
             onCopyText = { text, closeAfter ->
@@ -389,7 +476,7 @@ class OverlayFloatingService : Service() {
                 if (closeAfter) closePanel()
             },
             onSaveClip = { text ->
-                scope.launch(Dispatchers.IO) {
+                app.container.appScope.launch {
                     container.clipboardRepository.captureText(
                         rawText = text,
                         sourceLabel = "Bulle MFTH",
@@ -412,13 +499,18 @@ class OverlayFloatingService : Service() {
                 runCatching { startActivity(sendIntent) }
             },
             onReadSystemClipboard = { onRead ->
-                // Bascule brièvement en mode focusable sur Android 10+ si besoin, puis lit le presse-papiers
+                val pv = panelView ?: return@OverlayPanelCallbacks
+                pendingClipboardReadRunnable?.let { pv.removeCallbacks(it) }
+                // Bascule brièvement en mode focusable pour Android 10+ puis rend le focus juste après
                 setPanelFocusable(true)
-                panelView?.postDelayed({
+                val task = Runnable {
+                    pendingClipboardReadRunnable = null
+                    if (!isPanelOpen) return@Runnable
                     val snap = ClipboardHelper.readClipSnapshot(this)
+                    setPanelFocusable(false)
                     if (snap != null && snap.text.isNotBlank()) {
                         onRead(snap.text)
-                        scope.launch(Dispatchers.IO) {
+                        app.container.appScope.launch {
                             container.clipboardRepository.captureText(
                                 rawText = snap.text,
                                 sourceLabel = snap.label,
@@ -433,12 +525,14 @@ class OverlayFloatingService : Service() {
                             Toast.LENGTH_SHORT,
                         ).show()
                     }
-                }, 80L)
+                }
+                pendingClipboardReadRunnable = task
+                pv.postDelayed(task, 80L)
             },
             onOpenWebsite = { site ->
                 val ok = AppWindowHelper.openUrlInBrowser(this, site.url)
                 if (ok) {
-                    scope.launch(Dispatchers.IO) {
+                    app.container.appScope.launch {
                         container.prefs.upsertWebsite(rawUrl = site.url, customTitle = site.title, incrementVisit = true)
                     }
                     closePanel()
@@ -447,7 +541,7 @@ class OverlayFloatingService : Service() {
                 }
             },
             onAddWebsite = { rawUrl, fav ->
-                scope.launch(Dispatchers.IO) {
+                app.container.appScope.launch {
                     val saved = container.prefs.upsertWebsite(rawUrl = rawUrl, favorite = fav, incrementVisit = false)
                     withContext(Dispatchers.Main) {
                         if (saved != null) {
@@ -459,22 +553,40 @@ class OverlayFloatingService : Service() {
                 }
             },
             onToggleWebsiteFavorite = { siteId ->
-                scope.launch(Dispatchers.IO) { container.prefs.toggleWebsiteFavorite(siteId) }
+                app.container.appScope.launch { container.prefs.toggleWebsiteFavorite(siteId) }
             },
             onRemoveWebsite = { siteId ->
-                scope.launch(Dispatchers.IO) { container.prefs.removeWebsite(siteId) }
+                app.container.appScope.launch { container.prefs.removeWebsite(siteId) }
             },
             onLaunchApp = { pkg ->
                 val ok = AppWindowHelper.bringAppToForeground(this, pkg)
                 if (ok) {
-                    scope.launch(Dispatchers.IO) { container.prefs.recordLaunchedApp(pkg) }
+                    app.container.appScope.launch { container.prefs.recordLaunchedApp(pkg) }
                     closePanel()
                 } else {
                     Toast.makeText(this, "Fenêtre indisponible.", Toast.LENGTH_SHORT).show()
                 }
             },
             onToggleAppFavorite = { pkg ->
-                scope.launch(Dispatchers.IO) { container.prefs.toggleFavoriteApp(pkg) }
+                app.container.appScope.launch { container.prefs.toggleFavoriteApp(pkg) }
+            },
+            onRequestAppsLoad = {
+                ensureAppsLoaded(forceRefresh = false)
+            },
+            onLoadAppIcon = { pkg, onLoaded ->
+                val cached = AppWindowHelper.getCachedAppIcon(pkg)
+                if (cached != null) {
+                    onLoaded(cached)
+                } else {
+                    scope.launch {
+                        val bmp: Bitmap? = withContext(Dispatchers.IO) {
+                            AppWindowHelper.loadSmallAppIcon(this@OverlayFloatingService, pkg)
+                        }
+                        if (bmp != null && isPanelOpen) {
+                            onLoaded(bmp)
+                        }
+                    }
+                }
             },
             onRequestKeyboardFocus = { focusable ->
                 setPanelFocusable(focusable)
@@ -505,16 +617,14 @@ class OverlayFloatingService : Service() {
                     closePanel()
                     scope.launch {
                         delay(180L)
-                        val injected = withContext(Dispatchers.Main) {
+                        val injected = withContext(Dispatchers.Default) {
                             MfthAccessibilityService.injectTextIntoFocusedInput(text)
                         }
-                        withContext(Dispatchers.Main) {
-                            if (injected) {
-                                SoundFeedbackHelper.play(this@OverlayFloatingService, soundEnabled, SoundFeedbackHelper.SoundKind.SUCCESS)
-                                Toast.makeText(this@OverlayFloatingService, "✓ Injecté dans la case !", Toast.LENGTH_SHORT).show()
-                            } else {
-                                Toast.makeText(this@OverlayFloatingService, "Copié dans le presse-papiers (case non ciblée, collez directement).", Toast.LENGTH_SHORT).show()
-                            }
+                        if (injected) {
+                            SoundFeedbackHelper.play(this@OverlayFloatingService, soundEnabled, SoundFeedbackHelper.SoundKind.SUCCESS)
+                            Toast.makeText(this@OverlayFloatingService, "✓ Injecté dans la case !", Toast.LENGTH_SHORT).show()
+                        } else {
+                            Toast.makeText(this@OverlayFloatingService, "Copié dans le presse-papiers (case non ciblée, collez directement).", Toast.LENGTH_SHORT).show()
                         }
                     }
                 }
@@ -554,7 +664,6 @@ class OverlayFloatingService : Service() {
         val view = OverlayPanelView(this, panelMaxHeight, callbacks)
         view.updateClips(latestClips)
         view.updateWebsites(latestSites)
-        view.updateApps(installedApps, latestFavoriteApps, latestRecentApps)
         view.updateAccessibilityState(
             isActive = MfthAccessibilityService.isConnected(),
             foregroundPkg = MfthAccessibilityService.currentForegroundPackage.value,
@@ -564,7 +673,7 @@ class OverlayFloatingService : Service() {
         val params = WindowManager.LayoutParams(
             panelWidth,
             WindowManager.LayoutParams.WRAP_CONTENT,
-            overlayType(),
+            overlayWindowType(),
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
             PixelFormat.TRANSLUCENT,
         ).apply {
@@ -578,6 +687,7 @@ class OverlayFloatingService : Service() {
             panelParams = params
             isPanelOpen = true
             isPanelFocusable = false
+            startPanelObservers()
         }.onFailure {
             AppErrorLog.record("OverlayService", "Erreur affichage panneau flottant", it)
         }
@@ -598,8 +708,14 @@ class OverlayFloatingService : Service() {
     }
 
     private fun closePanel() {
+        stopPanelObservers()
         val wm = windowManager
         val pv = panelView
+        if (pv != null) {
+            pendingClipboardReadRunnable?.let { pv.removeCallbacks(it) }
+            pendingClipboardReadRunnable = null
+            pv.clearTransientState()
+        }
         if (wm != null && pv != null) {
             runCatching { wm.removeView(pv) }
         }
@@ -612,7 +728,7 @@ class OverlayFloatingService : Service() {
     private fun stopSelfAndDisablePref() {
         val app = application as? MfthApplication
         if (app != null) {
-            CoroutineScope(Dispatchers.IO).launch {
+            app.container.appScope.launch {
                 app.container.prefs.setSystemOverlayEnabled(false)
             }
         }
@@ -626,14 +742,13 @@ class OverlayFloatingService : Service() {
         WindowManager.LayoutParams.TYPE_PHONE
     }
 
-    private fun overlayType(): Int = overlayWindowType()
-
     private fun dp(value: Int): Int =
         TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, value.toFloat(), resources.displayMetrics).toInt()
 
     companion object {
         private const val CHANNEL_ID = "mfth_overlay_channel"
         private const val NOTIF_ID = 4401
+        private const val DRAG_UPDATE_INTERVAL_MS = 16L
         const val ACTION_STOP = "com.example.overlay.ACTION_STOP"
         const val ACTION_OPEN_PANEL = "com.example.overlay.ACTION_OPEN_PANEL"
 
@@ -663,7 +778,9 @@ class OverlayFloatingService : Service() {
             val app = context.applicationContext as? MfthApplication ?: return
             val enabled = app.container.prefs.prefsFlow.first().systemOverlayEnabled
             if (enabled && AppWindowHelper.hasOverlayPermission(context)) {
-                start(context)
+                if (!_isRunning.value) {
+                    start(context)
+                }
             } else if (!enabled && _isRunning.value) {
                 stop(context)
             }

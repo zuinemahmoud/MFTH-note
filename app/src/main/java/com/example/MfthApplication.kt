@@ -1,6 +1,7 @@
 package com.example
 
 import android.app.Application
+import android.content.ComponentCallbacks2
 import com.example.data.ai.AiClient
 import com.example.data.ai.AiOrchestrator
 import com.example.data.db.MfthDatabase
@@ -9,14 +10,17 @@ import com.example.data.prefs.AppPreferences
 import com.example.data.repository.AiSettingsRepository
 import com.example.data.repository.BackupRepository
 import com.example.data.repository.PlannerRepository
+import com.example.util.AppWindowHelper
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
 class AppContainer(application: Application) {
+    val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
     val database = MfthDatabase.getInstance(application)
-    val prefs = AppPreferences(application)
+    val prefs = AppPreferences(application, appScope)
     val plannerRepository = PlannerRepository(
         projectDao = database.projectDao(),
         sectionDao = database.sectionDao(),
@@ -49,8 +53,6 @@ class AppContainer(application: Application) {
     val aiOrchestrator = AiOrchestrator(aiClient, aiSettingsRepository, prefs)
     val networkMonitor = com.example.util.NetworkMonitor(application)
 
-    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-
     init {
         appScope.launch {
             val existingTplIds = database.templateDao().getAllOnce().map { it.id }.toSet()
@@ -75,5 +77,17 @@ class MfthApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         container = AppContainer(this)
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
+            AppWindowHelper.clearMemoryCaches()
+        }
+    }
+
+    override fun onLowMemory() {
+        super.onLowMemory()
+        AppWindowHelper.clearMemoryCaches()
     }
 }
