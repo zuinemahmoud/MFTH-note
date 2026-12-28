@@ -677,5 +677,21 @@ object SeedData {
             isBuiltIn = true,
             content = "Améliore ou rédige les micro-textes d'interface suivants en français naturel et orienté action :\n- Boutons (2 à 3 mots max)\n- États vides (explication courte + action utile)\n- Messages d'erreur (cause simple + solution immédiate).",
         ),
+        PromptPreset(
+            id = "pre_regression_check",
+            title = "Vérification anti-régression",
+            description = "Analyse un changement de code pour détecter tout impact de bord ou effet de bord.",
+            category = PromptPresetCategory.CODING,
+            isBuiltIn = true,
+            content = "Examine les modifications proposées ci-dessous et identifie tout risque de régression potentielle :\n1. Impact sur les flux existants\n2. Gestion des états limites ou nuls\n3. Performance et réactivité de l'interface\n4. Recommandation de test unitaire associé.",
+        ),
+        PromptPreset(
+            id = "pre_code_migration",
+            title = "Plan de migration propre",
+            description = "Structure le passage d'une techno, d'une API ou d'une version à une autre sans rupture.",
+            category = PromptPresetCategory.PLANNING,
+            isBuiltIn = true,
+            content = "Rédige un plan de migration étape par étape pour le projet ci-dessous :\n1. Prérequis et compatibilité ascendante\n2. Étapes de remplacement progressif (sans tout casser)\n3. Stratégie de validation et tests\n4. Plan de repli (rollback) en cas d'imprévu.",
+        ),
     )
 }

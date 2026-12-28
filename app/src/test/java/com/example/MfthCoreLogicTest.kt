@@ -90,13 +90,15 @@ class MfthCoreLogicTest {
 
     @Test
     fun `WikiData searches and builds offline answers`() {
-        assertEquals(21, WikiData.articles.size)
+        assertEquals(22, WikiData.articles.size)
         assertEquals(WikiData.articles.size, WikiData.articles.map { it.id }.distinct().size)
         assertEquals(WikiData.articles.size, WikiData.articles.map { it.title }.distinct().size)
         val localHits = WikiData.filterArticles("ollama", WikiCategory.AI_MODES)
         assertTrue(localHits.any { it.id == "wiki_ai_mode_b" })
         val bubbleHits = WikiData.filterArticles("bulle flottante", WikiCategory.GETTING_STARTED)
         assertTrue(bubbleHits.any { it.id == "wiki_system_floating_hub" })
+        val presetHits = WikiData.filterArticles("régression", WikiCategory.ORGANIZATION)
+        assertTrue(presetHits.any { it.id == "wiki_prompt_presets_guide" })
         val answer = WikiData.buildOfflineAssistantAnswer("Comment exporter mes sauvegardes JSON ?")
         assertTrue(answer.contains("Sauvegarde") || answer.contains("JSON"))
         val localAnswer = WikiData.buildOfflineAssistantAnswer("modèles locaux")
@@ -167,7 +169,7 @@ class MfthCoreLogicTest {
         assertTrue(actions.any { it.name == "Critères d'acceptation" })
 
         val presets = SeedData.defaultPromptPresets
-        assertEquals(19, presets.size)
+        assertEquals(21, presets.size)
         assertEquals(presets.size, presets.map { it.id }.distinct().size)
         assertEquals(presets.size, presets.map { it.title.lowercase() }.distinct().size)
         assertTrue(presets.any { it.title == "Plan de tests & cas limites" })
@@ -176,6 +178,8 @@ class MfthCoreLogicTest {
         assertTrue(presets.any { it.title == "Rétrospective d'itération" })
         assertTrue(presets.any { it.title == "Audit sécurité & permissions" })
         assertTrue(presets.any { it.title == "Micro-textes d'interface (UX)" })
+        assertTrue(presets.any { it.title == "Vérification anti-régression" })
+        assertTrue(presets.any { it.title == "Plan de migration propre" })
         assertEquals(
             PromptPresetCategory.entries.toSet(),
             presets.map { it.category }.toSet(),

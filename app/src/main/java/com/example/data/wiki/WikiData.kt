@@ -329,6 +329,20 @@ object WikiData {
             targetRoute = WikiTargetRoute.SETTINGS,
             targetLabel = "Activer la bulle & l'injection",
         ),
+        WikiArticle(
+            id = "wiki_prompt_presets_guide",
+            category = WikiCategory.ORGANIZATION,
+            title = "Presets de prompts et vérification anti-régression",
+            summary = "Utilisez 22 préréglages professionnels de prompts (code, architecture, tests, migration, sécurité) pour structurer instantanément vos idées.",
+            steps = listOf(
+                "Ouvrez l'écran Presets IA ou sélectionnez un preset dans l'Assistant pour injecter un rôle et un format structuré.",
+                "Parmi les 22 préréglages, retrouvez les nouveautés : « Vérification anti-régression » et « Plan de migration propre ».",
+                "Combinez ces presets avec vos blocs valides pour générer des prompts finaux d'une précision redoutable, même hors ligne.",
+            ),
+            keywords = listOf("preset", "préréglage", "prompt", "régression", "migration", "code", "sécurité", "architecture"),
+            targetRoute = WikiTargetRoute.AI_ACTIONS,
+            targetLabel = "Explorer les presets IA",
+        ),
     )
 
     fun filterArticles(query: String, category: WikiCategory): List<WikiArticle> {
