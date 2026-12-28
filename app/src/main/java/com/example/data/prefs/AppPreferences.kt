@@ -13,15 +13,18 @@ import com.example.data.model.AiActionSlot
 import com.example.data.model.AiRoutingMode
 import com.example.data.model.HomeQuickAction
 import com.example.data.model.PromptPreset
+import com.example.data.model.SavedWebsite
 import com.example.data.model.SettingsBackup
 import com.example.data.model.TextScaleOption
 import com.example.data.model.ThemeMode
 import com.example.data.model.ThemePalette
+import com.example.util.AppWindowHelper
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import java.util.UUID
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "mfth_prefs")
 
@@ -54,6 +57,10 @@ data class UserPrefs(
     val clipboardDedupe: Boolean = true,
     val clipboardMaxHistory: Int = 200,
     val clipboardGroupByCategory: Boolean = false,
+    val systemOverlayEnabled: Boolean = false,
+    val savedWebsites: List<SavedWebsite> = emptyList(),
+    val favoriteAppPackages: Set<String> = emptySet(),
+    val recentAppPackages: List<String> = emptyList(),
 )
 
 class AppPreferences(private val context: Context) {
@@ -88,6 +95,10 @@ class AppPreferences(private val context: Context) {
         val CLIP_DEDUPE = booleanPreferencesKey("clipboard_dedupe")
         val CLIP_MAX_HISTORY = intPreferencesKey("clipboard_max_history")
         val CLIP_GROUP_BY_CATEGORY = booleanPreferencesKey("clipboard_group_by_category")
+        val SYSTEM_OVERLAY_ENABLED = booleanPreferencesKey("system_overlay_enabled")
+        val SAVED_WEBSITES = stringPreferencesKey("saved_websites_json")
+        val FAV_APP_PACKAGES = stringPreferencesKey("favorite_app_packages_json")
+        val RECENT_APP_PACKAGES = stringPreferencesKey("recent_app_packages_json")
     }
 
     val prefsFlow: Flow<UserPrefs> = context.dataStore.data.map { prefs ->
@@ -131,6 +142,15 @@ class AppPreferences(private val context: Context) {
             if (raw.isBlank()) emptyList()
             else runCatching { json.decodeFromString<List<PromptPreset>>(raw) }.getOrDefault(emptyList())
         }
+        val savedSites = prefs[Keys.SAVED_WEBSITES].orEmpty().let { raw ->
+            if (raw.isBlank()) emptyList()
+            else runCatching { json.decodeFromString<List<SavedWebsite>>(raw) }.getOrDefault(emptyList())
+        }
+        val favApps = decodeStringSet(prefs[Keys.FAV_APP_PACKAGES])
+        val recentApps = prefs[Keys.RECENT_APP_PACKAGES].orEmpty().let { raw ->
+            if (raw.isBlank()) emptyList()
+            else runCatching { json.decodeFromString<List<String>>(raw) }.getOrDefault(emptyList())
+        }
 
         UserPrefs(
             themeMode = theme,
@@ -161,6 +181,10 @@ class AppPreferences(private val context: Context) {
             clipboardDedupe = prefs[Keys.CLIP_DEDUPE] ?: true,
             clipboardMaxHistory = (prefs[Keys.CLIP_MAX_HISTORY] ?: 200).coerceIn(30, 1000),
             clipboardGroupByCategory = prefs[Keys.CLIP_GROUP_BY_CATEGORY] ?: false,
+            systemOverlayEnabled = prefs[Keys.SYSTEM_OVERLAY_ENABLED] ?: false,
+            savedWebsites = savedSites,
+            favoriteAppPackages = favApps,
+            recentAppPackages = recentApps,
         )
     }
 
@@ -305,6 +329,108 @@ class AppPreferences(private val context: Context) {
         context.dataStore.edit { it[Keys.CLIP_GROUP_BY_CATEGORY] = enabled }
     }
 
+    suspend fun setSystemOverlayEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.SYSTEM_OVERLAY_ENABLED] = enabled }
+    }
+
+    suspend fun upsertWebsite(
+        rawUrl: String,
+        customTitle: String? = null,
+        favorite: Boolean? = null,
+        incrementVisit: Boolean = false,
+    ): SavedWebsite? {
+        val url = AppWindowHelper.extractNormalizedUrl(rawUrl) ?: return null
+        val now = System.currentTimeMillis()
+        var saved: SavedWebsite? = null
+        context.dataStore.edit { prefs ->
+            val current = prefs[Keys.SAVED_WEBSITES].orEmpty().let { raw ->
+                if (raw.isBlank()) mutableListOf()
+                else runCatching { json.decodeFromString<List<SavedWebsite>>(raw).toMutableList() }
+                    .getOrDefault(mutableListOf())
+            }
+            val normalizedKey = url.trimEnd('/').lowercase()
+            val idx = current.indexOfFirst { it.url.trimEnd('/').lowercase() == normalizedKey }
+            if (idx >= 0) {
+                val prev = current[idx]
+                val updated = prev.copy(
+                    title = customTitle?.trim()?.takeIf { it.isNotEmpty() } ?: prev.title,
+                    isFavorite = favorite ?: prev.isFavorite,
+                    lastVisitedAt = now,
+                    visitCount = if (incrementVisit) prev.visitCount + 1 else prev.visitCount,
+                )
+                current[idx] = updated
+                saved = updated
+            } else {
+                val created = SavedWebsite(
+                    id = "site_${UUID.randomUUID()}",
+                    title = customTitle?.trim()?.takeIf { it.isNotEmpty() } ?: AppWindowHelper.deriveWebsiteTitle(url),
+                    url = url,
+                    isFavorite = favorite ?: false,
+                    lastVisitedAt = now,
+                    visitCount = 1,
+                )
+                current.add(0, created)
+                saved = created
+            }
+            val sorted = current
+                .sortedWith(compareByDescending<SavedWebsite> { it.isFavorite }.thenByDescending { it.lastVisitedAt })
+                .take(80)
+            prefs[Keys.SAVED_WEBSITES] = json.encodeToString(sorted)
+        }
+        return saved
+    }
+
+    suspend fun toggleWebsiteFavorite(siteId: String) {
+        context.dataStore.edit { prefs ->
+            val current = prefs[Keys.SAVED_WEBSITES].orEmpty().let { raw ->
+                if (raw.isBlank()) mutableListOf()
+                else runCatching { json.decodeFromString<List<SavedWebsite>>(raw).toMutableList() }
+                    .getOrDefault(mutableListOf())
+            }
+            val idx = current.indexOfFirst { it.id == siteId }
+            if (idx >= 0) {
+                current[idx] = current[idx].copy(isFavorite = !current[idx].isFavorite)
+                val sorted = current.sortedWith(
+                    compareByDescending<SavedWebsite> { it.isFavorite }.thenByDescending { it.lastVisitedAt }
+                )
+                prefs[Keys.SAVED_WEBSITES] = json.encodeToString(sorted)
+            }
+        }
+    }
+
+    suspend fun removeWebsite(siteId: String) {
+        context.dataStore.edit { prefs ->
+            val current = prefs[Keys.SAVED_WEBSITES].orEmpty().let { raw ->
+                if (raw.isBlank()) emptyList()
+                else runCatching { json.decodeFromString<List<SavedWebsite>>(raw) }.getOrDefault(emptyList())
+            }
+            prefs[Keys.SAVED_WEBSITES] = json.encodeToString(current.filterNot { it.id == siteId })
+        }
+    }
+
+    suspend fun toggleFavoriteApp(packageName: String) {
+        if (packageName.isBlank()) return
+        context.dataStore.edit { prefs ->
+            val next = decodeStringSet(prefs[Keys.FAV_APP_PACKAGES]).toMutableSet()
+            if (!next.add(packageName)) next.remove(packageName)
+            prefs[Keys.FAV_APP_PACKAGES] = json.encodeToString(next)
+        }
+    }
+
+    suspend fun recordLaunchedApp(packageName: String) {
+        if (packageName.isBlank()) return
+        context.dataStore.edit { prefs ->
+            val current = prefs[Keys.RECENT_APP_PACKAGES].orEmpty().let { raw ->
+                if (raw.isBlank()) mutableListOf()
+                else runCatching { json.decodeFromString<List<String>>(raw).toMutableList() }
+                    .getOrDefault(mutableListOf())
+            }
+            current.removeAll { it == packageName }
+            current.add(0, packageName)
+            prefs[Keys.RECENT_APP_PACKAGES] = json.encodeToString(current.take(12))
+        }
+    }
+
     suspend fun exportUserPromptPresets(): List<PromptPreset> = prefsFlow.first().userPromptPresets
 
     suspend fun exportSettingsBackup(): SettingsBackup {
@@ -334,6 +460,10 @@ class AppPreferences(private val context: Context) {
             clipboardDedupe = cur.clipboardDedupe,
             clipboardMaxHistory = cur.clipboardMaxHistory,
             clipboardGroupByCategory = cur.clipboardGroupByCategory,
+            systemOverlayEnabled = cur.systemOverlayEnabled,
+            savedWebsites = cur.savedWebsites,
+            favoriteAppPackages = cur.favoriteAppPackages,
+            recentAppPackages = cur.recentAppPackages,
         )
     }
 
@@ -369,6 +499,25 @@ class AppPreferences(private val context: Context) {
             prefs[Keys.CLIP_DEDUPE] = backup.clipboardDedupe
             prefs[Keys.CLIP_MAX_HISTORY] = backup.clipboardMaxHistory.coerceIn(30, 1000)
             prefs[Keys.CLIP_GROUP_BY_CATEGORY] = backup.clipboardGroupByCategory
+            prefs[Keys.SYSTEM_OVERLAY_ENABLED] = backup.systemOverlayEnabled
+            if (backup.savedWebsites.isNotEmpty()) {
+                val existingSites = if (mergeFavorites) {
+                    prefs[Keys.SAVED_WEBSITES].orEmpty().let { raw ->
+                        if (raw.isBlank()) emptyList()
+                        else runCatching { json.decodeFromString<List<SavedWebsite>>(raw) }.getOrDefault(emptyList())
+                    }
+                } else emptyList()
+                val mergedSites = (existingSites + backup.savedWebsites)
+                    .distinctBy { it.url.trimEnd('/').lowercase() }
+                    .sortedWith(compareByDescending<SavedWebsite> { it.isFavorite }.thenByDescending { it.lastVisitedAt })
+                    .take(80)
+                prefs[Keys.SAVED_WEBSITES] = json.encodeToString(mergedSites)
+            }
+            val favApps = if (mergeFavorites) decodeStringSet(prefs[Keys.FAV_APP_PACKAGES]) + backup.favoriteAppPackages else backup.favoriteAppPackages
+            prefs[Keys.FAV_APP_PACKAGES] = json.encodeToString(favApps)
+            if (backup.recentAppPackages.isNotEmpty()) {
+                prefs[Keys.RECENT_APP_PACKAGES] = json.encodeToString(backup.recentAppPackages.distinct().take(12))
+            }
         }
     }
 }

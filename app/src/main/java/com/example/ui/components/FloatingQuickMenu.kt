@@ -67,6 +67,7 @@ fun FloatingQuickMenu(
     onOpenThemes: () -> Unit,
     onOpenWiki: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenBackgroundBubble: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var expanded by remember { mutableStateOf(false) }
@@ -174,6 +175,10 @@ fun FloatingQuickMenu(
                     FloatingMenuRow(Icons.AutoMirrored.Outlined.MenuBook, "Wiki & guides") {
                         expanded = false
                         onOpenWiki()
+                    }
+                    FloatingMenuRow(Icons.Outlined.Bolt, "Bulle arrière-plan") {
+                        expanded = false
+                        onOpenBackgroundBubble()
                     }
                     FloatingMenuRow(Icons.Outlined.Settings, "Réglages") {
                         expanded = false

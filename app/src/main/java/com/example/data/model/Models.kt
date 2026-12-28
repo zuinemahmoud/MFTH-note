@@ -53,6 +53,16 @@ data class PromptPreset(
 )
 
 @Serializable
+data class SavedWebsite(
+    val id: String,
+    val title: String,
+    val url: String,
+    val isFavorite: Boolean = false,
+    val lastVisitedAt: Long = System.currentTimeMillis(),
+    val visitCount: Int = 1,
+)
+
+@Serializable
 data class SettingsBackup(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val themePalette: ThemePalette = ThemePalette.INDIGO,
@@ -78,6 +88,10 @@ data class SettingsBackup(
     val clipboardDedupe: Boolean = true,
     val clipboardMaxHistory: Int = 200,
     val clipboardGroupByCategory: Boolean = false,
+    val systemOverlayEnabled: Boolean = false,
+    val savedWebsites: List<SavedWebsite> = emptyList(),
+    val favoriteAppPackages: Set<String> = emptySet(),
+    val recentAppPackages: List<String> = emptyList(),
 )
 
 @Serializable

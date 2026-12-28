@@ -98,6 +98,8 @@ enum class ThemePalette(
     PETROL_COPPER("Pétrole & Cuivre", 0xFF0F4C5CL, "Bleu canard & cuivre chaud", 0xFF5F6C5CL, 0xFFB56534L),
     BALTIC_SAND("Baltique & Sable", 0xFF2B5B6CL, "Mer du Nord & lin chaud", 0xFF6A6F5CL, 0xFFB08968L),
     CRIMSON_SLATE("Bordeaux & Ardoise", 0xFF7A2338L, "Bordeaux sobre & gris bleu", 0xFF3E4E5EL, 0xFFAE7C3CL),
+    FJORD_PINE("Fjord & Pin", 0xFF1E5266L, "Bleu fjord & pin boréal", 0xFF3D6E5EL, 0xFFB8864BL),
+    GRAPHITE_CITRUS("Graphite & Agrume", 0xFF374151L, "Ardoise mate & agrume doux", 0xFF0E7490L, 0xFFD97706L),
 }
 
 @Serializable
@@ -147,7 +149,7 @@ enum class HomeQuickAction(
     NEW_PROJECT("new_project", "Nouveau projet", "Créer depuis un modèle"),
     CLIPBOARD("clipboard", "Presse-papiers", "Extraits capturés et classés"),
     SMART_POPUP("smart_popup", "Popup IA", "Outils contextuels intelligents"),
-    THEMES("themes", "Thèmes", "20 palettes clair / sombre"),
+    THEMES("themes", "Thèmes", "22 palettes clair / sombre"),
     PROVIDERS("providers", "IA Mode A/B", "API perso & serveurs locaux"),
     WIKI("wiki", "Wiki", "Guides hors ligne et aide"),
     TRASH("trash", "Corbeille", "Blocs supprimés récupérables"),

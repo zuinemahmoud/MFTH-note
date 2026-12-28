@@ -75,7 +75,13 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.model.TextScaleOption
 import com.example.data.model.ThemeMode
 import com.example.data.model.ThemePalette
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.core.content.ContextCompat
+import com.example.service.OverlayFloatingService
 import com.example.ui.viewmodel.SettingsViewModel
+import com.example.util.AppWindowHelper
 import com.example.util.ClipboardHelper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -104,6 +110,18 @@ fun SettingsScreen(
     var showImportDialog by remember { mutableStateOf(false) }
     var showCustomizeQuickBar by remember { mutableStateOf(false) }
     var pendingImportText by remember { mutableStateOf("") }
+    val overlayRunning by OverlayFloatingService.isRunning.collectAsStateWithLifecycle()
+
+    val notifPermLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { _ ->
+        if (AppWindowHelper.hasOverlayPermission(context)) {
+            viewModel.setSystemOverlayEnabled(true)
+            OverlayFloatingService.start(context)
+        } else {
+            AppWindowHelper.openOverlayPermissionSettings(context)
+        }
+    }
 
     // Sélecteurs de fichiers natifs Android (SAF — zéro permission de stockage requise)
     val exportJsonLauncher = rememberLauncherForActivityResult(
@@ -255,6 +273,114 @@ fun SettingsScreen(
                 checked = state.prefs.floatingMenuEnabled,
                 onCheckedChange = viewModel::setFloatingMenuEnabled,
             )
+
+            val hasOverlayPerm = AppWindowHelper.hasOverlayPermission(context)
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(
+                    if (overlayRunning) 1.5.dp else 0.5.dp,
+                    if (overlayRunning) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("settings_system_overlay_card"),
+            ) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Bulle flottante (arrière-plan)", style = MaterialTheme.typography.titleSmall)
+                            val statusText = when {
+                                overlayRunning -> "Active au-dessus des autres apps (copier-coller, sites favoris, fenêtres)."
+                                !hasOverlayPerm -> "Autorisation « Afficher par-dessus les autres apps » requise."
+                                else -> "Désactivée. Reste visible même quand MFTH est en arrière-plan."
+                            }
+                            Text(statusText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Switch(
+                            checked = state.prefs.systemOverlayEnabled && hasOverlayPerm,
+                            onCheckedChange = { wantEnable ->
+                                if (!wantEnable) {
+                                    viewModel.setSystemOverlayEnabled(false)
+                                    OverlayFloatingService.stop(context)
+                                } else {
+                                    val needsNotif = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                                        ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                                    if (needsNotif) {
+                                        notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                    } else if (!AppWindowHelper.hasOverlayPermission(context)) {
+                                        viewModel.setSystemOverlayEnabled(true)
+                                        AppWindowHelper.openOverlayPermissionSettings(context)
+                                        scope.launch { snackbarHostState.showSnackbar("Activez l'autorisation de superposition puis revenez.") }
+                                    } else {
+                                        viewModel.setSystemOverlayEnabled(true)
+                                        OverlayFloatingService.start(context)
+                                        scope.launch { snackbarHostState.showSnackbar("Bulle flottante activée !") }
+                                    }
+                                }
+                            },
+                            modifier = Modifier.testTag("settings_system_overlay_switch"),
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (!hasOverlayPerm) {
+                            OutlinedButton(
+                                onClick = { AppWindowHelper.openOverlayPermissionSettings(context) },
+                                modifier = Modifier.testTag("settings_overlay_permission_button"),
+                            ) {
+                                Text("Autoriser superposition")
+                            }
+                        } else {
+                            OutlinedButton(
+                                onClick = {
+                                    viewModel.setSystemOverlayEnabled(true)
+                                    OverlayFloatingService.start(context, openPanelImmediately = true)
+                                },
+                                modifier = Modifier.testTag("settings_overlay_open_hub_button"),
+                            ) {
+                                Text("Ouvrir le hub flottant")
+                            }
+                        }
+                    }
+
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
+                    val hasAccessPerm = AppWindowHelper.isAccessibilityServiceEnabled(context) ||
+                        com.example.service.MfthAccessibilityService.isConnected()
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                            Text(
+                                "Service d'accessibilité (injection & fenêtres)",
+                                style = MaterialTheme.typography.labelMedium,
+                            )
+                            Text(
+                                if (hasAccessPerm) "Actif : injection directe dans les cases et aperçu des fenêtres (Récents)."
+                                else "Recommandé : activez le service pour injecter directement sans coller manuellement.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        if (!hasAccessPerm) {
+                            OutlinedButton(
+                                onClick = { AppWindowHelper.openAccessibilitySettings(context) },
+                                modifier = Modifier.testTag("settings_accessibility_permission_button"),
+                            ) {
+                                Text("Activer")
+                            }
+                        } else {
+                            Text(
+                                "✓ Activé",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.padding(horizontal = 8.dp),
+                            )
+                        }
+                    }
+                }
+            }
 
             HorizontalDivider()
             Text("Confort & copie", style = MaterialTheme.typography.titleMedium)

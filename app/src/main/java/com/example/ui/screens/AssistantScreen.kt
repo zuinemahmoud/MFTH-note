@@ -178,10 +178,14 @@ fun AssistantScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                             ) {
                                 Text(snap.label, style = MaterialTheme.typography.labelMedium)
-                                TextButton(onClick = {
-                                    viewModel.undoLastAssistantApply()
-                                    scope.launch { snackbarHostState.showSnackbar("Modifications annulées.") }
-                                }) {
+                                TextButton(
+                                    onClick = {
+                                        SoundFeedbackHelper.play(context, state.prefs.soundFeedbackEnabled, SoundFeedbackHelper.SoundKind.UNDO)
+                                        viewModel.undoLastAssistantApply()
+                                        scope.launch { snackbarHostState.showSnackbar("Modifications annulées.") }
+                                    },
+                                    modifier = Modifier.testTag("assistant_undo_button"),
+                                ) {
                                     Icon(Icons.AutoMirrored.Outlined.Undo, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
                                     Text("Annuler")
@@ -209,6 +213,7 @@ fun AssistantScreen(
                             onClick = {
                                 val text = input
                                 input = ""
+                                SoundFeedbackHelper.play(context, state.prefs.soundFeedbackEnabled, SoundFeedbackHelper.SoundKind.TAP)
                                 viewModel.sendAssistantMessage(
                                     userText = text,
                                     onErrorRestore = { failed -> if (input.isBlank()) input = failed },
@@ -282,6 +287,7 @@ fun AssistantScreen(
                         selected = state.prefs.aiRoutingMode == mode,
                         onClick = { viewModel.setAiRoutingMode(mode) },
                         label = { Text(mode.labelFr) },
+                        modifier = Modifier.testTag("assistant_routing_${mode.name.lowercase()}"),
                     )
                 }
             }
@@ -342,7 +348,10 @@ fun AssistantScreen(
                                 modifier = Modifier.weight(1f),
                             )
                             OutlinedButton(
-                                onClick = viewModel::stopAssistantMessage,
+                                onClick = {
+                                    SoundFeedbackHelper.play(context, state.prefs.soundFeedbackEnabled, SoundFeedbackHelper.SoundKind.UNDO)
+                                    viewModel.stopAssistantMessage()
+                                },
                                 modifier = Modifier.testTag("assistant_stop_button"),
                             ) {
                                 Icon(Icons.Outlined.StopCircle, contentDescription = null, modifier = Modifier.size(16.dp))

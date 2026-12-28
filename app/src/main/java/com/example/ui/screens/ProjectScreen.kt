@@ -205,7 +205,7 @@ fun ProjectScreen(
                         }
                         IconButton(onClick = {
                             val chosen = state.blocks.filter { it.id in state.selectedBlockIds }
-                            ClipboardHelper.copyText(context, "Sélection", viewModel.formatBlocksForCopy(chosen), vibrate = state.prefs.vibrateOnCopy)
+                            ClipboardHelper.copyText(context, "Sélection", viewModel.formatBlocksForCopy(chosen), vibrate = state.prefs.vibrateOnCopy, playSound = state.prefs.soundFeedbackEnabled)
                             showToast("${chosen.size} bloc(s) copiés ensemble.")
                         }) {
                             Icon(Icons.Outlined.ContentCopy, contentDescription = "Copier ensemble")
@@ -295,7 +295,7 @@ fun ProjectScreen(
                                     leadingIcon = { Icon(Icons.Outlined.ContentCopy, contentDescription = null) },
                                     onClick = {
                                         showMoreMenu = false
-                                        ClipboardHelper.copyText(context, project?.name ?: "Projet", viewModel.formatProjectForCopy(), vibrate = state.prefs.vibrateOnCopy)
+                                        ClipboardHelper.copyText(context, project?.name ?: "Projet", viewModel.formatProjectForCopy(), vibrate = state.prefs.vibrateOnCopy, playSound = state.prefs.soundFeedbackEnabled)
                                         showToast("Projet copié.")
                                     },
                                 )
@@ -563,7 +563,7 @@ fun ProjectScreen(
                                 Row {
                                     if (secBlocks.isNotEmpty()) {
                                         IconButton(onClick = {
-                                            ClipboardHelper.copyText(context, section.name, viewModel.formatSectionForCopy(section.id), vibrate = state.prefs.vibrateOnCopy)
+                                            ClipboardHelper.copyText(context, section.name, viewModel.formatSectionForCopy(section.id), vibrate = state.prefs.vibrateOnCopy, playSound = state.prefs.soundFeedbackEnabled)
                                             showToast("Rubrique « ${section.name} » copiée.")
                                         }) {
                                             Icon(Icons.Outlined.ContentCopy, contentDescription = "Copier la rubrique", modifier = Modifier.size(18.dp))
@@ -735,7 +735,7 @@ fun ProjectScreen(
                         blocks = state.allBlocksUnfiltered.filter { it.validityStatus != ValidityStatus.INVALID },
                         isUpdateMode = false,
                     )
-                    ClipboardHelper.copyText(context, "Prompt brut MD", raw, vibrate = state.prefs.vibrateOnCopy)
+                    ClipboardHelper.copyText(context, "Prompt brut MD", raw, vibrate = state.prefs.vibrateOnCopy, playSound = state.prefs.soundFeedbackEnabled)
                     showToast("Prompt Markdown brut copié (hors ligne).")
                 },
                 QuickActionItem(Icons.AutoMirrored.Outlined.CallSplit, "Découper avec l'IA", "Coller un long texte brut") {

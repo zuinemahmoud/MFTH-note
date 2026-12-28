@@ -55,6 +55,9 @@ class ClipboardRepository(
                     isArchived = false,
                 )
                 clipboardDao.update(updated)
+                com.example.util.AppWindowHelper.extractNormalizedUrl(rawText)?.let { url ->
+                    prefs.upsertWebsite(rawUrl = url, incrementVisit = false)
+                }
                 return CaptureOutcome.UpdatedDuplicate(updated)
             }
         }
@@ -72,6 +75,9 @@ class ClipboardRepository(
         )
         clipboardDao.upsert(entry)
         clipboardDao.trimOldUnpinned(userPrefs.clipboardMaxHistory)
+        com.example.util.AppWindowHelper.extractNormalizedUrl(rawText)?.let { url ->
+            prefs.upsertWebsite(rawUrl = url, incrementVisit = false)
+        }
         return CaptureOutcome.Added(entry)
     }
 

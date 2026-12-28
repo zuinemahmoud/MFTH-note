@@ -94,12 +94,7 @@ class AiClient(private val context: Context) {
         customHost: String = "127.0.0.1",
         customPort: Int? = null,
     ): List<LocalServerDetection> = withContext(Dispatchers.IO) {
-        val cleanedHost = customHost.trim().ifBlank { "127.0.0.1" }
-            .removePrefix("http://")
-            .removePrefix("https://")
-            .substringBefore("/")
-        val host = (if (cleanedHost.startsWith("[")) cleanedHost else cleanedHost.substringBefore(":"))
-            .ifBlank { "127.0.0.1" }
+        val host = normalizeProbeHost(customHost)
 
         val probeClient = baseClient.newBuilder()
             .connectTimeout(900, TimeUnit.MILLISECONDS)
@@ -762,6 +757,24 @@ class AiClient(private val context: Context) {
                 merged.removeAt(merged.lastIndex)
             }
             return merged
+        }
+
+        /**
+         * Normalise un hôte saisi par l'utilisateur pour le scan Mode B (supporte IPv4, nom DNS et IPv6 [::1] avec ou sans port).
+         */
+        fun normalizeProbeHost(rawHost: String): String {
+            val cleaned = rawHost.trim().ifBlank { "127.0.0.1" }
+                .removePrefix("http://")
+                .removePrefix("https://")
+                .substringBefore("/")
+                .trim()
+            if (cleaned.isEmpty()) return "127.0.0.1"
+            return if (cleaned.startsWith("[")) {
+                val endBracket = cleaned.indexOf(']')
+                if (endBracket > 1) cleaned.substring(0, endBracket + 1) else cleaned
+            } else {
+                cleaned.substringBefore(":").ifBlank { "127.0.0.1" }
+            }
         }
     }
 }

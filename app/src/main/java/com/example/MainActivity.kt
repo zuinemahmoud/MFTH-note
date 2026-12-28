@@ -136,10 +136,16 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        (application as MfthApplication).container.clipboardMonitor.checkClipboardNow(
+        val app = application as MfthApplication
+        app.container.clipboardMonitor.checkClipboardNow(
             bypassAutoFlag = false,
             emitBanner = true,
         )
+        if (com.example.util.AppWindowHelper.hasOverlayPermission(this)) {
+            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+                com.example.service.OverlayFloatingService.syncWithPrefs(this@MainActivity)
+            }
+        }
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -451,6 +457,13 @@ private fun MfthNavHost(
                 onOpenThemes = { showFloatingThemeSheet = true },
                 onOpenWiki = { navController.navigate(WikiRoute) { launchSingleTop = true } },
                 onOpenSettings = { navController.navigate(SettingsRoute) { launchSingleTop = true } },
+                onOpenBackgroundBubble = {
+                    if (com.example.util.AppWindowHelper.hasOverlayPermission(navController.context)) {
+                        com.example.service.OverlayFloatingService.start(navController.context, openPanelImmediately = true)
+                    } else {
+                        navController.navigate(SettingsRoute) { launchSingleTop = true }
+                    }
+                },
             )
         }
 

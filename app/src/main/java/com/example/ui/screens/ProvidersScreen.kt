@@ -262,7 +262,9 @@ fun ProvidersScreen(
                                 onValueChange = { localHostInput = it },
                                 label = { Text("Hôte / IP") },
                                 singleLine = true,
-                                modifier = Modifier.weight(1.4f),
+                                modifier = Modifier
+                                    .weight(1.4f)
+                                    .testTag("local_host_input"),
                             )
                             OutlinedTextField(
                                 value = localPortInput,
@@ -270,7 +272,9 @@ fun ProvidersScreen(
                                 label = { Text("Port") },
                                 placeholder = { Text("auto") },
                                 singleLine = true,
-                                modifier = Modifier.weight(0.9f),
+                                modifier = Modifier
+                                    .weight(0.9f)
+                                    .testTag("local_port_input"),
                             )
                         }
                         Button(
@@ -885,6 +889,15 @@ fun ProvidersScreen(
                             },
                             label = { Text("Préréglage : Audit & risques") },
                         )
+                        FilterChip(
+                            selected = false,
+                            onClick = {
+                                assistPrompt = "Synthétise les options avec avantages/limites, recommande un choix clair et indique la prochaine action immédiate."
+                                finalPrompt = "Présente d'abord la synthèse décisionnelle en 5 lignes, puis le détail complet et actionnable sans omission."
+                                splitPrompt = "Regroupe par décision, argument clé et action à lancer."
+                            },
+                            label = { Text("Préréglage : Synthèse & décision") },
+                        )
                     }
                     OutlinedTextField(
                         value = assistPrompt,
@@ -916,14 +929,18 @@ fun ProvidersScreen(
                             finalPrompt = ""
                             splitPrompt = ""
                         },
+                        modifier = Modifier.testTag("system_prompts_reset_button"),
                     ) { Text("Réinitialiser aux modèles par défaut") }
                 }
             },
             confirmButton = {
-                Button(onClick = {
-                    viewModel.saveCustomSystemPrompts(assistPrompt, finalPrompt, splitPrompt)
-                    showSystemPromptsDialog = false
-                }) { Text("Enregistrer") }
+                Button(
+                    onClick = {
+                        viewModel.saveCustomSystemPrompts(assistPrompt, finalPrompt, splitPrompt)
+                        showSystemPromptsDialog = false
+                    },
+                    modifier = Modifier.testTag("system_prompts_save_button"),
+                ) { Text("Enregistrer") }
             },
             dismissButton = {
                 TextButton(onClick = { showSystemPromptsDialog = false }) { Text("Annuler") }

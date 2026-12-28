@@ -156,11 +156,12 @@ fun AboutScreen(
 
             val changelog = remember {
                 listOf(
+                    "Bulle flottante & productivité avancée : bouton déplaçable toujours visible avec 3 onglets — Copier (retouche rapide, bouton « ⚡ Injecter » dans la case active via accessibilité, lecture et envoi vers MFTH), Sites (mémorisation automatique des liens visités, favoris & compteur) et Fenêtres (boutons système 🗂️ Récents, ◀ Retour, 🏠 Accueil, détection de la fenêtre active et basculement au premier plan).",
+                    "Couche IA consolidée (Mode A / Mode B) : normalisation IPv6 [::1]:port pour le scan local, réinitialisation propre avant nouvel essai 429/5xx, annulation immédiate sur assemblage découpé et 5e préréglage système (« Synthèse & décision »).",
+                    "Thèmes, confort & Wiki : ${ThemePalette.entries.size} palettes clair/sombre (+ Fjord & Pin, Graphite & Agrume), 21 fiches Wiki hors ligne (+ bulle flottante, profils/secours IA et diagnostic anonymisé), retours sonores/haptiques unifiés sur Projet et Assistant.",
                     "Nouveau lot Bibliothèque (sans doublon) : 16 modèles de projet (+ Formation & atelier, Produit & roadmap), 22 actions IA (+ Vulgariser, Critères d'acceptation) et 19 presets (+ Rétrospective d'itération, Audit sécurité & permissions, Micro-textes d'interface).",
                     "Sécurité & confidentialité renforcées : initialisation Keystore synchronisée (sans course critique), masquage élargi dans le journal d'erreurs et la détection du presse-papiers (GitHub PAT, GitLab, AWS, Slack, HuggingFace, npm, JWT et clés privées PEM).",
-                    "Popup intelligent & actions rapides : réutilisation du nettoyeur de texte centralisé, testTag ajouté sur « Découper IA », correction du collage rapide au démarrage à froid et lignes entièrement cliquables dans le personnalisateur.",
-                    "Thèmes, IA & Wiki : ${ThemePalette.entries.size} palettes clair/sombre, 18 fiches Wiki hors ligne synchronisées et normalisation stricte de l'historique Anthropic (/v1/messages) + IPv6 local Mode B.",
-                    "Fiabilité & CI : déduplication intra-fichier renforcée lors des imports JSON et exécution automatique des tests unitaires avant la compilation de l'APK dans GitHub Actions.",
+                    "Fiabilité & CI : nettoyage presse-papiers centralisé dans le Popup intelligent, déduplication intra-fichier renforcée lors des imports JSON et tests unitaires exécutés avant la compilation de l'APK dans GitHub Actions.",
                 )
             }
             changelog.forEach { item ->

@@ -12,6 +12,7 @@ import com.example.data.model.HomeQuickAction
 import com.example.data.model.ProjectTemplateEntity
 import com.example.data.model.PromptPreset
 import com.example.data.model.PromptPresetCategory
+import com.example.data.model.SavedWebsite
 import com.example.data.model.SettingsBackup
 import com.example.data.model.ThemePalette
 import com.example.data.model.ClipboardEntryEntity
@@ -20,6 +21,7 @@ import com.example.data.repository.ClipboardRepository
 import com.example.data.wiki.WikiCategory
 import com.example.data.wiki.WikiData
 import com.example.util.AppErrorLog
+import com.example.util.AppWindowHelper
 import com.example.util.ClipboardClassifier
 import com.example.util.ClipboardHelper
 import com.example.util.ErrorSeverity
@@ -88,11 +90,13 @@ class MfthCoreLogicTest {
 
     @Test
     fun `WikiData searches and builds offline answers`() {
-        assertEquals(18, WikiData.articles.size)
+        assertEquals(21, WikiData.articles.size)
         assertEquals(WikiData.articles.size, WikiData.articles.map { it.id }.distinct().size)
         assertEquals(WikiData.articles.size, WikiData.articles.map { it.title }.distinct().size)
         val localHits = WikiData.filterArticles("ollama", WikiCategory.AI_MODES)
         assertTrue(localHits.any { it.id == "wiki_ai_mode_b" })
+        val bubbleHits = WikiData.filterArticles("bulle flottante", WikiCategory.GETTING_STARTED)
+        assertTrue(bubbleHits.any { it.id == "wiki_system_floating_hub" })
         val answer = WikiData.buildOfflineAssistantAnswer("Comment exporter mes sauvegardes JSON ?")
         assertTrue(answer.contains("Sauvegarde") || answer.contains("JSON"))
         val localAnswer = WikiData.buildOfflineAssistantAnswer("modèles locaux")
@@ -123,14 +127,16 @@ class MfthCoreLogicTest {
     }
 
     @Test
-    fun `ThemePalette count includes BALTIC_SAND and CRIMSON_SLATE without duplicates`() {
+    fun `ThemePalette count includes FJORD_PINE and GRAPHITE_CITRUS without duplicates`() {
         val labels = ThemePalette.entries.map { it.labelFr }
-        assertEquals(20, ThemePalette.entries.size)
+        assertEquals(22, ThemePalette.entries.size)
         assertEquals(labels.size, labels.distinct().size)
         assertTrue(ThemePalette.entries.contains(ThemePalette.LAVENDER))
         assertTrue(ThemePalette.entries.contains(ThemePalette.PETROL_COPPER))
         assertTrue(ThemePalette.entries.contains(ThemePalette.BALTIC_SAND))
         assertTrue(ThemePalette.entries.contains(ThemePalette.CRIMSON_SLATE))
+        assertTrue(ThemePalette.entries.contains(ThemePalette.FJORD_PINE))
+        assertTrue(ThemePalette.entries.contains(ThemePalette.GRAPHITE_CITRUS))
     }
 
     @Test
@@ -245,6 +251,15 @@ class MfthCoreLogicTest {
     }
 
     @Test
+    fun `AiClient normalizeProbeHost handles IPv4 DNS and bracketed IPv6 with port`() {
+        assertEquals("127.0.0.1", AiClient.normalizeProbeHost(""))
+        assertEquals("192.168.1.42", AiClient.normalizeProbeHost("http://192.168.1.42:11434/v1"))
+        assertEquals("localhost", AiClient.normalizeProbeHost("localhost:1234"))
+        assertEquals("[::1]", AiClient.normalizeProbeHost("[::1]"))
+        assertEquals("[::1]", AiClient.normalizeProbeHost("http://[::1]:11434/v1"))
+    }
+
+    @Test
     fun `BackupRepository deduplication prevents duplicate imports`() {
         val existingAct = AiActionEntity(
             id = "act_1",
@@ -335,7 +350,7 @@ class MfthCoreLogicTest {
         assertEquals(9, HomeQuickAction.entries.size)
         assertEquals(HomeQuickAction.DEFAULT_ORDER.size, HomeQuickAction.DEFAULT_ORDER.distinct().size)
         assertTrue(HomeQuickAction.DEFAULT_ORDER.all { HomeQuickAction.fromId(it) != null })
-        assertTrue(HomeQuickAction.THEMES.subtitleFr.contains("20"))
+        assertTrue(HomeQuickAction.THEMES.subtitleFr.contains("22"))
 
         val payload = BackupPayload(
             formatVersion = 2,
@@ -351,10 +366,23 @@ class MfthCoreLogicTest {
             settings = SettingsBackup(
                 soundFeedbackEnabled = false,
                 floatingMenuEnabled = false,
+                systemOverlayEnabled = true,
                 enabledQuickActionIds = listOf("quick_paste", "wiki"),
                 favoriteActionIds = setOf("act_improve"),
                 favoriteTemplateIds = setOf("tpl_app"),
                 favoritePromptPresetIds = setOf("pre_spec_complete"),
+                savedWebsites = listOf(
+                    SavedWebsite(
+                        id = "web_1",
+                        title = "Android Developers",
+                        url = "https://developer.android.com",
+                        isFavorite = true,
+                        lastVisitedAt = 123456L,
+                        visitCount = 4,
+                    )
+                ),
+                favoriteAppPackages = setOf("com.android.chrome"),
+                recentAppPackages = listOf("com.android.chrome", "com.example.notes"),
             ),
         )
         val codec = Json { ignoreUnknownKeys = true }
@@ -364,7 +392,48 @@ class MfthCoreLogicTest {
         assertEquals("custom_1", decoded.promptPresets.first().id)
         assertEquals(false, decoded.settings?.soundFeedbackEnabled)
         assertEquals(false, decoded.settings?.floatingMenuEnabled)
+        assertEquals(true, decoded.settings?.systemOverlayEnabled)
         assertEquals(listOf("quick_paste", "wiki"), decoded.settings?.enabledQuickActionIds)
         assertEquals(setOf("act_improve"), decoded.settings?.favoriteActionIds)
+        assertEquals("https://developer.android.com", decoded.settings?.savedWebsites?.firstOrNull()?.url)
+        assertEquals(true, decoded.settings?.savedWebsites?.firstOrNull()?.isFavorite)
+        assertEquals(setOf("com.android.chrome"), decoded.settings?.favoriteAppPackages)
+        assertEquals(listOf("com.android.chrome", "com.example.notes"), decoded.settings?.recentAppPackages)
+    }
+
+    @Test
+    fun `AppWindowHelper normalizes URLs and derives readable titles`() {
+        assertEquals(
+            "https://developer.android.com/compose",
+            AppWindowHelper.extractNormalizedUrl("Regarde https://developer.android.com/compose)."),
+        )
+        assertEquals(
+            "https://www.example.com/docs",
+            AppWindowHelper.extractNormalizedUrl("www.example.com/docs"),
+        )
+        assertEquals(
+            "https://openai.com",
+            AppWindowHelper.extractNormalizedUrl("openai.com"),
+        )
+        assertEquals(null, AppWindowHelper.extractNormalizedUrl("bonjour le monde"))
+        assertEquals(null, AppWindowHelper.extractNormalizedUrl("ftp://server.local/file"))
+        assertEquals(
+            "developer.android.com/compose",
+            AppWindowHelper.deriveWebsiteTitle("https://www.developer.android.com/compose"),
+        )
+        assertEquals(
+            "openai.com",
+            AppWindowHelper.deriveWebsiteTitle("https://www.openai.com/"),
+        )
+    }
+
+    @Test
+    fun `MfthAccessibilityService companion state behaves predictably when unbound`() {
+        assertFalse(com.example.service.MfthAccessibilityService.isConnected())
+        assertFalse(com.example.service.MfthAccessibilityService.isServiceBound.value)
+        assertFalse(com.example.service.MfthAccessibilityService.performRecents())
+        assertFalse(com.example.service.MfthAccessibilityService.performBack())
+        assertFalse(com.example.service.MfthAccessibilityService.performHome())
+        assertFalse(com.example.service.MfthAccessibilityService.injectTextIntoFocusedInput("test"))
     }
 }

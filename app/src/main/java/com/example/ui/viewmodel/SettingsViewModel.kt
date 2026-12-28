@@ -181,6 +181,7 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
     fun setTextScale(scale: TextScaleOption) { viewModelScope.launch { container.prefs.setTextScale(scale) } }
     fun setBatterySaverMode(enabled: Boolean) { viewModelScope.launch { container.prefs.setBatterySaverMode(enabled) } }
     fun setFloatingMenuEnabled(enabled: Boolean) { viewModelScope.launch { container.prefs.setFloatingMenuEnabled(enabled) } }
+    fun setSystemOverlayEnabled(enabled: Boolean) { viewModelScope.launch { container.prefs.setSystemOverlayEnabled(enabled) } }
     fun setHasSeenOnboarding(seen: Boolean) { viewModelScope.launch { container.prefs.setHasSeenOnboarding(seen) } }
     fun setAutoMarkSent(enabled: Boolean) { viewModelScope.launch { container.prefs.setAutoMarkSentOnCopy(enabled) } }
     fun setVibrateOnCopy(enabled: Boolean) { viewModelScope.launch { container.prefs.setVibrateOnCopy(enabled) } }

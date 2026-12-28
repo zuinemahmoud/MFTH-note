@@ -217,6 +217,7 @@ class AiOrchestrator(
                     val isRetryable = e.httpCode in setOf(429, 502, 503, 504)
                     if (isRetryable && !retriedTransient && handle?.cancelled != true) {
                         retriedTransient = true
+                        onResetPartial()
                         onAttemptChanged("$label (nouvel essai auto…)", logs.toList())
                         delay(if (e.httpCode == 429) 1500L else 900L)
                         continue
@@ -301,6 +302,7 @@ class AiOrchestrator(
                 handle = handle,
                 onAttemptChanged = onAttemptChanged,
             )
+            if (digestRes.cancelled) return digestRes
             if (digestRes.errorFr != null && digestRes.text.isBlank()) return digestRes
             digests.add("### Synthèse partie ${index + 1}\n${digestRes.text}")
         }
