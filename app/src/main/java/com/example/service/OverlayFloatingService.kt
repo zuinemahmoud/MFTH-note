@@ -59,14 +59,21 @@ import kotlin.math.abs
 class OverlayFloatingService : Service() {
 
     private var windowManager: WindowManager? = null
-    private var bubbleView: View? = null
+    private var bubbleView: FrameLayout? = null
+    private var bubbleVisualView: View? = null
     private var bubbleParams: WindowManager.LayoutParams? = null
     private var panelView: OverlayPanelView? = null
     private var panelParams: WindowManager.LayoutParams? = null
     private var isPanelOpen = false
     private var isPanelFocusable = false
+    private var isBubbleAutoHidden = false
+    private var isBubbleDocked = false
+    private var isDockedLeft = false
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var prefsLightWatcherJob: Job? = null
+    private var hiddenAppsWatcherJob: Job? = null
+    private var dockTimerJob: Job? = null
     private var panelObserversJob: Job? = null
     private var appsLoadJob: Job? = null
     private var pendingClipboardReadRunnable: Runnable? = null
@@ -75,6 +82,11 @@ class OverlayFloatingService : Service() {
     private var latestSites: List<SavedWebsite> = emptyList()
     private var latestFavoriteApps: Set<String> = emptySet()
     private var latestRecentApps: List<String> = emptyList()
+    private var latestHiddenBubbleApps: Set<String> = emptySet()
+    private var injectAppendMode: Boolean = false
+    private var bubbleSizeDp: Int = 50
+    private var bubbleOpacity: Float = 0.95f
+    private var bubbleEdgeDockEnabled: Boolean = true
     private var installedApps: List<LaunchableAppInfo> = emptyList()
     private var vibrateEnabled: Boolean = true
     private var soundEnabled: Boolean = true
@@ -100,8 +112,9 @@ class OverlayFloatingService : Service() {
         }
 
         // Mode ultra-léger au repos : aucune observation de base de données ni chargement d'apps
-        // tant que le panneau n'est pas ouvert par l'utilisateur.
+        // tant que le panneau n'est pas ouvert. Seule la liste d'exclusions active un micro-écouteur.
         attachBubbleView()
+        startLightBubblePrefsWatcher()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -122,12 +135,14 @@ class OverlayFloatingService : Service() {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        applyBubbleTheme()
         snapBubbleWithinBounds()
-        // Met simplement à jour les dimensions du panneau sans perdre le texte en cours de frappe
+        // Met simplement à jour les dimensions et le thème du panneau sans perdre le texte en cours
         val wm = windowManager ?: return
         val pv = panelView ?: return
         val pp = panelParams ?: return
         if (isPanelOpen) {
+            pv.applySystemTheme(isSystemDarkMode())
             val m = resources.displayMetrics
             pp.width = minOf(m.widthPixels - dp(24), dp(356)).coerceAtLeast(dp(260))
             val newMaxH = (m.heightPixels * 0.76f).toInt().coerceAtLeast(dp(300))
@@ -161,10 +176,178 @@ class OverlayFloatingService : Service() {
 
     override fun onDestroy() {
         _isRunning.value = false
+        dockTimerJob?.cancel()
+        dockTimerJob = null
+        hiddenAppsWatcherJob?.cancel()
+        hiddenAppsWatcherJob = null
+        prefsLightWatcherJob?.cancel()
+        prefsLightWatcherJob = null
         closePanel()
         detachBubbleView()
         scope.cancel()
         super.onDestroy()
+    }
+
+    private fun isSystemDarkMode(): Boolean =
+        (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+
+    private data class BubbleLightPrefs(
+        val hiddenApps: Set<String>,
+        val appendMode: Boolean,
+        val vibrate: Boolean,
+        val sound: Boolean,
+        val sizeDp: Int,
+        val opacity: Float,
+        val edgeDock: Boolean,
+    )
+
+    /**
+     * Surveille uniquement les réglages minuscules de la bulle (apps exclues, mode d'injection,
+     * taille/opacité/ancrage et retour tactile/sonore). Ne lit jamais la base Room panneau fermé.
+     */
+    private fun startLightBubblePrefsWatcher() {
+        val app = application as? MfthApplication ?: return
+        prefsLightWatcherJob?.cancel()
+        prefsLightWatcherJob = scope.launch {
+            app.container.prefs.prefsFlow
+                .map { prefs ->
+                    BubbleLightPrefs(
+                        hiddenApps = prefs.hiddenBubbleAppPackages,
+                        appendMode = prefs.bubbleInjectAppendMode,
+                        vibrate = prefs.vibrateOnCopy,
+                        sound = prefs.soundFeedbackEnabled,
+                        sizeDp = prefs.bubbleSizeDp,
+                        opacity = prefs.bubbleOpacity,
+                        edgeDock = prefs.bubbleEdgeDockEnabled,
+                    )
+                }
+                .distinctUntilChanged()
+                .collect { light ->
+                    latestHiddenBubbleApps = light.hiddenApps
+                    injectAppendMode = light.appendMode
+                    vibrateEnabled = light.vibrate
+                    soundEnabled = light.sound
+                    val sizeChanged = bubbleSizeDp != light.sizeDp
+                    bubbleSizeDp = light.sizeDp
+                    bubbleOpacity = light.opacity
+                    bubbleEdgeDockEnabled = light.edgeDock
+                    syncHiddenAppsWatcher(light.hiddenApps)
+                    panelView?.updateInjectAppendMode(light.appendMode)
+                    if (sizeChanged) {
+                        applyBubbleSize()
+                    }
+                    if (!bubbleEdgeDockEnabled) {
+                        cancelDockAndRestore()
+                    } else if (!isPanelOpen) {
+                        applyBubbleVisualRestState()
+                        scheduleEdgeDock()
+                    } else {
+                        cancelDockAndRestore()
+                    }
+                }
+        }
+    }
+
+    private fun applyBubbleSize() {
+        val wm = windowManager ?: return
+        val bv = bubbleView ?: return
+        val p = bubbleParams ?: return
+        val newSizePx = dp(bubbleSizeDp)
+        if (p.width == newSizePx && p.height == newSizePx) return
+        p.width = newSizePx
+        p.height = newSizePx
+        val m = resources.displayMetrics
+        p.x = if (isDockedLeft) dp(4) else (m.widthPixels - newSizePx - dp(4)).coerceAtLeast(dp(4))
+        p.y = p.y.coerceIn(dp(36), (m.heightPixels - newSizePx - dp(48)).coerceAtLeast(dp(36)))
+        runCatching { wm.updateViewLayout(bv, p) }
+    }
+
+    private fun applyBubbleTheme() {
+        val vis = bubbleVisualView ?: return
+        val dark = isSystemDarkMode()
+        vis.background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(if (dark) Color.parseColor("#3B4F8A") else Color.parseColor("#2B3A67"))
+            setStroke(dp(2), if (dark) Color.parseColor("#CCCBD5E1") else Color.parseColor("#E6FFFFFF"))
+        }
+    }
+
+    private fun applyBubbleVisualRestState() {
+        val vis = bubbleVisualView ?: return
+        if (isBubbleDocked && bubbleEdgeDockEnabled && !isPanelOpen) {
+            val shiftPx = vis.width.takeIf { it > 0 }?.let { it * 0.36f } ?: (dp(bubbleSizeDp) * 0.36f)
+            val targetTx = if (isDockedLeft) -shiftPx else shiftPx
+            vis.animate()
+                .translationX(targetTx)
+                .alpha((bubbleOpacity * 0.62f).coerceAtLeast(0.30f))
+                .setDuration(200L)
+                .start()
+        } else {
+            vis.animate()
+                .translationX(0f)
+                .alpha(bubbleOpacity)
+                .setDuration(140L)
+                .start()
+        }
+    }
+
+    private fun scheduleEdgeDock() {
+        dockTimerJob?.cancel()
+        if (!bubbleEdgeDockEnabled || isPanelOpen || isBubbleAutoHidden) return
+        dockTimerJob = scope.launch {
+            delay(EDGE_DOCK_DELAY_MS)
+            if (bubbleEdgeDockEnabled && !isPanelOpen && !isBubbleAutoHidden) {
+                isBubbleDocked = true
+                applyBubbleVisualRestState()
+            }
+        }
+    }
+
+    private fun cancelDockAndRestore() {
+        dockTimerJob?.cancel()
+        dockTimerJob = null
+        isBubbleDocked = false
+        applyBubbleVisualRestState()
+    }
+
+    private fun syncHiddenAppsWatcher(hiddenApps: Set<String>) {
+        if (hiddenApps.isEmpty()) {
+            hiddenAppsWatcherJob?.cancel()
+            hiddenAppsWatcherJob = null
+            applyBubbleHiddenState(shouldHide = false)
+            return
+        }
+        // Vérification immédiate sur le package déjà connu
+        applyBubbleHiddenState(shouldHide = MfthAccessibilityService.currentForegroundPackage.value in hiddenApps)
+        if (hiddenAppsWatcherJob?.isActive == true) return
+        hiddenAppsWatcherJob = scope.launch {
+            MfthAccessibilityService.currentForegroundPackage.collect { pkg ->
+                val shouldHide = pkg != null && pkg in latestHiddenBubbleApps
+                applyBubbleHiddenState(shouldHide)
+            }
+        }
+    }
+
+    private fun applyBubbleHiddenState(shouldHide: Boolean) {
+        if (isBubbleAutoHidden == shouldHide) return
+        isBubbleAutoHidden = shouldHide
+        if (shouldHide) {
+            dockTimerJob?.cancel()
+            if (isPanelOpen) closePanel()
+        } else if (bubbleEdgeDockEnabled && !isPanelOpen) {
+            scheduleEdgeDock()
+        }
+        runCatching {
+            bubbleView?.visibility = if (shouldHide) View.GONE else View.VISIBLE
+        }
+    }
+
+    private fun mergeRecentPackages(liveRecents: List<String>, launchedRecents: List<String>): List<String> {
+        if (liveRecents.isEmpty()) return launchedRecents
+        return buildList {
+            liveRecents.forEach { if (it.isNotBlank() && it != packageName && it !in this) add(it) }
+            launchedRecents.forEach { if (it.isNotBlank() && it != packageName && it !in this) add(it) }
+        }.take(12)
     }
 
     private fun startPanelObservers() {
@@ -188,11 +371,19 @@ class OverlayFloatingService : Service() {
                     latestSites = prefs.savedWebsites
                     latestFavoriteApps = prefs.favoriteAppPackages
                     latestRecentApps = prefs.recentAppPackages
+                    latestHiddenBubbleApps = prefs.hiddenBubbleAppPackages
+                    injectAppendMode = prefs.bubbleInjectAppendMode
                     vibrateEnabled = prefs.vibrateOnCopy
                     soundEnabled = prefs.soundFeedbackEnabled
                     panelView?.updateWebsites(latestSites)
+                    panelView?.updateInjectAppendMode(injectAppendMode)
                     if (installedApps.isNotEmpty()) {
-                        panelView?.updateApps(installedApps, latestFavoriteApps, latestRecentApps)
+                        panelView?.updateApps(
+                            apps = installedApps,
+                            favorites = latestFavoriteApps,
+                            recents = mergeRecentPackages(MfthAccessibilityService.recentForegroundPackages.value, latestRecentApps),
+                            hiddenApps = latestHiddenBubbleApps,
+                        )
                     }
                 }
             }
@@ -203,6 +394,7 @@ class OverlayFloatingService : Service() {
                         isActive = bound,
                         foregroundPkg = MfthAccessibilityService.currentForegroundPackage.value,
                         windowTitle = MfthAccessibilityService.currentWindowTitle.value,
+                        previousPkg = MfthAccessibilityService.previousForegroundPackage.value,
                     )
                 }
             }
@@ -213,6 +405,7 @@ class OverlayFloatingService : Service() {
                         isActive = MfthAccessibilityService.isConnected(),
                         foregroundPkg = pkg,
                         windowTitle = MfthAccessibilityService.currentWindowTitle.value,
+                        previousPkg = MfthAccessibilityService.previousForegroundPackage.value,
                     )
                 }
             }
@@ -223,7 +416,21 @@ class OverlayFloatingService : Service() {
                         isActive = MfthAccessibilityService.isConnected(),
                         foregroundPkg = MfthAccessibilityService.currentForegroundPackage.value,
                         windowTitle = title,
+                        previousPkg = MfthAccessibilityService.previousForegroundPackage.value,
                     )
+                }
+            }
+
+            launch {
+                MfthAccessibilityService.recentForegroundPackages.collect { liveRecents ->
+                    if (installedApps.isNotEmpty()) {
+                        panelView?.updateApps(
+                            apps = installedApps,
+                            favorites = latestFavoriteApps,
+                            recents = mergeRecentPackages(liveRecents, latestRecentApps),
+                            hiddenApps = latestHiddenBubbleApps,
+                        )
+                    }
                 }
             }
         }
@@ -240,7 +447,12 @@ class OverlayFloatingService : Service() {
     private fun ensureAppsLoaded(forceRefresh: Boolean = false) {
         if (isLoadingApps) return
         if (!forceRefresh && installedApps.isNotEmpty()) {
-            panelView?.updateApps(installedApps, latestFavoriteApps, latestRecentApps)
+            panelView?.updateApps(
+                apps = installedApps,
+                favorites = latestFavoriteApps,
+                recents = mergeRecentPackages(MfthAccessibilityService.recentForegroundPackages.value, latestRecentApps),
+                hiddenApps = latestHiddenBubbleApps,
+            )
             return
         }
         isLoadingApps = true
@@ -251,7 +463,12 @@ class OverlayFloatingService : Service() {
             }
             installedApps = loaded
             isLoadingApps = false
-            panelView?.updateApps(installedApps, latestFavoriteApps, latestRecentApps)
+            panelView?.updateApps(
+                apps = installedApps,
+                favorites = latestFavoriteApps,
+                recents = mergeRecentPackages(MfthAccessibilityService.recentForegroundPackages.value, latestRecentApps),
+                hiddenApps = latestHiddenBubbleApps,
+            )
         }
     }
 
@@ -323,7 +540,7 @@ class OverlayFloatingService : Service() {
         val wm = windowManager ?: return
         if (bubbleView != null) return
 
-        val sizePx = dp(50)
+        val sizePx = dp(bubbleSizeDp)
         val metrics = resources.displayMetrics
         val overlayType = overlayWindowType()
 
@@ -335,34 +552,44 @@ class OverlayFloatingService : Service() {
             PixelFormat.TRANSLUCENT,
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = metrics.widthPixels - sizePx - dp(10)
+            x = (metrics.widthPixels - sizePx - dp(4)).coerceAtLeast(dp(4))
             y = (metrics.heightPixels * 0.42f).toInt()
         }
+        isDockedLeft = false
 
         val container = FrameLayout(this).apply {
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(Color.parseColor("#2B3A67"))
-                setStroke(dp(2), Color.parseColor("#E6FFFFFF"))
-            }
-            // Ombre légère pour réduire le coût de composition GPU au-dessus des autres apps
-            elevation = dp(3).toFloat()
             contentDescription = "Bulle flottante MFTH : copier-coller, sites et fenêtres"
+            visibility = if (isBubbleAutoHidden) View.GONE else View.VISIBLE
+            clipChildren = false
+            clipToPadding = false
         }
 
+        val visual = FrameLayout(this).apply {
+            elevation = dp(3).toFloat()
+            alpha = bubbleOpacity
+        }
         val glyph = TextView(this).apply {
             text = "⚡"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f)
             setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
         }
-        container.addView(
+        visual.addView(
             glyph,
             FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT,
             ),
         )
+        container.addView(
+            visual,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT,
+            ),
+        )
+        bubbleVisualView = visual
+        applyBubbleTheme()
 
         var downX = 0f
         var downY = 0f
@@ -376,6 +603,7 @@ class OverlayFloatingService : Service() {
             val p = bubbleParams ?: return@setOnTouchListener false
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
+                    cancelDockAndRestore()
                     downX = event.rawX
                     downY = event.rawY
                     startParamX = p.x
@@ -394,7 +622,7 @@ class OverlayFloatingService : Service() {
                         val now = SystemClock.uptimeMillis()
                         if (now - lastLayoutUpdateMs >= DRAG_UPDATE_INTERVAL_MS) {
                             val m = resources.displayMetrics
-                            val nextX = (startParamX + dx).coerceIn(dp(6), (m.widthPixels - p.width - dp(6)).coerceAtLeast(dp(6)))
+                            val nextX = (startParamX + dx).coerceIn(dp(4), (m.widthPixels - p.width - dp(4)).coerceAtLeast(dp(4)))
                             val nextY = (startParamY + dy).coerceIn(dp(36), (m.heightPixels - p.height - dp(48)).coerceAtLeast(dp(36)))
                             if (nextX != p.x || nextY != p.y) {
                                 p.x = nextX
@@ -412,6 +640,9 @@ class OverlayFloatingService : Service() {
                         if (isPanelOpen) closePanel() else openPanel()
                     } else if (moved) {
                         snapBubbleWithinBounds()
+                        scheduleEdgeDock()
+                    } else {
+                        scheduleEdgeDock()
                     }
                     true
                 }
@@ -423,6 +654,7 @@ class OverlayFloatingService : Service() {
             wm.addView(container, params)
             bubbleView = container
             bubbleParams = params
+            scheduleEdgeDock()
         }.onFailure {
             AppErrorLog.record("OverlayService", "Impossible d'afficher la bulle flottante", it)
             stopSelfAndDisablePref()
@@ -435,7 +667,8 @@ class OverlayFloatingService : Service() {
         val p = bubbleParams ?: return
         val m = resources.displayMetrics
         val mid = m.widthPixels / 2
-        val targetX = if (p.x + p.width / 2 < mid) dp(8) else (m.widthPixels - p.width - dp(8)).coerceAtLeast(dp(8))
+        isDockedLeft = (p.x + p.width / 2) < mid
+        val targetX = if (isDockedLeft) dp(4) else (m.widthPixels - p.width - dp(4)).coerceAtLeast(dp(4))
         val targetY = p.y.coerceIn(dp(36), (m.heightPixels - p.height - dp(48)).coerceAtLeast(dp(36)))
         if (targetX != p.x || targetY != p.y) {
             p.x = targetX
@@ -451,12 +684,14 @@ class OverlayFloatingService : Service() {
             runCatching { wm.removeView(bv) }
         }
         bubbleView = null
+        bubbleVisualView = null
         bubbleParams = null
     }
 
     private fun openPanel() {
         val wm = windowManager ?: return
         if (isPanelOpen) return
+        cancelDockAndRestore()
         val app = application as? MfthApplication ?: return
         val container = app.container
         val m = resources.displayMetrics
@@ -501,7 +736,6 @@ class OverlayFloatingService : Service() {
             onReadSystemClipboard = { onRead ->
                 val pv = panelView ?: return@OverlayPanelCallbacks
                 pendingClipboardReadRunnable?.let { pv.removeCallbacks(it) }
-                // Bascule brièvement en mode focusable pour Android 10+ puis rend le focus juste après
                 setPanelFocusable(true)
                 val task = Runnable {
                     pendingClipboardReadRunnable = null
@@ -567,8 +801,42 @@ class OverlayFloatingService : Service() {
                     Toast.makeText(this, "Fenêtre indisponible.", Toast.LENGTH_SHORT).show()
                 }
             },
+            onSwitchPreviousWindow = {
+                val prev = MfthAccessibilityService.previousForegroundPackage.value
+                    ?: mergeRecentPackages(MfthAccessibilityService.recentForegroundPackages.value, latestRecentApps)
+                        .firstOrNull { it != MfthAccessibilityService.currentForegroundPackage.value }
+                if (!prev.isNullOrBlank() && AppWindowHelper.bringAppToForeground(this, prev)) {
+                    app.container.appScope.launch { container.prefs.recordLaunchedApp(prev) }
+                    closePanel()
+                } else if (MfthAccessibilityService.isConnected()) {
+                    closePanel()
+                    MfthAccessibilityService.performRecents()
+                } else {
+                    Toast.makeText(this, "Aucune fenêtre précédente mémorisée.", Toast.LENGTH_SHORT).show()
+                }
+            },
             onToggleAppFavorite = { pkg ->
                 app.container.appScope.launch { container.prefs.toggleFavoriteApp(pkg) }
+            },
+            onToggleHiddenBubbleApp = { pkg ->
+                app.container.appScope.launch {
+                    val willHide = pkg !in latestHiddenBubbleApps
+                    container.prefs.toggleHiddenBubbleApp(pkg)
+                    withContext(Dispatchers.Main) {
+                        val msg = if (willHide) {
+                            "Bulle masquée dans cette application."
+                        } else {
+                            "Bulle réactivée dans cette application."
+                        }
+                        Toast.makeText(this@OverlayFloatingService, msg, Toast.LENGTH_SHORT).show()
+                    }
+                }
+            },
+            onToggleInjectMode = { append ->
+                injectAppendMode = append
+                app.container.appScope.launch {
+                    container.prefs.setBubbleInjectAppendMode(append)
+                }
             },
             onRequestAppsLoad = {
                 ensureAppsLoaded(forceRefresh = false)
@@ -597,7 +865,7 @@ class OverlayFloatingService : Service() {
             },
             onCollapse = { closePanel() },
             onStopService = { stopSelfAndDisablePref() },
-            onInjectText = { text ->
+            onInjectText = { text, append ->
                 ClipboardHelper.copyText(
                     context = this,
                     label = "Bulle MFTH",
@@ -618,11 +886,12 @@ class OverlayFloatingService : Service() {
                     scope.launch {
                         delay(180L)
                         val injected = withContext(Dispatchers.Default) {
-                            MfthAccessibilityService.injectTextIntoFocusedInput(text)
+                            MfthAccessibilityService.injectTextIntoFocusedInput(text, append = append)
                         }
                         if (injected) {
                             SoundFeedbackHelper.play(this@OverlayFloatingService, soundEnabled, SoundFeedbackHelper.SoundKind.SUCCESS)
-                            Toast.makeText(this@OverlayFloatingService, "✓ Injecté dans la case !", Toast.LENGTH_SHORT).show()
+                            val okMsg = if (append) "✓ Ajouté dans la case !" else "✓ Remplacé dans la case !"
+                            Toast.makeText(this@OverlayFloatingService, okMsg, Toast.LENGTH_SHORT).show()
                         } else {
                             Toast.makeText(this@OverlayFloatingService, "Copié dans le presse-papiers (case non ciblée, collez directement).", Toast.LENGTH_SHORT).show()
                         }
@@ -661,13 +930,15 @@ class OverlayFloatingService : Service() {
             },
         )
 
-        val view = OverlayPanelView(this, panelMaxHeight, callbacks)
+        val view = OverlayPanelView(this, panelMaxHeight, isSystemDarkMode(), callbacks)
+        view.updateInjectAppendMode(injectAppendMode)
         view.updateClips(latestClips)
         view.updateWebsites(latestSites)
         view.updateAccessibilityState(
             isActive = MfthAccessibilityService.isConnected(),
             foregroundPkg = MfthAccessibilityService.currentForegroundPackage.value,
             windowTitle = MfthAccessibilityService.currentWindowTitle.value,
+            previousPkg = MfthAccessibilityService.previousForegroundPackage.value,
         )
 
         val params = WindowManager.LayoutParams(
@@ -723,6 +994,7 @@ class OverlayFloatingService : Service() {
         panelParams = null
         isPanelOpen = false
         isPanelFocusable = false
+        scheduleEdgeDock()
     }
 
     private fun stopSelfAndDisablePref() {
@@ -749,6 +1021,7 @@ class OverlayFloatingService : Service() {
         private const val CHANNEL_ID = "mfth_overlay_channel"
         private const val NOTIF_ID = 4401
         private const val DRAG_UPDATE_INTERVAL_MS = 16L
+        private const val EDGE_DOCK_DELAY_MS = 2500L
         const val ACTION_STOP = "com.example.overlay.ACTION_STOP"
         const val ACTION_OPEN_PANEL = "com.example.overlay.ACTION_OPEN_PANEL"
 

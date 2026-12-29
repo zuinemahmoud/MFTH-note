@@ -92,6 +92,11 @@ data class SettingsBackup(
     val savedWebsites: List<SavedWebsite> = emptyList(),
     val favoriteAppPackages: Set<String> = emptySet(),
     val recentAppPackages: List<String> = emptyList(),
+    val hiddenBubbleAppPackages: Set<String> = emptySet(),
+    val bubbleInjectAppendMode: Boolean = false,
+    val bubbleSizeDp: Int = 50,
+    val bubbleOpacity: Float = 0.95f,
+    val bubbleEdgeDockEnabled: Boolean = true,
 )
 
 @Serializable

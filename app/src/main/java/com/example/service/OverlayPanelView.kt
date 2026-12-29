@@ -24,6 +24,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import com.example.data.model.ClipboardEntryEntity
 import com.example.data.model.SavedWebsite
+import com.example.util.ClipboardHelper
 import com.example.util.LaunchableAppInfo
 
 data class OverlayPanelCallbacks(
@@ -36,28 +37,103 @@ data class OverlayPanelCallbacks(
     val onToggleWebsiteFavorite: (String) -> Unit,
     val onRemoveWebsite: (String) -> Unit,
     val onLaunchApp: (String) -> Unit,
+    val onSwitchPreviousWindow: () -> Unit,
     val onToggleAppFavorite: (String) -> Unit,
+    val onToggleHiddenBubbleApp: (String) -> Unit,
+    val onToggleInjectMode: (Boolean) -> Unit,
     val onRequestAppsLoad: () -> Unit,
     val onLoadAppIcon: (String, (Bitmap) -> Unit) -> Unit,
     val onRequestKeyboardFocus: (Boolean) -> Unit,
     val onOpenMfthHome: () -> Unit,
     val onCollapse: () -> Unit,
     val onStopService: () -> Unit,
-    val onInjectText: (String) -> Unit,
+    val onInjectText: (String, Boolean) -> Unit,
     val onTriggerRecents: () -> Unit,
     val onTriggerBack: () -> Unit,
     val onTriggerHome: () -> Unit,
     val onOpenAccessibilitySettings: () -> Unit,
 )
 
+private data class OverlayPalette(
+    val bg: Int,
+    val card: Int,
+    val neutralChip: Int,
+    val primary: Int,
+    val accent: Int,
+    val inject: Int,
+    val text: Int,
+    val muted: Int,
+    val border: Int,
+    val danger: Int,
+    val dangerBg: Int,
+    val star: Int,
+    val starBg: Int,
+    val activeWinBg: Int,
+    val activeWinBorder: Int,
+    val activeWinText: Int,
+    val hintBg: Int,
+    val hintBorder: Int,
+    val hintText: Int,
+)
+
+private fun overlayPalette(isDark: Boolean): OverlayPalette = if (isDark) {
+    OverlayPalette(
+        bg = Color.parseColor("#0F172A"),
+        card = Color.parseColor("#1E293B"),
+        neutralChip = Color.parseColor("#334155"),
+        primary = Color.parseColor("#4F6AC7"),
+        accent = Color.parseColor("#149694"),
+        inject = Color.parseColor("#15803D"),
+        text = Color.parseColor("#F1F5F9"),
+        muted = Color.parseColor("#94A3B8"),
+        border = Color.parseColor("#334155"),
+        danger = Color.parseColor("#FCA5A5"),
+        dangerBg = Color.parseColor("#450A0A"),
+        star = Color.parseColor("#FBBF24"),
+        starBg = Color.parseColor("#451A03"),
+        activeWinBg = Color.parseColor("#064E3B"),
+        activeWinBorder = Color.parseColor("#047857"),
+        activeWinText = Color.parseColor("#A7F3D0"),
+        hintBg = Color.parseColor("#451A03"),
+        hintBorder = Color.parseColor("#92400E"),
+        hintText = Color.parseColor("#FDE68A"),
+    )
+} else {
+    OverlayPalette(
+        bg = Color.parseColor("#F8FAFC"),
+        card = Color.parseColor("#FFFFFF"),
+        neutralChip = Color.parseColor("#E2E8F0"),
+        primary = Color.parseColor("#2B3A67"),
+        accent = Color.parseColor("#0E7C7B"),
+        inject = Color.parseColor("#15803D"),
+        text = Color.parseColor("#18202A"),
+        muted = Color.parseColor("#5B6777"),
+        border = Color.parseColor("#CBD5E1"),
+        danger = Color.parseColor("#B91C1C"),
+        dangerBg = Color.parseColor("#FEE2E2"),
+        star = Color.parseColor("#D97706"),
+        starBg = Color.parseColor("#FEF3C7"),
+        activeWinBg = Color.parseColor("#ECFDF5"),
+        activeWinBorder = Color.parseColor("#A7F3D0"),
+        activeWinText = Color.parseColor("#065F46"),
+        hintBg = Color.parseColor("#FEF3C7"),
+        hintBorder = Color.parseColor("#FDE68A"),
+        hintText = Color.parseColor("#92400E"),
+    )
+}
+
 @SuppressLint("ViewConstructor")
 class OverlayPanelView(
     context: Context,
     private var maxHeightPx: Int,
+    initialDarkMode: Boolean,
     private val cb: OverlayPanelCallbacks,
 ) : LinearLayout(context) {
 
     private enum class Tab { CLIPBOARD, SITES, WINDOWS }
+
+    private var isDarkMode = initialDarkMode
+    private var palette = overlayPalette(initialDarkMode)
 
     private var activeTab = Tab.CLIPBOARD
     private var clips: List<ClipboardEntryEntity> = emptyList()
@@ -65,12 +141,31 @@ class OverlayPanelView(
     private var allApps: List<LaunchableAppInfo> = emptyList()
     private var favoriteApps: Set<String> = emptySet()
     private var recentApps: List<String> = emptyList()
+    private var hiddenBubbleApps: Set<String> = emptySet()
+    private var injectAppendMode: Boolean = false
     private var appSearchQuery: String = ""
     private var showAllApps = false
     private var isAccessibilityActive: Boolean = false
     private var activeForegroundPackage: String? = null
     private var activeWindowTitle: String? = null
+    private var previousForegroundPackage: String? = null
+
     private var statusBannerView: TextView? = null
+    private val titleView: TextView
+    private val closeHeaderBtn: TextView
+    private val injectLabelView: TextView
+    private val readBtn: TextView
+    private val copyBtn: TextView
+    private val sendBtn: TextView
+    private val cleanTextBtn: TextView
+    private val codeBlockBtn: TextView
+    private val addSiteBtn: TextView
+    private val footerOpenBtn: TextView
+    private val footerCollapseBtn: TextView
+    private val footerStopBtn: TextView
+    private var injectModeReplaceBtn: TextView? = null
+    private var injectModeAppendBtn: TextView? = null
+    private var injectActionBtn: TextView? = null
 
     private var lastRenderedClipKey: Int = 0
     private var lastRenderedSiteKey: Int = 0
@@ -79,29 +174,21 @@ class OverlayPanelView(
     private var pendingSearchRunnable: Runnable? = null
     private var pendingKeyboardRunnable: Runnable? = null
 
-    private val colorBg = Color.parseColor("#F8FAFC")
-    private val colorCard = Color.parseColor("#FFFFFF")
-    private val colorPrimary = Color.parseColor("#2B3A67")
-    private val colorAccent = Color.parseColor("#0E7C7B")
-    private val colorText = Color.parseColor("#18202A")
-    private val colorMuted = Color.parseColor("#5B6777")
-    private val colorBorder = Color.parseColor("#CBD5E1")
-    private val colorDanger = Color.parseColor("#B91C1C")
-    private val colorStar = Color.parseColor("#D97706")
-
     private val tabButtons = mutableMapOf<Tab, TextView>()
     private val listContainer = LinearLayout(context).apply {
         orientation = VERTICAL
     }
     private val listScrollView: ScrollView
     private val editorBox: EditText
+    private val urlInput: EditText
+    private val appSearchInput: EditText
     private val editorSection = LinearLayout(context).apply { orientation = VERTICAL }
     private val siteInputSection = LinearLayout(context).apply { orientation = VERTICAL }
     private val appSearchSection = LinearLayout(context).apply { orientation = VERTICAL }
 
     init {
         orientation = VERTICAL
-        background = roundedBg(colorBg, dp(18), colorBorder, dp(1))
+        background = roundedBg(palette.bg, dp(18), palette.border, dp(1))
         elevation = dp(4).toFloat()
         setPadding(dp(12), dp(10), dp(12), dp(10))
 
@@ -111,18 +198,18 @@ class OverlayPanelView(
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(2), 0, dp(2), dp(8))
         }
-        val title = TextView(context).apply {
+        titleView = TextView(context).apply {
             text = "⚡ Hub Flottant MFTH"
-            setTextColor(colorPrimary)
+            setTextColor(if (isDarkMode) palette.text else palette.primary)
             setTypeface(typeface, Typeface.BOLD)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
             layoutParams = LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
         }
-        val closeBtn = chipButton("✕", Color.parseColor("#E2E8F0"), colorText, "Fermer le panneau") {
+        closeHeaderBtn = chipButton("✕", palette.neutralChip, palette.text, "Fermer le panneau") {
             cb.onCollapse()
         }
-        header.addView(title)
-        header.addView(closeBtn)
+        header.addView(titleView)
+        header.addView(closeHeaderBtn)
         addView(header)
 
         // Onglets
@@ -165,13 +252,13 @@ class OverlayPanelView(
         // Zone retouche rapide presse-papiers
         editorBox = EditText(context).apply {
             hint = "Choisissez un extrait ou retapez ici…"
-            setTextColor(colorText)
-            setHintTextColor(colorMuted)
+            setTextColor(palette.text)
+            setHintTextColor(palette.muted)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             minLines = 2
             maxLines = 4
             gravity = Gravity.TOP or Gravity.START
-            background = roundedBg(colorCard, dp(10), colorBorder, dp(1))
+            background = roundedBg(palette.card, dp(10), palette.border, dp(1))
             setPadding(dp(10), dp(8), dp(10), dp(8))
             setOnFocusChangeListener { _, hasFocus ->
                 if (hasFocus) cb.onRequestKeyboardFocus(true)
@@ -186,51 +273,108 @@ class OverlayPanelView(
             editorBox,
             LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(6) },
         )
+
+        // Outils rapides de formatage (Nettoyer / Bloc de code) + sélecteur Remplacer/Ajouter
+        val formatRow = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(5) }
+        }
+        cleanTextBtn = actionPill("Nettoyer", palette.neutralChip, palette.text, 1f) {
+            val current = editorBox.text?.toString().orEmpty()
+            val cleaned = ClipboardHelper.cleanClipText(current)
+            if (cleaned != current) {
+                editorBox.setText(cleaned)
+                editorBox.setSelection(cleaned.length)
+            }
+        }
+        codeBlockBtn = actionPill("``` Code", palette.neutralChip, palette.text, 1f, marginStart = dp(5)) {
+            val current = editorBox.text?.toString().orEmpty()
+            if (current.isNotBlank()) {
+                val toggled = ClipboardHelper.toggleCodeBlock(current)
+                editorBox.setText(toggled)
+                editorBox.setSelection(toggled.length)
+            }
+        }
+        formatRow.addView(cleanTextBtn)
+        formatRow.addView(codeBlockBtn)
+        editorSection.addView(formatRow)
+
+        val injectModeRow = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(6) }
+        }
+        injectLabelView = TextView(context).apply {
+            text = "Injection :"
+            setTextColor(palette.muted)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            setTypeface(typeface, Typeface.BOLD)
+            layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6) }
+        }
+        injectModeRow.addView(injectLabelView)
+        val replaceBtn = actionPill("Remplacer", palette.inject, Color.WHITE, 1f) {
+            if (injectAppendMode) {
+                injectAppendMode = false
+                refreshInjectModeUi()
+                cb.onToggleInjectMode(false)
+            }
+        }
+        val appendBtn = actionPill("+ Ajouter", palette.neutralChip, palette.text, 1f, marginStart = dp(5)) {
+            if (!injectAppendMode) {
+                injectAppendMode = true
+                refreshInjectModeUi()
+                cb.onToggleInjectMode(true)
+            }
+        }
+        injectModeReplaceBtn = replaceBtn
+        injectModeAppendBtn = appendBtn
+        injectModeRow.addView(replaceBtn)
+        injectModeRow.addView(appendBtn)
+        editorSection.addView(injectModeRow)
+
         val editorActions = LinearLayout(context).apply {
             orientation = HORIZONTAL
             layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) }
         }
-        editorActions.addView(
-            actionPill("Lire", Color.parseColor("#E2E8F0"), colorText, 0.75f) {
-                cb.onReadSystemClipboard { text ->
-                    editorBox.setText(text)
-                    editorBox.setSelection(text.length)
-                }
+        readBtn = actionPill("Lire", palette.neutralChip, palette.text, 0.72f) {
+            cb.onReadSystemClipboard { text ->
+                editorBox.setText(text)
+                editorBox.setSelection(text.length)
             }
-        )
-        editorActions.addView(
-            actionPill("⚡ Injecter", Color.parseColor("#15803D"), Color.WHITE, 1.15f, marginStart = dp(4)) {
-                val txt = editorBox.text?.toString().orEmpty()
-                if (txt.isNotBlank()) cb.onInjectText(txt)
+        }
+        val injectBtn = actionPill("⚡ Remplacer", palette.inject, Color.WHITE, 1.25f, marginStart = dp(4)) {
+            val txt = editorBox.text?.toString().orEmpty()
+            if (txt.isNotBlank()) cb.onInjectText(txt, injectAppendMode)
+        }
+        injectActionBtn = injectBtn
+        copyBtn = actionPill("Copier", palette.primary, Color.WHITE, 0.9f, marginStart = dp(4)) {
+            val txt = editorBox.text?.toString().orEmpty()
+            if (txt.isNotBlank()) cb.onCopyText(txt, true)
+        }
+        sendBtn = actionPill("→ MFTH", palette.accent, Color.WHITE, 0.85f, marginStart = dp(4)) {
+            val txt = editorBox.text?.toString().orEmpty()
+            if (txt.isNotBlank()) {
+                cb.onSaveClip(txt)
+                cb.onSendToMfth(txt)
             }
-        )
-        editorActions.addView(
-            actionPill("Copier", colorPrimary, Color.WHITE, 0.95f, marginStart = dp(4)) {
-                val txt = editorBox.text?.toString().orEmpty()
-                if (txt.isNotBlank()) cb.onCopyText(txt, true)
-            }
-        )
-        editorActions.addView(
-            actionPill("→ MFTH", colorAccent, Color.WHITE, 0.85f, marginStart = dp(4)) {
-                val txt = editorBox.text?.toString().orEmpty()
-                if (txt.isNotBlank()) {
-                    cb.onSaveClip(txt)
-                    cb.onSendToMfth(txt)
-                }
-            }
-        )
+        }
+        editorActions.addView(readBtn)
+        editorActions.addView(injectBtn)
+        editorActions.addView(copyBtn)
+        editorActions.addView(sendBtn)
         editorSection.addView(editorActions)
         addView(editorSection)
 
         // Zone ajout URL rapide (onglet Sites)
-        val urlInput = EditText(context).apply {
+        urlInput = EditText(context).apply {
             hint = "Ajouter un site (https://…)"
             inputType = InputType.TYPE_TEXT_VARIATION_URI
             isSingleLine = true
-            setTextColor(colorText)
-            setHintTextColor(colorMuted)
+            setTextColor(palette.text)
+            setHintTextColor(palette.muted)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-            background = roundedBg(colorCard, dp(10), colorBorder, dp(1))
+            background = roundedBg(palette.card, dp(10), palette.border, dp(1))
             setPadding(dp(10), dp(8), dp(10), dp(8))
             setOnClickListener {
                 cb.onRequestKeyboardFocus(true)
@@ -244,26 +388,25 @@ class OverlayPanelView(
             layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) }
         }
         urlRow.addView(urlInput, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6) })
-        urlRow.addView(
-            chipButton("★+", colorPrimary, Color.WHITE, "Ajouter aux favoris") {
-                val raw = urlInput.text?.toString().orEmpty().trim()
-                if (raw.isNotEmpty()) {
-                    cb.onAddWebsite(raw, true)
-                    urlInput.setText("")
-                }
+        addSiteBtn = chipButton("★+", palette.primary, Color.WHITE, "Ajouter aux favoris") {
+            val raw = urlInput.text?.toString().orEmpty().trim()
+            if (raw.isNotEmpty()) {
+                cb.onAddWebsite(raw, true)
+                urlInput.setText("")
             }
-        )
+        }
+        urlRow.addView(addSiteBtn)
         siteInputSection.addView(urlRow)
         addView(siteInputSection)
 
         // Zone recherche apps (onglet Fenêtres) avec anti-rebond (debounce 140 ms)
-        val appSearchInput = EditText(context).apply {
+        appSearchInput = EditText(context).apply {
             hint = "Rechercher une application / fenêtre…"
             isSingleLine = true
-            setTextColor(colorText)
-            setHintTextColor(colorMuted)
+            setTextColor(palette.text)
+            setHintTextColor(palette.muted)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-            background = roundedBg(colorCard, dp(10), colorBorder, dp(1))
+            background = roundedBg(palette.card, dp(10), palette.border, dp(1))
             setPadding(dp(10), dp(8), dp(10), dp(8))
             setOnClickListener {
                 cb.onRequestKeyboardFocus(true)
@@ -309,15 +452,73 @@ class OverlayPanelView(
             gravity = Gravity.CENTER_VERTICAL
             setPadding(0, dp(8), 0, 0)
         }
-        footer.addView(actionPill("Ouvrir MFTH", Color.parseColor("#E2E8F0"), colorText, 1f) { cb.onOpenMfthHome() })
-        footer.addView(actionPill("Réduire", Color.parseColor("#E2E8F0"), colorText, 0.9f, marginStart = dp(6)) { cb.onCollapse() })
-        footer.addView(actionPill("Arrêter", Color.parseColor("#FEE2E2"), colorDanger, 0.85f, marginStart = dp(6)) { cb.onStopService() })
+        footerOpenBtn = actionPill("Ouvrir MFTH", palette.neutralChip, palette.text, 1f) { cb.onOpenMfthHome() }
+        footerCollapseBtn = actionPill("Réduire", palette.neutralChip, palette.text, 0.9f, marginStart = dp(6)) { cb.onCollapse() }
+        footerStopBtn = actionPill("Arrêter", palette.dangerBg, palette.danger, 0.85f, marginStart = dp(6)) { cb.onStopService() }
+        footer.addView(footerOpenBtn)
+        footer.addView(footerCollapseBtn)
+        footer.addView(footerStopBtn)
         addView(footer)
 
+        refreshInjectModeUi()
         refreshTabsAndContent(forceRender = true)
     }
 
-    private fun computeListHeight(): Int = (maxHeightPx * 0.56f).toInt().coerceAtLeast(dp(180))
+    /**
+     * Bascule immédiatement le panneau entre clair et sombre sans perdre le texte en cours de saisie.
+     */
+    fun applySystemTheme(isDark: Boolean) {
+        if (isDarkMode == isDark) return
+        isDarkMode = isDark
+        palette = overlayPalette(isDark)
+
+        background = roundedBg(palette.bg, dp(18), palette.border, dp(1))
+        titleView.setTextColor(if (isDark) palette.text else palette.primary)
+        closeHeaderBtn.background = roundedBg(palette.neutralChip, dp(8))
+        closeHeaderBtn.setTextColor(palette.text)
+
+        listOf(editorBox, urlInput, appSearchInput).forEach { input ->
+            input.setTextColor(palette.text)
+            input.setHintTextColor(palette.muted)
+            input.background = roundedBg(palette.card, dp(10), palette.border, dp(1))
+        }
+        injectLabelView.setTextColor(palette.muted)
+        listOf(cleanTextBtn, codeBlockBtn, readBtn, footerOpenBtn, footerCollapseBtn).forEach { btn ->
+            btn.background = roundedBg(palette.neutralChip, dp(10))
+            btn.setTextColor(palette.text)
+        }
+        copyBtn.background = roundedBg(palette.primary, dp(10))
+        sendBtn.background = roundedBg(palette.accent, dp(10))
+        addSiteBtn.background = roundedBg(palette.primary, dp(8))
+        footerStopBtn.background = roundedBg(palette.dangerBg, dp(10))
+        footerStopBtn.setTextColor(palette.danger)
+
+        refreshInjectModeUi()
+        refreshTabsAndContent(forceRender = true)
+    }
+
+    private fun refreshInjectModeUi() {
+        val rep = injectModeReplaceBtn
+        val app = injectModeAppendBtn
+        val act = injectActionBtn
+        if (injectAppendMode) {
+            rep?.background = roundedBg(palette.neutralChip, dp(10))
+            rep?.setTextColor(palette.text)
+            app?.background = roundedBg(palette.inject, dp(10))
+            app?.setTextColor(Color.WHITE)
+            act?.background = roundedBg(palette.inject, dp(10))
+            act?.text = "⚡ + Ajouter"
+        } else {
+            rep?.background = roundedBg(palette.inject, dp(10))
+            rep?.setTextColor(Color.WHITE)
+            app?.background = roundedBg(palette.neutralChip, dp(10))
+            app?.setTextColor(palette.text)
+            act?.background = roundedBg(palette.inject, dp(10))
+            act?.text = "⚡ Remplacer"
+        }
+    }
+
+    private fun computeListHeight(): Int = (maxHeightPx * 0.50f).toInt().coerceAtLeast(dp(160))
 
     fun updateMaxHeight(newMaxHeightPx: Int) {
         if (maxHeightPx == newMaxHeightPx) return
@@ -341,6 +542,12 @@ class OverlayPanelView(
         super.onDetachedFromWindow()
     }
 
+    fun updateInjectAppendMode(append: Boolean) {
+        if (injectAppendMode == append) return
+        injectAppendMode = append
+        refreshInjectModeUi()
+    }
+
     fun updateClips(next: List<ClipboardEntryEntity>) {
         clips = next
         if (activeTab == Tab.CLIPBOARD) renderClipsList(force = false)
@@ -351,10 +558,16 @@ class OverlayPanelView(
         if (activeTab == Tab.SITES) renderSitesList(force = false)
     }
 
-    fun updateApps(apps: List<LaunchableAppInfo>, favorites: Set<String>, recents: List<String>) {
+    fun updateApps(
+        apps: List<LaunchableAppInfo>,
+        favorites: Set<String>,
+        recents: List<String>,
+        hiddenApps: Set<String>,
+    ) {
         allApps = apps
         favoriteApps = favorites
         recentApps = recents
+        hiddenBubbleApps = hiddenApps
         if (activeTab == Tab.WINDOWS) renderWindowsList(force = false)
     }
 
@@ -362,11 +575,17 @@ class OverlayPanelView(
      * Met à jour uniquement le bandeau de fenêtre active sans détruire ni recréer
      * la liste complète des applications à chaque changement d'écran.
      */
-    fun updateAccessibilityState(isActive: Boolean, foregroundPkg: String?, windowTitle: String?) {
-        val stateChanged = isAccessibilityActive != isActive
+    fun updateAccessibilityState(
+        isActive: Boolean,
+        foregroundPkg: String?,
+        windowTitle: String?,
+        previousPkg: String?,
+    ) {
+        val stateChanged = isAccessibilityActive != isActive || previousForegroundPackage != previousPkg
         isAccessibilityActive = isActive
         activeForegroundPackage = foregroundPkg
         activeWindowTitle = windowTitle
+        previousForegroundPackage = previousPkg
         if (activeTab != Tab.WINDOWS) return
         if (stateChanged || statusBannerView == null) {
             renderWindowsList(force = true)
@@ -382,10 +601,10 @@ class OverlayPanelView(
         tabButtons.forEach { (tab, btn) ->
             val selected = tab == activeTab
             btn.background = roundedBg(
-                fillColor = if (selected) colorPrimary else Color.parseColor("#E2E8F0"),
+                fillColor = if (selected) palette.primary else palette.neutralChip,
                 radiusPx = dp(10),
             )
-            btn.setTextColor(if (selected) Color.WHITE else colorText)
+            btn.setTextColor(if (selected) Color.WHITE else palette.text)
         }
         editorSection.visibility = if (activeTab == Tab.CLIPBOARD) VISIBLE else GONE
         siteInputSection.visibility = if (activeTab == Tab.SITES) VISIBLE else GONE
@@ -399,7 +618,7 @@ class OverlayPanelView(
     }
 
     private fun renderClipsList(force: Boolean) {
-        val key = clips.hashCode()
+        val key = listOf(clips, isDarkMode).hashCode()
         if (!force && key == lastRenderedClipKey && listContainer.childCount > 0) return
         lastRenderedClipKey = key
         statusBannerView = null
@@ -413,7 +632,7 @@ class OverlayPanelView(
             val card = LinearLayout(context).apply {
                 orientation = HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                background = roundedBg(colorCard, dp(10), colorBorder, dp(1))
+                background = roundedBg(palette.card, dp(10), palette.border, dp(1))
                 setPadding(dp(10), dp(8), dp(8), dp(8))
                 layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
                     bottomMargin = dp(6)
@@ -434,39 +653,39 @@ class OverlayPanelView(
             }
             textCol.addView(TextView(context).apply {
                 text = badgePrefix
-                setTextColor(colorAccent)
+                setTextColor(palette.accent)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
                 setTypeface(typeface, Typeface.BOLD)
             })
             textCol.addView(TextView(context).apply {
                 text = entry.content.replace('\n', ' ').trim()
-                setTextColor(colorText)
+                setTextColor(palette.text)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
                 maxLines = 2
                 ellipsize = TextUtils.TruncateAt.END
             })
             card.addView(textCol)
-            card.addView(chipButton("Éditer", Color.parseColor("#E2E8F0"), colorText, "Éditer l'extrait") {
+            card.addView(chipButton("Éditer", palette.neutralChip, palette.text, "Éditer l'extrait") {
                 editorBox.setText(entry.content)
                 editorBox.setSelection(entry.content.length)
                 cb.onRequestKeyboardFocus(true)
                 editorBox.requestFocus()
                 showKeyboard(editorBox)
             })
-            val copyBtn = chipButton("Copier", colorPrimary, Color.WHITE, "Copier l'extrait") {
+            val rowCopyBtn = chipButton("Copier", palette.primary, Color.WHITE, "Copier l'extrait") {
                 cb.onCopyText(entry.content, true)
             }.apply {
                 layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
                     marginStart = dp(4)
                 }
             }
-            card.addView(copyBtn)
+            card.addView(rowCopyBtn)
             listContainer.addView(card)
         }
     }
 
     private fun renderSitesList(force: Boolean) {
-        val key = sites.hashCode()
+        val key = listOf(sites, isDarkMode).hashCode()
         if (!force && key == lastRenderedSiteKey && listContainer.childCount > 0) return
         lastRenderedSiteKey = key
         statusBannerView = null
@@ -492,7 +711,7 @@ class OverlayPanelView(
         val card = LinearLayout(context).apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = roundedBg(colorCard, dp(10), colorBorder, dp(1))
+            background = roundedBg(palette.card, dp(10), palette.border, dp(1))
             setPadding(dp(10), dp(8), dp(6), dp(8))
             layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
                 bottomMargin = dp(6)
@@ -505,7 +724,7 @@ class OverlayPanelView(
         }
         col.addView(TextView(context).apply {
             text = site.title
-            setTextColor(colorText)
+            setTextColor(palette.text)
             setTypeface(typeface, Typeface.BOLD)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             maxLines = 1
@@ -513,7 +732,7 @@ class OverlayPanelView(
         })
         col.addView(TextView(context).apply {
             text = "${site.url} · ${site.visitCount}×"
-            setTextColor(colorMuted)
+            setTextColor(palette.muted)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
@@ -522,14 +741,14 @@ class OverlayPanelView(
         card.addView(
             chipButton(
                 if (site.isFavorite) "★" else "☆",
-                Color.parseColor("#FEF3C7"),
-                colorStar,
+                palette.starBg,
+                palette.star,
                 if (site.isFavorite) "Retirer des favoris" else "Ajouter aux favoris",
             ) {
                 cb.onToggleWebsiteFavorite(site.id)
             }
         )
-        val delBtn = chipButton("✕", Color.parseColor("#FEE2E2"), colorDanger, "Supprimer le site") {
+        val delBtn = chipButton("✕", palette.dangerBg, palette.danger, "Supprimer le site") {
             cb.onRemoveWebsite(site.id)
         }.apply {
             layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { marginStart = dp(4) }
@@ -539,21 +758,32 @@ class OverlayPanelView(
     }
 
     private fun renderWindowsList(force: Boolean) {
-        val key = listOf(allApps.size, favoriteApps, recentApps, appSearchQuery, showAllApps, isAccessibilityActive).hashCode()
+        val key = listOf(
+            allApps.size,
+            favoriteApps,
+            recentApps,
+            hiddenBubbleApps,
+            appSearchQuery,
+            showAllApps,
+            isAccessibilityActive,
+            previousForegroundPackage,
+            isDarkMode,
+        ).hashCode()
         if (!force && key == lastRenderedAppsKey && listContainer.childCount > 0) return
         lastRenderedAppsKey = key
         statusBannerView = null
         listContainer.removeAllViews()
 
-        // Barre d'actions système
+        // Barre d'actions système + bascule instantanée vers la fenêtre précédente
         val sysBar = LinearLayout(context).apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) }
+            layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(6) }
         }
-        sysBar.addView(actionPill("🗂️ Récents", colorPrimary, Color.WHITE, 1.1f) { cb.onTriggerRecents() })
-        sysBar.addView(actionPill("◀ Retour", Color.parseColor("#E2E8F0"), colorText, 0.95f, marginStart = dp(5)) { cb.onTriggerBack() })
-        sysBar.addView(actionPill("🏠 Accueil", Color.parseColor("#E2E8F0"), colorText, 0.95f, marginStart = dp(5)) { cb.onTriggerHome() })
+        sysBar.addView(actionPill("⇄ Préc.", palette.accent, Color.WHITE, 1.0f) { cb.onSwitchPreviousWindow() })
+        sysBar.addView(actionPill("🗂️ Récents", palette.primary, Color.WHITE, 1.1f, marginStart = dp(4)) { cb.onTriggerRecents() })
+        sysBar.addView(actionPill("◀ Ret.", palette.neutralChip, palette.text, 0.85f, marginStart = dp(4)) { cb.onTriggerBack() })
+        sysBar.addView(actionPill("🏠 Acc.", palette.neutralChip, palette.text, 0.85f, marginStart = dp(4)) { cb.onTriggerHome() })
         listContainer.addView(sysBar)
 
         val activeWin = activeWindowTitle ?: activeForegroundPackage
@@ -561,13 +791,13 @@ class OverlayPanelView(
             val statusCard = LinearLayout(context).apply {
                 orientation = HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                background = roundedBg(Color.parseColor("#ECFDF5"), dp(8), Color.parseColor("#A7F3D0"), dp(1))
+                background = roundedBg(palette.activeWinBg, dp(8), palette.activeWinBorder, dp(1))
                 setPadding(dp(10), dp(6), dp(10), dp(6))
                 layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(6) }
             }
             val bannerTv = TextView(context).apply {
                 text = "🟢 Fenêtre active : $activeWin"
-                setTextColor(Color.parseColor("#065F46"))
+                setTextColor(palette.activeWinText)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
                 setTypeface(typeface, Typeface.BOLD)
                 maxLines = 1
@@ -580,14 +810,14 @@ class OverlayPanelView(
             val hintCard = LinearLayout(context).apply {
                 orientation = HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                background = roundedBg(Color.parseColor("#FEF3C7"), dp(8), Color.parseColor("#FDE68A"), dp(1))
+                background = roundedBg(palette.hintBg, dp(8), palette.hintBorder, dp(1))
                 setPadding(dp(10), dp(6), dp(10), dp(6))
                 layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(6) }
                 setOnClickListener { cb.onOpenAccessibilitySettings() }
             }
             hintCard.addView(TextView(context).apply {
-                text = "💡 Touchez ici pour activer le service d'accessibilité (fenêtres & injection)"
-                setTextColor(Color.parseColor("#92400E"))
+                text = "💡 Activez l'accessibilité pour suivre les dernières fenêtres et masquer auto la bulle"
+                setTextColor(palette.hintText)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
                 setTypeface(typeface, Typeface.BOLD)
             })
@@ -604,17 +834,28 @@ class OverlayPanelView(
         else allApps.filter {
             it.label.lowercase().contains(appSearchQuery) || it.packageName.lowercase().contains(appSearchQuery)
         }
-        val favList = filtered.filter { it.packageName in favoriteApps }
-        val recentList = recentApps.mapNotNull { pkg -> filtered.firstOrNull { it.packageName == pkg && pkg !in favoriteApps } }
-        val others = filtered.filter { it.packageName !in favoriteApps && it.packageName !in recentApps }
 
+        val recentList = recentApps.mapNotNull { pkg -> filtered.firstOrNull { it.packageName == pkg } }
+        val recentPkgSet = recentList.map { it.packageName }.toSet()
+        val favList = filtered.filter { it.packageName in favoriteApps && it.packageName !in recentPkgSet }
+        val hiddenList = filtered.filter { it.packageName in hiddenBubbleApps }
+        val others = filtered.filter {
+            it.packageName !in favoriteApps &&
+                it.packageName !in recentPkgSet &&
+                it.packageName !in hiddenBubbleApps
+        }
+
+        if (recentList.isNotEmpty()) {
+            listContainer.addView(sectionHeader("🕒 Dernières fenêtres (${recentList.size})"))
+            recentList.forEach { listContainer.addView(buildAppRow(it)) }
+        }
         if (favList.isNotEmpty()) {
             listContainer.addView(sectionHeader("★ Fenêtres favorites (${favList.size})"))
             favList.forEach { listContainer.addView(buildAppRow(it)) }
         }
-        if (recentList.isNotEmpty()) {
-            listContainer.addView(sectionHeader("Récentes (${recentList.size})"))
-            recentList.forEach { listContainer.addView(buildAppRow(it)) }
+        if (hiddenList.isNotEmpty()) {
+            listContainer.addView(sectionHeader("🚫 Bulle masquée ici (${hiddenList.size})"))
+            hiddenList.forEach { listContainer.addView(buildAppRow(it)) }
         }
         if (others.isNotEmpty()) {
             val shouldCap = appSearchQuery.isBlank() && !showAllApps && others.size > INITIAL_OTHER_APPS_LIMIT
@@ -627,10 +868,10 @@ class OverlayPanelView(
                     text = "Afficher les $remaining autres applications"
                     gravity = Gravity.CENTER
                     minHeight = dp(44)
-                    setTextColor(colorPrimary)
+                    setTextColor(if (isDarkMode) palette.text else palette.primary)
                     setTypeface(typeface, Typeface.BOLD)
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-                    background = roundedBg(Color.parseColor("#E2E8F0"), dp(10))
+                    background = roundedBg(palette.neutralChip, dp(10))
                     layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
                         topMargin = dp(4)
                         bottomMargin = dp(4)
@@ -647,8 +888,8 @@ class OverlayPanelView(
             listContainer.addView(emptyLabel("Aucune application trouvée pour « $appSearchQuery »."))
         }
         listContainer.addView(TextView(context).apply {
-            text = "Touchez une app pour la mettre au premier plan ou utilisez 🗂️ Récents pour basculer rapidement."
-            setTextColor(colorMuted)
+            text = "★ favori · 🚫 masquer la bulle dans cette app · ⇄ bascule vers la dernière fenêtre."
+            setTextColor(palette.muted)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
             setPadding(dp(4), dp(6), dp(4), dp(4))
         })
@@ -656,10 +897,11 @@ class OverlayPanelView(
 
     private fun buildAppRow(app: LaunchableAppInfo): View {
         val isFav = app.packageName in favoriteApps
+        val isHidden = app.packageName in hiddenBubbleApps
         val card = LinearLayout(context).apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = roundedBg(colorCard, dp(10), colorBorder, dp(1))
+            background = roundedBg(palette.card, dp(10), palette.border, dp(1))
             setPadding(dp(8), dp(7), dp(6), dp(7))
             layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
                 bottomMargin = dp(5)
@@ -670,7 +912,7 @@ class OverlayPanelView(
             layoutParams = LayoutParams(dp(28), dp(28)).apply { marginEnd = dp(8) }
             contentDescription = app.label
             tag = app.packageName
-            background = roundedBg(Color.parseColor("#E2E8F0"), dp(6))
+            background = roundedBg(palette.neutralChip, dp(6))
         }
         cb.onLoadAppIcon(app.packageName) { bmp ->
             if (iconView.tag == app.packageName) {
@@ -681,18 +923,29 @@ class OverlayPanelView(
         card.addView(iconView)
         val label = TextView(context).apply {
             text = app.label
-            setTextColor(colorText)
+            setTextColor(palette.text)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
-            layoutParams = LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6) }
+            layoutParams = LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(4) }
         }
         card.addView(label)
+        val hideBtn = chipButton(
+            if (isHidden) "🚫" else "👁",
+            if (isHidden) palette.dangerBg else palette.neutralChip,
+            if (isHidden) palette.danger else palette.muted,
+            if (isHidden) "Réafficher la bulle dans ${app.label}" else "Masquer la bulle dans ${app.label}",
+        ) {
+            cb.onToggleHiddenBubbleApp(app.packageName)
+        }.apply {
+            layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(4) }
+        }
+        card.addView(hideBtn)
         card.addView(
             chipButton(
                 if (isFav) "★" else "☆",
-                Color.parseColor("#FEF3C7"),
-                colorStar,
+                palette.starBg,
+                palette.star,
                 if (isFav) "Retirer des favoris" else "Ajouter aux favoris",
             ) {
                 cb.onToggleAppFavorite(app.packageName)
@@ -703,7 +956,7 @@ class OverlayPanelView(
 
     private fun sectionHeader(text: String) = TextView(context).apply {
         this.text = text
-        setTextColor(colorMuted)
+        setTextColor(palette.muted)
         setTypeface(typeface, Typeface.BOLD)
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
         setPadding(dp(2), dp(6), dp(2), dp(4))
@@ -711,7 +964,7 @@ class OverlayPanelView(
 
     private fun emptyLabel(text: String) = TextView(context).apply {
         this.text = text
-        setTextColor(colorMuted)
+        setTextColor(palette.muted)
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
         gravity = Gravity.CENTER
         setPadding(dp(12), dp(20), dp(12), dp(20))
@@ -732,7 +985,7 @@ class OverlayPanelView(
         gravity = Gravity.CENTER
         minWidth = dp(44)
         minHeight = dp(44)
-        setPadding(dp(10), dp(7), dp(10), dp(7))
+        setPadding(dp(8), dp(7), dp(8), dp(7))
         background = roundedBg(bgColor, dp(8))
         setOnClickListener { onClick() }
     }
@@ -747,11 +1000,11 @@ class OverlayPanelView(
     ) = TextView(context).apply {
         text = label
         setTextColor(fgColor)
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
         setTypeface(typeface, Typeface.BOLD)
         gravity = Gravity.CENTER
-        minHeight = dp(44)
-        setPadding(dp(8), dp(8), dp(8), dp(8))
+        minHeight = dp(40)
+        setPadding(dp(6), dp(6), dp(6), dp(6))
         background = roundedBg(bgColor, dp(10))
         layoutParams = LayoutParams(0, LayoutParams.WRAP_CONTENT, weight).apply {
             this.marginStart = marginStart

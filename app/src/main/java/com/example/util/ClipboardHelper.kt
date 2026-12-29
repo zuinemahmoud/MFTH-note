@@ -49,6 +49,20 @@ object ClipboardHelper {
             .trim()
     }
 
+    /**
+     * Encapsule le texte dans un bloc de code Markdown (```), ou retire les délimiteurs
+     * s'il est déjà encapsulé.
+     */
+    fun toggleCodeBlock(raw: String): String {
+        val normalized = raw.replace("\r\n", "\n").trim()
+        if (normalized.isEmpty()) return ""
+        val lines = normalized.lines()
+        if (lines.size >= 2 && lines.first().trimStart().startsWith("```") && lines.last().trim() == "```") {
+            return lines.subList(1, lines.lastIndex).joinToString("\n").trimEnd()
+        }
+        return "```\n$normalized\n```"
+    }
+
     fun isInternalCopy(text: String): Boolean =
         lastInternalCopyText != null && lastInternalCopyText == text.trim()
 

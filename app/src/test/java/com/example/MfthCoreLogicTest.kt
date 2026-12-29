@@ -450,4 +450,50 @@ class MfthCoreLogicTest {
         AppWindowHelper.clearIconCache()
         assertEquals(null, AppWindowHelper.getCachedAppIcon("com.example.unknown"))
     }
+
+    @Test
+    fun `Injection combine mode and bubble exclusion settings serialize cleanly`() {
+        assertEquals(
+            "Nouveau",
+            com.example.service.MfthAccessibilityService.combineTextForInjection("Ancien", "Nouveau", append = false),
+        )
+        assertEquals(
+            "Ancien Nouveau",
+            com.example.service.MfthAccessibilityService.combineTextForInjection("Ancien", "Nouveau", append = true),
+        )
+        assertEquals(
+            "Ancien\nNouveau",
+            com.example.service.MfthAccessibilityService.combineTextForInjection("Ancien\n", "Nouveau", append = true),
+        )
+        assertEquals(
+            "Nouveau",
+            com.example.service.MfthAccessibilityService.combineTextForInjection("", "Nouveau", append = true),
+        )
+
+        val backup = SettingsBackup(
+            hiddenBubbleAppPackages = setOf("com.example.game", "com.example.video"),
+            bubbleInjectAppendMode = true,
+            bubbleSizeDp = 58,
+            bubbleOpacity = 0.72f,
+            bubbleEdgeDockEnabled = false,
+        )
+        val codec = Json { ignoreUnknownKeys = true }
+        val decoded = codec.decodeFromString<SettingsBackup>(codec.encodeToString(backup))
+        assertEquals(setOf("com.example.game", "com.example.video"), decoded.hiddenBubbleAppPackages)
+        assertTrue(decoded.bubbleInjectAppendMode)
+        assertEquals(58, decoded.bubbleSizeDp)
+        assertEquals(0.72f, decoded.bubbleOpacity, 0.001f)
+        assertFalse(decoded.bubbleEdgeDockEnabled)
+    }
+
+    @Test
+    fun `ClipboardHelper toggleCodeBlock wraps and unwraps cleanly`() {
+        val raw = "fun main() {\n    println(\"ok\")\n}"
+        val wrapped = ClipboardHelper.toggleCodeBlock(raw)
+        assertEquals("```\nfun main() {\n    println(\"ok\")\n}\n```", wrapped)
+        assertEquals(raw, ClipboardHelper.toggleCodeBlock(wrapped))
+        assertEquals("", ClipboardHelper.toggleCodeBlock("   "))
+        val langWrapped = "```kotlin\nval x = 1\n```"
+        assertEquals("val x = 1", ClipboardHelper.toggleCodeBlock(langWrapped))
+    }
 }

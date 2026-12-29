@@ -182,6 +182,11 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
     fun setBatterySaverMode(enabled: Boolean) { viewModelScope.launch { container.prefs.setBatterySaverMode(enabled) } }
     fun setFloatingMenuEnabled(enabled: Boolean) { viewModelScope.launch { container.prefs.setFloatingMenuEnabled(enabled) } }
     fun setSystemOverlayEnabled(enabled: Boolean) { viewModelScope.launch { container.prefs.setSystemOverlayEnabled(enabled) } }
+    fun setBubbleInjectAppendMode(append: Boolean) { viewModelScope.launch { container.prefs.setBubbleInjectAppendMode(append) } }
+    fun setBubbleSizeDp(sizeDp: Int) { viewModelScope.launch { container.prefs.setBubbleSizeDp(sizeDp) } }
+    fun setBubbleOpacity(opacity: Float) { viewModelScope.launch { container.prefs.setBubbleOpacity(opacity) } }
+    fun setBubbleEdgeDockEnabled(enabled: Boolean) { viewModelScope.launch { container.prefs.setBubbleEdgeDockEnabled(enabled) } }
+    fun toggleHiddenBubbleApp(packageName: String) { viewModelScope.launch { container.prefs.toggleHiddenBubbleApp(packageName) } }
     fun setHasSeenOnboarding(seen: Boolean) { viewModelScope.launch { container.prefs.setHasSeenOnboarding(seen) } }
     fun setAutoMarkSent(enabled: Boolean) { viewModelScope.launch { container.prefs.setAutoMarkSentOnCopy(enabled) } }
     fun setVibrateOnCopy(enabled: Boolean) { viewModelScope.launch { container.prefs.setVibrateOnCopy(enabled) } }

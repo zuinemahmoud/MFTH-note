@@ -14,10 +14,13 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -39,6 +42,8 @@ import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Upload
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -57,6 +62,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -83,6 +89,7 @@ import com.example.service.OverlayFloatingService
 import com.example.ui.viewmodel.SettingsViewModel
 import com.example.util.AppWindowHelper
 import com.example.util.ClipboardHelper
+import com.example.util.LaunchableAppInfo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -109,6 +116,7 @@ fun SettingsScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     var showImportDialog by remember { mutableStateOf(false) }
     var showCustomizeQuickBar by remember { mutableStateOf(false) }
+    var showHiddenAppsDialog by remember { mutableStateOf(false) }
     var pendingImportText by remember { mutableStateOf("") }
     val overlayRunning by OverlayFloatingService.isRunning.collectAsStateWithLifecycle()
 
@@ -379,6 +387,91 @@ fun SettingsScreen(
                             )
                         }
                     }
+
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
+                    Text("Mode d'injection par défaut", style = MaterialTheme.typography.labelMedium)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = !state.prefs.bubbleInjectAppendMode,
+                            onClick = { viewModel.setBubbleInjectAppendMode(false) },
+                            label = { Text("Remplacer") },
+                            modifier = Modifier.testTag("settings_inject_mode_replace_chip"),
+                        )
+                        FilterChip(
+                            selected = state.prefs.bubbleInjectAppendMode,
+                            onClick = { viewModel.setBubbleInjectAppendMode(true) },
+                            label = { Text("+ Ajouter") },
+                            modifier = Modifier.testTag("settings_inject_mode_append_chip"),
+                        )
+                    }
+
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                            Text("Apps où masquer la bulle", style = MaterialTheme.typography.labelMedium)
+                            val count = state.prefs.hiddenBubbleAppPackages.size
+                            Text(
+                                if (count == 0) "Aucune exclusion (visible partout)."
+                                else "$count application(s) exclue(s) pour plus de confort.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = { showHiddenAppsDialog = true },
+                            modifier = Modifier.testTag("settings_hidden_bubble_apps_button"),
+                        ) {
+                            Text("Choisir")
+                        }
+                    }
+
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
+                    Text(
+                        "Taille de la bulle (${state.prefs.bubbleSizeDp} dp)",
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                    Slider(
+                        value = state.prefs.bubbleSizeDp.toFloat(),
+                        onValueChange = { viewModel.setBubbleSizeDp(it.toInt()) },
+                        valueRange = 42f..64f,
+                        steps = 10,
+                        modifier = Modifier.testTag("settings_bubble_size_slider"),
+                    )
+
+                    Text(
+                        "Opacité (${(state.prefs.bubbleOpacity * 100).toInt()} %)",
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                    Slider(
+                        value = state.prefs.bubbleOpacity,
+                        onValueChange = { viewModel.setBubbleOpacity(it) },
+                        valueRange = 0.45f..1.0f,
+                        modifier = Modifier.testTag("settings_bubble_opacity_slider"),
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                            Text("Ancrage discret au bord", style = MaterialTheme.typography.labelMedium)
+                            Text(
+                                "S'efface légèrement sur le bord après quelques secondes d'inactivité.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(
+                            checked = state.prefs.bubbleEdgeDockEnabled,
+                            onCheckedChange = viewModel::setBubbleEdgeDockEnabled,
+                            modifier = Modifier.testTag("settings_bubble_edge_dock_switch"),
+                        )
+                    }
                 }
             }
 
@@ -605,6 +698,96 @@ fun SettingsScreen(
 
             Spacer(modifier = Modifier.padding(bottom = 16.dp))
         }
+    }
+
+    if (showHiddenAppsDialog) {
+        var searchQuery by remember { mutableStateOf("") }
+        var installedApps by remember { mutableStateOf<List<LaunchableAppInfo>?>(null) }
+        val hiddenSet = state.prefs.hiddenBubbleAppPackages
+
+        LaunchedEffect(Unit) {
+            installedApps = withContext(Dispatchers.IO) {
+                AppWindowHelper.listLaunchableApps(context)
+            }
+        }
+
+        val filteredApps = remember(installedApps, searchQuery, hiddenSet) {
+            val all = installedApps.orEmpty()
+            val q = searchQuery.trim().lowercase()
+            val matches = if (q.isEmpty()) all
+            else all.filter { it.label.lowercase().contains(q) || it.packageName.lowercase().contains(q) }
+            matches.sortedWith(compareByDescending<LaunchableAppInfo> { it.packageName in hiddenSet }.thenBy { it.label.lowercase() })
+        }
+
+        AlertDialog(
+            onDismissRequest = { showHiddenAppsDialog = false },
+            modifier = Modifier.testTag("hidden_bubble_apps_dialog"),
+            title = { Text("Masquer la bulle dans…") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        label = { Text("Rechercher une application") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("hidden_bubble_apps_search_input"),
+                    )
+                    if (installedApps == null) {
+                        Box(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            CircularProgressIndicator(modifier = Modifier.size(28.dp))
+                        }
+                    } else if (filteredApps.isEmpty()) {
+                        Text(
+                            "Aucune application correspondante.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else {
+                        LazyColumn(
+                            modifier = Modifier.fillMaxWidth().heightIn(max = 320.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            items(filteredApps, key = { it.packageName }) { app ->
+                                val isHidden = app.packageName in hiddenSet
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .clickable { viewModel.toggleHiddenBubbleApp(app.packageName) }
+                                        .padding(horizontal = 6.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Checkbox(
+                                        checked = isHidden,
+                                        onCheckedChange = { viewModel.toggleHiddenBubbleApp(app.packageName) },
+                                    )
+                                    Column(modifier = Modifier.weight(1f).padding(start = 6.dp)) {
+                                        Text(app.label, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
+                                        Text(
+                                            app.packageName,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = { showHiddenAppsDialog = false },
+                    modifier = Modifier.testTag("hidden_bubble_apps_done_button"),
+                ) {
+                    Text("Terminé")
+                }
+            },
+        )
     }
 
     if (showImportDialog) {

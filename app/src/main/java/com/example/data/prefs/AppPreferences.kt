@@ -68,6 +68,11 @@ data class UserPrefs(
     val savedWebsites: List<SavedWebsite> = emptyList(),
     val favoriteAppPackages: Set<String> = emptySet(),
     val recentAppPackages: List<String> = emptyList(),
+    val hiddenBubbleAppPackages: Set<String> = emptySet(),
+    val bubbleInjectAppendMode: Boolean = false,
+    val bubbleSizeDp: Int = 50,
+    val bubbleOpacity: Float = 0.95f,
+    val bubbleEdgeDockEnabled: Boolean = true,
 )
 
 class AppPreferences(
@@ -109,6 +114,11 @@ class AppPreferences(
         val SAVED_WEBSITES = stringPreferencesKey("saved_websites_json")
         val FAV_APP_PACKAGES = stringPreferencesKey("favorite_app_packages_json")
         val RECENT_APP_PACKAGES = stringPreferencesKey("recent_app_packages_json")
+        val HIDDEN_BUBBLE_APP_PACKAGES = stringPreferencesKey("hidden_bubble_app_packages_json")
+        val BUBBLE_INJECT_APPEND = booleanPreferencesKey("bubble_inject_append_mode")
+        val BUBBLE_SIZE_DP = intPreferencesKey("bubble_size_dp")
+        val BUBBLE_OPACITY = floatPreferencesKey("bubble_opacity")
+        val BUBBLE_EDGE_DOCK = booleanPreferencesKey("bubble_edge_dock_enabled")
     }
 
     val prefsFlow: Flow<UserPrefs> = context.dataStore.data.map { prefs ->
@@ -157,6 +167,7 @@ class AppPreferences(
             else runCatching { json.decodeFromString<List<SavedWebsite>>(raw) }.getOrDefault(emptyList())
         }
         val favApps = decodeStringSet(prefs[Keys.FAV_APP_PACKAGES])
+        val hiddenBubbleApps = decodeStringSet(prefs[Keys.HIDDEN_BUBBLE_APP_PACKAGES])
         val recentApps = prefs[Keys.RECENT_APP_PACKAGES].orEmpty().let { raw ->
             if (raw.isBlank()) emptyList()
             else runCatching { json.decodeFromString<List<String>>(raw) }.getOrDefault(emptyList())
@@ -195,6 +206,11 @@ class AppPreferences(
             savedWebsites = savedSites,
             favoriteAppPackages = favApps,
             recentAppPackages = recentApps,
+            hiddenBubbleAppPackages = hiddenBubbleApps,
+            bubbleInjectAppendMode = prefs[Keys.BUBBLE_INJECT_APPEND] ?: false,
+            bubbleSizeDp = (prefs[Keys.BUBBLE_SIZE_DP] ?: 50).coerceIn(42, 64),
+            bubbleOpacity = (prefs[Keys.BUBBLE_OPACITY] ?: 0.95f).coerceIn(0.45f, 1.0f),
+            bubbleEdgeDockEnabled = prefs[Keys.BUBBLE_EDGE_DOCK] ?: true,
         )
     }
         .flowOn(Dispatchers.Default)
@@ -448,6 +464,31 @@ class AppPreferences(
         }
     }
 
+    suspend fun toggleHiddenBubbleApp(packageName: String) {
+        if (packageName.isBlank()) return
+        context.dataStore.edit { prefs ->
+            val next = decodeStringSet(prefs[Keys.HIDDEN_BUBBLE_APP_PACKAGES]).toMutableSet()
+            if (!next.add(packageName)) next.remove(packageName)
+            prefs[Keys.HIDDEN_BUBBLE_APP_PACKAGES] = json.encodeToString(next)
+        }
+    }
+
+    suspend fun setBubbleInjectAppendMode(append: Boolean) {
+        context.dataStore.edit { it[Keys.BUBBLE_INJECT_APPEND] = append }
+    }
+
+    suspend fun setBubbleSizeDp(sizeDp: Int) {
+        context.dataStore.edit { it[Keys.BUBBLE_SIZE_DP] = sizeDp.coerceIn(42, 64) }
+    }
+
+    suspend fun setBubbleOpacity(opacity: Float) {
+        context.dataStore.edit { it[Keys.BUBBLE_OPACITY] = opacity.coerceIn(0.45f, 1.0f) }
+    }
+
+    suspend fun setBubbleEdgeDockEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.BUBBLE_EDGE_DOCK] = enabled }
+    }
+
     suspend fun exportUserPromptPresets(): List<PromptPreset> = prefsFlow.first().userPromptPresets
 
     suspend fun exportSettingsBackup(): SettingsBackup {
@@ -481,6 +522,11 @@ class AppPreferences(
             savedWebsites = cur.savedWebsites,
             favoriteAppPackages = cur.favoriteAppPackages,
             recentAppPackages = cur.recentAppPackages,
+            hiddenBubbleAppPackages = cur.hiddenBubbleAppPackages,
+            bubbleInjectAppendMode = cur.bubbleInjectAppendMode,
+            bubbleSizeDp = cur.bubbleSizeDp,
+            bubbleOpacity = cur.bubbleOpacity,
+            bubbleEdgeDockEnabled = cur.bubbleEdgeDockEnabled,
         )
     }
 
@@ -532,6 +578,12 @@ class AppPreferences(
             }
             val favApps = if (mergeFavorites) decodeStringSet(prefs[Keys.FAV_APP_PACKAGES]) + backup.favoriteAppPackages else backup.favoriteAppPackages
             prefs[Keys.FAV_APP_PACKAGES] = json.encodeToString(favApps)
+            val hiddenApps = if (mergeFavorites) decodeStringSet(prefs[Keys.HIDDEN_BUBBLE_APP_PACKAGES]) + backup.hiddenBubbleAppPackages else backup.hiddenBubbleAppPackages
+            prefs[Keys.HIDDEN_BUBBLE_APP_PACKAGES] = json.encodeToString(hiddenApps)
+            prefs[Keys.BUBBLE_INJECT_APPEND] = backup.bubbleInjectAppendMode
+            prefs[Keys.BUBBLE_SIZE_DP] = backup.bubbleSizeDp.coerceIn(42, 64)
+            prefs[Keys.BUBBLE_OPACITY] = backup.bubbleOpacity.coerceIn(0.45f, 1.0f)
+            prefs[Keys.BUBBLE_EDGE_DOCK] = backup.bubbleEdgeDockEnabled
             if (backup.recentAppPackages.isNotEmpty()) {
                 prefs[Keys.RECENT_APP_PACKAGES] = json.encodeToString(backup.recentAppPackages.distinct().take(12))
             }

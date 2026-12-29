@@ -35,8 +35,19 @@ class MfthAccessibilityService : AccessibilityService() {
         val normalizedTitle = rawTitle?.trim()?.take(48)?.takeIf { it.isNotEmpty() }
 
         // Évite toute allocation/émission superflue si la fenêtre active n'a pas changé
-        if (_currentForegroundPackage.value != pkg) {
+        val previous = _currentForegroundPackage.value
+        if (previous != pkg) {
+            if (!previous.isNullOrBlank()) {
+                _previousForegroundPackage.value = previous
+            }
             _currentForegroundPackage.value = pkg
+            val updatedRecents = buildList {
+                add(pkg)
+                _recentForegroundPackages.value.forEach { existing ->
+                    if (existing != pkg && size < MAX_RECENT_WINDOWS) add(existing)
+                }
+            }
+            _recentForegroundPackages.value = updatedRecents
         }
         if (normalizedTitle != null && _currentWindowTitle.value != normalizedTitle) {
             _currentWindowTitle.value = normalizedTitle
@@ -67,6 +78,7 @@ class MfthAccessibilityService : AccessibilityService() {
     companion object {
         private const val MAX_TRAVERSAL_DEPTH = 10
         private const val MAX_TRAVERSAL_NODES = 120
+        private const val MAX_RECENT_WINDOWS = 8
 
         @Volatile
         private var instance: MfthAccessibilityService? = null
@@ -77,10 +89,26 @@ class MfthAccessibilityService : AccessibilityService() {
         private val _currentForegroundPackage = MutableStateFlow<String?>(null)
         val currentForegroundPackage: StateFlow<String?> = _currentForegroundPackage.asStateFlow()
 
+        private val _previousForegroundPackage = MutableStateFlow<String?>(null)
+        val previousForegroundPackage: StateFlow<String?> = _previousForegroundPackage.asStateFlow()
+
+        private val _recentForegroundPackages = MutableStateFlow<List<String>>(emptyList())
+        val recentForegroundPackages: StateFlow<List<String>> = _recentForegroundPackages.asStateFlow()
+
         private val _currentWindowTitle = MutableStateFlow<String?>(null)
         val currentWindowTitle: StateFlow<String?> = _currentWindowTitle.asStateFlow()
 
         fun isConnected(): Boolean = instance != null
+
+        /**
+         * Combine proprement le texte existant et le texte à injecter selon le mode choisi.
+         */
+        fun combineTextForInjection(existing: String, incoming: String, append: Boolean): String {
+            if (!append || existing.isEmpty()) return incoming
+            if (incoming.isEmpty()) return existing
+            val needsSpace = !existing.last().isWhitespace() && !incoming.first().isWhitespace()
+            return if (needsSpace) "$existing $incoming" else "$existing$incoming"
+        }
 
         fun performRecents(): Boolean {
             val s = instance ?: return false
@@ -102,7 +130,7 @@ class MfthAccessibilityService : AccessibilityService() {
             return runCatching { s.performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS) }.getOrDefault(false)
         }
 
-        fun injectTextIntoFocusedInput(text: String): Boolean {
+        fun injectTextIntoFocusedInput(text: String, append: Boolean = false): Boolean {
             val s = instance ?: return false
             val root = runCatching { s.rootInActiveWindow }.getOrNull() ?: return false
             var targetNode: AccessibilityNodeInfo? = null
@@ -121,14 +149,33 @@ class MfthAccessibilityService : AccessibilityService() {
 
                 if (targetNode == null) return false
 
-                var done = false
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-                    val arguments = Bundle().apply {
-                        putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
-                    }
-                    done = targetNode.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, arguments)
+                // Protège les champs mot de passe en mode ajout (ne lit jamais leur contenu)
+                val existingText = if (append && !targetNode.isPassword) {
+                    val isHint = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && targetNode.isShowingHintText
+                    if (isHint) "" else targetNode.text?.toString().orEmpty()
+                } else {
+                    ""
                 }
-                if (!done) {
+                val finalPayload = if (append && targetNode.isPassword) {
+                    // En champ mot de passe, préfère le collage standard sans lecture du contenu
+                    return targetNode.performAction(AccessibilityNodeInfo.ACTION_PASTE)
+                } else {
+                    combineTextForInjection(existingText, text, append = append)
+                }
+
+                var done = false
+                val arguments = Bundle().apply {
+                    putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, finalPayload)
+                }
+                done = targetNode.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, arguments)
+                if (done) {
+                    // Place le curseur à la fin pour permettre de continuer à écrire directement
+                    val selectionArgs = Bundle().apply {
+                        putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, finalPayload.length)
+                        putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, finalPayload.length)
+                    }
+                    runCatching { targetNode.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, selectionArgs) }
+                } else {
                     done = targetNode.performAction(AccessibilityNodeInfo.ACTION_PASTE)
                 }
                 done
