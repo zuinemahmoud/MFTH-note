@@ -84,6 +84,7 @@ import com.example.data.model.ProviderPresets
 import com.example.data.model.ProviderType
 import com.example.ui.components.ConfirmDangerDialog
 import com.example.ui.components.EmptyStateCard
+import com.example.ui.components.PrivateLmAutoConnectCard
 import com.example.ui.theme.MfthThemeTokens
 import com.example.ui.theme.MonoFontFamily
 import com.example.ui.viewmodel.SettingsViewModel
@@ -112,6 +113,10 @@ fun ProvidersScreen(
             snackbarHostState.showSnackbar(it)
             viewModel.clearMessage()
         }
+    }
+
+    LaunchedEffect(Unit) {
+        viewModel.connectPrivateLm(force = false)
     }
 
     Scaffold(
@@ -230,6 +235,25 @@ fun ProvidersScreen(
                         }
                     }
                 }
+            }
+
+            // Connexion automatique à PrivateLM (API locale OpenAI-compatible)
+            item {
+                PrivateLmAutoConnectCard(
+                    autoConnectEnabled = state.prefs.privateLmAutoConnect,
+                    savedHost = state.prefs.privateLmHost,
+                    savedPort = state.prefs.privateLmPort,
+                    status = state.privateLmStatus,
+                    onAutoConnectChange = viewModel::setPrivateLmAutoConnect,
+                    onConnectNow = { host, portText, apiKey ->
+                        viewModel.connectPrivateLm(
+                            force = true,
+                            hostOverride = host,
+                            portTextOverride = portText,
+                            apiKeyOverride = apiKey,
+                        )
+                    },
+                )
             }
 
             // Mode B : Détection automatique des serveurs locaux sur le téléphone / LAN

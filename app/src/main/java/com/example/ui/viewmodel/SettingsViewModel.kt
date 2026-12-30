@@ -3,6 +3,7 @@ package com.example.ui.viewmodel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.AppContainer
+import com.example.data.ai.PrivateLmStatus
 import com.example.data.model.AiActionEntity
 import com.example.data.model.AiActionSlot
 import com.example.data.model.AiModelEntity
@@ -50,6 +51,7 @@ data class SettingsUiState(
     val isOnline: Boolean = true,
     val clipboardCount: Int = 0,
     val errorLogCount: Int = 0,
+    val privateLmStatus: PrivateLmStatus = PrivateLmStatus.Idle,
     val statusMessage: String? = null,
 )
 
@@ -72,9 +74,11 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
         localServers,
         testingLocalPort,
         localServerTestResults,
-        AppErrorLog.entries,
-    ) { scanning, servers, testPort, testResults, errors ->
-        LocalScanBundle(scanning, servers, testPort, testResults, errors.size)
+        combine(AppErrorLog.entries, container.privateLmAutoConnector.status) { errors, plm ->
+            errors.size to plm
+        },
+    ) { scanning, servers, testPort, testResults, errAndPlm ->
+        LocalScanBundle(scanning, servers, testPort, testResults, errAndPlm.first, errAndPlm.second)
     }
 
     private data class LocalScanBundle(
@@ -83,6 +87,7 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
         val testingPort: Int?,
         val testResults: Map<Int, Pair<Boolean, String>>,
         val errorCount: Int,
+        val privateLmStatus: PrivateLmStatus,
     )
 
     private val chainFlow = combine(
@@ -102,6 +107,7 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
             testingLocalPort = local.testingPort,
             localServerTestResults = local.testResults,
             errorLogCount = local.errorCount,
+            privateLmStatus = local.privateLmStatus,
         )
     }
 
@@ -115,6 +121,7 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
         val testingLocalPort: Int?,
         val localServerTestResults: Map<Int, Pair<Boolean, String>>,
         val errorLogCount: Int,
+        val privateLmStatus: PrivateLmStatus,
     )
 
     val uiState: StateFlow<SettingsUiState> = combine(
@@ -155,6 +162,7 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
             isOnline = extra.meta.chain.online,
             clipboardCount = extra.meta.chain.clipboardCount,
             errorLogCount = extra.meta.chain.errorLogCount,
+            privateLmStatus = extra.meta.chain.privateLmStatus,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), SettingsUiState())
 
@@ -186,6 +194,52 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
     fun setBubbleSizeDp(sizeDp: Int) { viewModelScope.launch { container.prefs.setBubbleSizeDp(sizeDp) } }
     fun setBubbleOpacity(opacity: Float) { viewModelScope.launch { container.prefs.setBubbleOpacity(opacity) } }
     fun setBubbleEdgeDockEnabled(enabled: Boolean) { viewModelScope.launch { container.prefs.setBubbleEdgeDockEnabled(enabled) } }
+    fun setTtsEnabled(enabled: Boolean) { viewModelScope.launch { container.prefs.setTtsEnabled(enabled) } }
+    fun setTtsAutoReadReplies(enabled: Boolean) { viewModelScope.launch { container.prefs.setTtsAutoReadReplies(enabled) } }
+    fun setTtsSpeechRate(rate: Float) { viewModelScope.launch { container.prefs.setTtsSpeechRate(rate) } }
+    fun setTtsPitch(pitch: Float) { viewModelScope.launch { container.prefs.setTtsPitch(pitch) } }
+    fun setTtsLanguageTag(tag: String) { viewModelScope.launch { container.prefs.setTtsLanguageTag(tag) } }
+    fun setTtsStripMarkdown(enabled: Boolean) { viewModelScope.launch { container.prefs.setTtsStripMarkdown(enabled) } }
+    fun setSttLanguageTag(tag: String) { viewModelScope.launch { container.prefs.setSttLanguageTag(tag) } }
+    fun setSttPreferOffline(enabled: Boolean) { viewModelScope.launch { container.prefs.setSttPreferOffline(enabled) } }
+    fun setSttAutoSendAssistant(enabled: Boolean) { viewModelScope.launch { container.prefs.setSttAutoSendAssistant(enabled) } }
+    fun setSttAppendMode(enabled: Boolean) { viewModelScope.launch { container.prefs.setSttAppendMode(enabled) } }
+    fun setPrivateLmAutoConnect(enabled: Boolean) {
+        viewModelScope.launch {
+            container.prefs.setPrivateLmAutoConnect(enabled)
+            if (enabled) {
+                container.privateLmAutoConnector.tryAutoConnect(force = true)
+            }
+        }
+    }
+    fun setPrivateLmEndpoint(host: String, portText: String) {
+        val port = portText.trim().toIntOrNull()?.coerceIn(1, 65535) ?: 8080
+        viewModelScope.launch { container.prefs.setPrivateLmEndpoint(host, port) }
+    }
+    fun connectPrivateLm(
+        force: Boolean = true,
+        hostOverride: String? = null,
+        portTextOverride: String? = null,
+        apiKeyOverride: String? = null,
+    ) {
+        viewModelScope.launch {
+            val port = portTextOverride?.trim()?.toIntOrNull()?.takeIf { it in 1..65535 }
+            val result = container.privateLmAutoConnector.tryAutoConnect(
+                force = force,
+                hostOverride = hostOverride?.trim()?.takeIf { it.isNotEmpty() },
+                portOverride = port,
+                apiKeyOverride = apiKeyOverride?.takeIf { it.isNotBlank() },
+            )
+            if (force) {
+                statusMessage.value = when (result) {
+                    is PrivateLmStatus.Connected -> "PrivateLM connecté (${result.baseUrl}, ${result.modelCount} modèle(s))."
+                    is PrivateLmStatus.NeedsApiKey -> "PrivateLM détecté sur ${result.baseUrl} : saisissez la clé API locale."
+                    is PrivateLmStatus.Offline -> result.detail
+                    else -> null
+                }
+            }
+        }
+    }
     fun toggleHiddenBubbleApp(packageName: String) { viewModelScope.launch { container.prefs.toggleHiddenBubbleApp(packageName) } }
     fun setHasSeenOnboarding(seen: Boolean) { viewModelScope.launch { container.prefs.setHasSeenOnboarding(seen) } }
     fun setAutoMarkSent(enabled: Boolean) { viewModelScope.launch { container.prefs.setAutoMarkSentOnCopy(enabled) } }

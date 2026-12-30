@@ -14,6 +14,7 @@ import com.example.data.model.SectionEntity
 import com.example.data.model.SendDestination
 import com.example.data.model.SendStatus
 import com.example.data.model.ValidityStatus
+import com.example.data.prefs.UserPrefs
 import com.example.ui.components.AiStreamUiState
 import com.example.util.TokenEstimator
 import kotlinx.coroutines.Job
@@ -43,6 +44,7 @@ data class BlockEditorUiState(
     val vibrateOnCopy: Boolean = true,
     val soundFeedbackEnabled: Boolean = true,
     val aiRoutingMode: com.example.data.model.AiRoutingMode = com.example.data.model.AiRoutingMode.AUTO_CLOUD_FIRST,
+    val prefs: UserPrefs = UserPrefs(),
     val aiStream: AiStreamUiState = AiStreamUiState(),
     val saveIndicator: String = "Sauvegarde auto prête",
 )
@@ -91,6 +93,7 @@ class BlockEditorViewModel(
             vibrateOnCopy = meta.second.vibrateOnCopy,
             soundFeedbackEnabled = meta.second.soundFeedbackEnabled,
             aiRoutingMode = meta.second.aiRoutingMode,
+            prefs = meta.second,
         )
     }
 
@@ -102,6 +105,7 @@ class BlockEditorViewModel(
         val vibrateOnCopy: Boolean,
         val soundFeedbackEnabled: Boolean,
         val aiRoutingMode: com.example.data.model.AiRoutingMode,
+        val prefs: UserPrefs,
     )
 
     init {
@@ -141,6 +145,7 @@ class BlockEditorViewModel(
             vibrateOnCopy = ai.vibrateOnCopy,
             soundFeedbackEnabled = ai.soundFeedbackEnabled,
             aiRoutingMode = ai.aiRoutingMode,
+            prefs = ai.prefs,
             aiStream = ai.stream,
             saveIndicator = ind,
         )

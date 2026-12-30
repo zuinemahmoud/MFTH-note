@@ -25,8 +25,11 @@ import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.Restore
 import androidx.compose.material.icons.outlined.Save
+import androidx.compose.material.icons.outlined.StopCircle
+import androidx.compose.material.icons.outlined.VolumeUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -45,6 +48,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -60,6 +64,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.MfthApplication
 import com.example.data.model.BlockType
 import com.example.data.model.ProgressStatus
 import com.example.data.model.SendStatus
@@ -71,10 +76,12 @@ import com.example.ui.components.OfflineBanner
 import com.example.ui.components.ProgressStatusPill
 import com.example.ui.components.SendStatusPill
 import com.example.ui.components.ValidityStatusPill
+import com.example.ui.components.rememberVoiceMicTrigger
 import com.example.ui.theme.MonoFontFamily
 import com.example.ui.viewmodel.BlockEditorViewModel
 import com.example.util.ClipboardHelper
 import com.example.util.DateFormatHelper
+import com.example.util.SpeechTextUtils
 import com.example.util.TokenEstimator
 import kotlinx.coroutines.launch
 
@@ -93,6 +100,39 @@ fun BlockEditorScreen(
     var showHistory by remember { mutableStateOf(false) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
     var showAiSheet by remember { mutableStateOf(false) }
+
+    val container = remember(context) { (context.applicationContext as MfthApplication).container }
+    val ttsController = container.ttsController
+    val sttController = container.sttController
+    val isSpeaking by ttsController.isSpeaking.collectAsStateWithLifecycle()
+    val ttsStatus by ttsController.statusMessage.collectAsStateWithLifecycle()
+    val isListening by sttController.isListening.collectAsStateWithLifecycle()
+    val partialSpeech by sttController.partialText.collectAsStateWithLifecycle()
+
+    val triggerMic = rememberVoiceMicTrigger(
+        sttController = sttController,
+        prefs = state.prefs,
+        onResult = { spoken ->
+            val updated = SpeechTextUtils.combineDictation(
+                existing = state.content,
+                spoken = spoken,
+                append = state.prefs.sttAppendMode,
+            )
+            viewModel.onContentChange(updated)
+        },
+        onNotice = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
+    )
+
+    LaunchedEffect(ttsStatus) {
+        ttsStatus?.let {
+            snackbarHostState.showSnackbar(it)
+            ttsController.clearStatus()
+        }
+    }
+
+    DisposableEffect(ttsController) {
+        onDispose { ttsController.stop() }
+    }
 
     // Sauvegarde automatique garantie en arrière-plan ou rotation
     DisposableEffect(lifecycleOwner) {
@@ -248,6 +288,63 @@ fun BlockEditorScreen(
                     .fillMaxWidth()
                     .testTag("editor_title_input"),
             )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                FilterChip(
+                    selected = isListening,
+                    onClick = triggerMic,
+                    leadingIcon = {
+                        Icon(
+                            if (isListening) Icons.Outlined.StopCircle else Icons.Outlined.Mic,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    },
+                    label = { Text(if (isListening) "Arrêter la dictée" else "Dicter (STT)") },
+                    modifier = Modifier.testTag("editor_mic_button"),
+                )
+                FilterChip(
+                    selected = isSpeaking,
+                    onClick = {
+                        if (isSpeaking) {
+                            ttsController.stop()
+                        } else {
+                            val toRead = buildString {
+                                if (state.title.isNotBlank()) append(state.title).append(". ")
+                                append(state.content)
+                            }
+                            ttsController.speak(toRead, state.prefs)
+                        }
+                    },
+                    leadingIcon = {
+                        Icon(
+                            if (isSpeaking) Icons.Outlined.StopCircle else Icons.Outlined.VolumeUp,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    },
+                    label = { Text(if (isSpeaking) "Arrêter lecture" else "Écouter (TTS)") },
+                    modifier = Modifier.testTag("editor_tts_button"),
+                )
+            }
+            if (isListening && partialSpeech.isNotBlank()) {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = partialSpeech,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    )
+                }
+            }
 
             OutlinedTextField(
                 value = state.content,

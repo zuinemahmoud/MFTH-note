@@ -496,4 +496,63 @@ class MfthCoreLogicTest {
         val langWrapped = "```kotlin\nval x = 1\n```"
         assertEquals("val x = 1", ClipboardHelper.toggleCodeBlock(langWrapped))
     }
+
+    @Test
+    fun `SpeechTextUtils cleans markdown, combines dictation, and chunks long text`() {
+        val md = "## Titre\nVoici un **test** avec [un lien](https://example.com) et `code`.\n```kotlin\nval a = 1\n```"
+        val spoken = com.example.util.SpeechTextUtils.stripMarkdownForSpeech(md)
+        assertFalse(spoken.contains("```"))
+        assertFalse(spoken.contains("**"))
+        assertTrue(spoken.contains("Titre"))
+        assertTrue(spoken.contains("un lien"))
+        assertTrue(spoken.contains("Bloc de code"))
+
+        assertEquals(
+            "Bonjour le monde",
+            com.example.util.SpeechTextUtils.combineDictation("Bonjour", "le monde", append = true),
+        )
+        assertEquals(
+            "Nouveau texte",
+            com.example.util.SpeechTextUtils.combineDictation("Ancien", "Nouveau texte", append = false),
+        )
+
+        val longText = List(40) { "Phrase numéro $it pour vérifier le découpage vocal propre." }.joinToString(" ")
+        val chunks = com.example.util.SpeechTextUtils.splitForTtsChunks(longText, maxLen = 250)
+        assertTrue(chunks.size > 1)
+        assertTrue(chunks.all { it.length <= 250 })
+    }
+
+    @Test
+    fun `SettingsBackup preserves TTS STT and PrivateLM preferences`() {
+        val backup = SettingsBackup(
+            ttsEnabled = false,
+            ttsAutoReadReplies = true,
+            ttsSpeechRate = 1.25f,
+            ttsPitch = 0.9f,
+            ttsLanguageTag = "fr-FR",
+            ttsStripMarkdown = false,
+            sttLanguageTag = "en-US",
+            sttPreferOffline = true,
+            sttAutoSendAssistant = true,
+            sttAppendMode = false,
+            privateLmAutoConnect = true,
+            privateLmHost = "192.168.1.42",
+            privateLmPort = 8081,
+        )
+        val codec = Json { ignoreUnknownKeys = true }
+        val decoded = codec.decodeFromString<SettingsBackup>(codec.encodeToString(backup))
+        assertFalse(decoded.ttsEnabled)
+        assertTrue(decoded.ttsAutoReadReplies)
+        assertEquals(1.25f, decoded.ttsSpeechRate, 0.001f)
+        assertEquals(0.9f, decoded.ttsPitch, 0.001f)
+        assertEquals("fr-FR", decoded.ttsLanguageTag)
+        assertFalse(decoded.ttsStripMarkdown)
+        assertEquals("en-US", decoded.sttLanguageTag)
+        assertTrue(decoded.sttPreferOffline)
+        assertTrue(decoded.sttAutoSendAssistant)
+        assertFalse(decoded.sttAppendMode)
+        assertTrue(decoded.privateLmAutoConnect)
+        assertEquals("192.168.1.42", decoded.privateLmHost)
+        assertEquals(8081, decoded.privateLmPort)
+    }
 }

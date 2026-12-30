@@ -33,8 +33,10 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Key
+import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.StopCircle
 import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VolumeUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
@@ -57,6 +59,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
@@ -70,6 +73,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.MfthApplication
 import com.example.data.model.AiRoutingMode
 import com.example.data.model.AssistantActionProposal
 import com.example.data.model.ChatMessageEntity
@@ -77,9 +81,11 @@ import com.example.ui.components.AiStatusChip
 import com.example.ui.components.ConfirmDangerDialog
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.OfflineBanner
+import com.example.ui.components.rememberVoiceMicTrigger
 import com.example.ui.viewmodel.ProjectViewModel
 import com.example.util.ClipboardHelper
 import com.example.util.SoundFeedbackHelper
+import com.example.util.SpeechTextUtils
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 
@@ -110,9 +116,75 @@ fun AssistantScreen(
     var showContextDialog by remember { mutableStateOf(false) }
     var showClearConfirm by remember { mutableStateOf(false) }
 
+    val container = remember(context) { (context.applicationContext as MfthApplication).container }
+    val ttsController = container.ttsController
+    val sttController = container.sttController
+    val isSpeaking by ttsController.isSpeaking.collectAsStateWithLifecycle()
+    val ttsStatus by ttsController.statusMessage.collectAsStateWithLifecycle()
+    val isListening by sttController.isListening.collectAsStateWithLifecycle()
+    val partialSpeech by sttController.partialText.collectAsStateWithLifecycle()
+    var speakingMessageId by remember { mutableStateOf<String?>(null) }
+    var baselineInitialized by remember { mutableStateOf(false) }
+    var lastSpokenAssistantId by remember { mutableStateOf<String?>(null) }
+
+    val triggerMic = rememberVoiceMicTrigger(
+        sttController = sttController,
+        prefs = state.prefs,
+        onResult = { spoken ->
+            val combined = SpeechTextUtils.combineDictation(
+                existing = input,
+                spoken = spoken,
+                append = state.prefs.sttAppendMode,
+            )
+            if (state.prefs.sttAutoSendAssistant && !state.isAssistantBusy && combined.isNotBlank()) {
+                input = ""
+                SoundFeedbackHelper.play(context, state.prefs.soundFeedbackEnabled, SoundFeedbackHelper.SoundKind.TAP)
+                viewModel.sendAssistantMessage(
+                    userText = combined,
+                    onErrorRestore = { failed -> if (input.isBlank()) input = failed },
+                )
+            } else {
+                input = combined
+            }
+        },
+        onNotice = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
+    )
+
+    LaunchedEffect(ttsStatus) {
+        ttsStatus?.let {
+            snackbarHostState.showSnackbar(it)
+            ttsController.clearStatus()
+        }
+    }
+
+    LaunchedEffect(isSpeaking) {
+        if (!isSpeaking) speakingMessageId = null
+    }
+
+    DisposableEffect(ttsController) {
+        onDispose { ttsController.stop() }
+    }
+
     LaunchedEffect(state.chatMessages.size) {
         if (state.chatMessages.isNotEmpty()) {
             listState.animateScrollToItem(state.chatMessages.size - 1)
+            val latestAssistant = state.chatMessages.lastOrNull { it.role != "user" && it.content.isNotBlank() }
+            if (!baselineInitialized) {
+                lastSpokenAssistantId = latestAssistant?.id
+                baselineInitialized = true
+            } else if (
+                latestAssistant != null &&
+                latestAssistant.id != lastSpokenAssistantId &&
+                state.prefs.ttsEnabled &&
+                state.prefs.ttsAutoReadReplies &&
+                !state.isAssistantBusy
+            ) {
+                lastSpokenAssistantId = latestAssistant.id
+                speakingMessageId = latestAssistant.id
+                ttsController.speak(latestAssistant.content, state.prefs)
+            }
+        } else {
+            baselineInitialized = true
         }
     }
 
@@ -194,21 +266,60 @@ fun AssistantScreen(
                         }
                     }
 
+                    if (isListening) {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.75f),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 6.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Icon(
+                                    Icons.Outlined.Mic,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Text(
+                                    text = partialSpeech.ifBlank { "Écoute en cours… parlez maintenant." },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                        }
+                    }
+
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         OutlinedTextField(
                             value = input,
                             onValueChange = { input = it },
-                            placeholder = { Text("Posez une question ou demandez une action…") },
+                            placeholder = { Text("Posez une question ou dictez…") },
                             maxLines = 4,
                             shape = RoundedCornerShape(14.dp),
                             modifier = Modifier
                                 .weight(1f)
                                 .testTag("assistant_input"),
                         )
+                        IconButton(
+                            onClick = triggerMic,
+                            modifier = Modifier.testTag("assistant_mic_button"),
+                        ) {
+                            Icon(
+                                imageVector = if (isListening) Icons.Outlined.StopCircle else Icons.Outlined.Mic,
+                                contentDescription = if (isListening) "Arrêter la dictée" else "Dicter un message",
+                                tint = if (isListening) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                            )
+                        }
                         IconButton(
                             onClick = {
                                 val text = input
@@ -220,9 +331,7 @@ fun AssistantScreen(
                                 )
                             },
                             enabled = input.isNotBlank() && !state.isAssistantBusy,
-                            modifier = Modifier
-                                .size(48.dp)
-                                .testTag("assistant_send_button"),
+                            modifier = Modifier.testTag("assistant_send_button"),
                         ) {
                             if (state.isAssistantBusy) {
                                 CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
@@ -446,6 +555,16 @@ fun AssistantScreen(
                         ChatBubble(
                             msg = msg,
                             json = json,
+                            isSpeakingThis = isSpeaking && speakingMessageId == msg.id,
+                            onToggleSpeak = { text ->
+                                if (isSpeaking && speakingMessageId == msg.id) {
+                                    ttsController.stop()
+                                    speakingMessageId = null
+                                } else {
+                                    speakingMessageId = msg.id
+                                    ttsController.speak(text, state.prefs)
+                                }
+                            },
                             onCopy = { text ->
                                 ClipboardHelper.copyText(
                                     context,
@@ -569,6 +688,8 @@ fun AssistantScreen(
 private fun ChatBubble(
     msg: ChatMessageEntity,
     json: Json,
+    isSpeakingThis: Boolean,
+    onToggleSpeak: (String) -> Unit,
     onCopy: (String) -> Unit,
     onSaveBlock: (String) -> Unit,
     onApply: (List<AssistantActionProposal>) -> Unit,
@@ -615,7 +736,16 @@ private fun ChatBubble(
                 }
 
                 if (!isUser && msg.content.isNotBlank()) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                        TextButton(onClick = { onToggleSpeak(msg.content) }) {
+                            Icon(
+                                if (isSpeakingThis) Icons.Outlined.StopCircle else Icons.Outlined.VolumeUp,
+                                contentDescription = null,
+                                modifier = Modifier.size(15.dp),
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(if (isSpeakingThis) "Stop" else "Écouter")
+                        }
                         TextButton(onClick = { onCopy(msg.content) }) {
                             Icon(Icons.Outlined.ContentCopy, contentDescription = null, modifier = Modifier.size(15.dp))
                             Spacer(modifier = Modifier.width(4.dp))

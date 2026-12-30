@@ -73,6 +73,19 @@ data class UserPrefs(
     val bubbleSizeDp: Int = 50,
     val bubbleOpacity: Float = 0.95f,
     val bubbleEdgeDockEnabled: Boolean = true,
+    val ttsEnabled: Boolean = true,
+    val ttsAutoReadReplies: Boolean = false,
+    val ttsSpeechRate: Float = 1.0f,
+    val ttsPitch: Float = 1.0f,
+    val ttsLanguageTag: String = "",
+    val ttsStripMarkdown: Boolean = true,
+    val sttLanguageTag: String = "",
+    val sttPreferOffline: Boolean = false,
+    val sttAutoSendAssistant: Boolean = false,
+    val sttAppendMode: Boolean = true,
+    val privateLmAutoConnect: Boolean = true,
+    val privateLmHost: String = "127.0.0.1",
+    val privateLmPort: Int = 8080,
 )
 
 class AppPreferences(
@@ -119,6 +132,19 @@ class AppPreferences(
         val BUBBLE_SIZE_DP = intPreferencesKey("bubble_size_dp")
         val BUBBLE_OPACITY = floatPreferencesKey("bubble_opacity")
         val BUBBLE_EDGE_DOCK = booleanPreferencesKey("bubble_edge_dock_enabled")
+        val TTS_ENABLED = booleanPreferencesKey("tts_enabled")
+        val TTS_AUTO_READ = booleanPreferencesKey("tts_auto_read_replies")
+        val TTS_RATE = floatPreferencesKey("tts_speech_rate")
+        val TTS_PITCH = floatPreferencesKey("tts_pitch")
+        val TTS_LANG = stringPreferencesKey("tts_language_tag")
+        val TTS_STRIP_MD = booleanPreferencesKey("tts_strip_markdown")
+        val STT_LANG = stringPreferencesKey("stt_language_tag")
+        val STT_OFFLINE = booleanPreferencesKey("stt_prefer_offline")
+        val STT_AUTO_SEND = booleanPreferencesKey("stt_auto_send_assistant")
+        val STT_APPEND = booleanPreferencesKey("stt_append_mode")
+        val PRIVATELM_AUTO = booleanPreferencesKey("privatelm_auto_connect")
+        val PRIVATELM_HOST = stringPreferencesKey("privatelm_host")
+        val PRIVATELM_PORT = intPreferencesKey("privatelm_port")
     }
 
     val prefsFlow: Flow<UserPrefs> = context.dataStore.data.map { prefs ->
@@ -211,6 +237,19 @@ class AppPreferences(
             bubbleSizeDp = (prefs[Keys.BUBBLE_SIZE_DP] ?: 50).coerceIn(42, 64),
             bubbleOpacity = (prefs[Keys.BUBBLE_OPACITY] ?: 0.95f).coerceIn(0.45f, 1.0f),
             bubbleEdgeDockEnabled = prefs[Keys.BUBBLE_EDGE_DOCK] ?: true,
+            ttsEnabled = prefs[Keys.TTS_ENABLED] ?: true,
+            ttsAutoReadReplies = prefs[Keys.TTS_AUTO_READ] ?: false,
+            ttsSpeechRate = (prefs[Keys.TTS_RATE] ?: 1.0f).coerceIn(0.6f, 1.8f),
+            ttsPitch = (prefs[Keys.TTS_PITCH] ?: 1.0f).coerceIn(0.6f, 1.5f),
+            ttsLanguageTag = prefs[Keys.TTS_LANG].orEmpty(),
+            ttsStripMarkdown = prefs[Keys.TTS_STRIP_MD] ?: true,
+            sttLanguageTag = prefs[Keys.STT_LANG].orEmpty(),
+            sttPreferOffline = prefs[Keys.STT_OFFLINE] ?: false,
+            sttAutoSendAssistant = prefs[Keys.STT_AUTO_SEND] ?: false,
+            sttAppendMode = prefs[Keys.STT_APPEND] ?: true,
+            privateLmAutoConnect = prefs[Keys.PRIVATELM_AUTO] ?: true,
+            privateLmHost = (prefs[Keys.PRIVATELM_HOST] ?: "127.0.0.1").ifBlank { "127.0.0.1" },
+            privateLmPort = (prefs[Keys.PRIVATELM_PORT] ?: 8080).coerceIn(1, 65535),
         )
     }
         .flowOn(Dispatchers.Default)
@@ -489,6 +528,59 @@ class AppPreferences(
         context.dataStore.edit { it[Keys.BUBBLE_EDGE_DOCK] = enabled }
     }
 
+    suspend fun setTtsEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.TTS_ENABLED] = enabled }
+    }
+
+    suspend fun setTtsAutoReadReplies(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.TTS_AUTO_READ] = enabled }
+    }
+
+    suspend fun setTtsSpeechRate(rate: Float) {
+        context.dataStore.edit { it[Keys.TTS_RATE] = rate.coerceIn(0.6f, 1.8f) }
+    }
+
+    suspend fun setTtsPitch(pitch: Float) {
+        context.dataStore.edit { it[Keys.TTS_PITCH] = pitch.coerceIn(0.6f, 1.5f) }
+    }
+
+    suspend fun setTtsLanguageTag(tag: String) {
+        context.dataStore.edit { it[Keys.TTS_LANG] = tag.trim() }
+    }
+
+    suspend fun setTtsStripMarkdown(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.TTS_STRIP_MD] = enabled }
+    }
+
+    suspend fun setSttLanguageTag(tag: String) {
+        context.dataStore.edit { it[Keys.STT_LANG] = tag.trim() }
+    }
+
+    suspend fun setSttPreferOffline(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.STT_OFFLINE] = enabled }
+    }
+
+    suspend fun setSttAutoSendAssistant(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.STT_AUTO_SEND] = enabled }
+    }
+
+    suspend fun setSttAppendMode(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.STT_APPEND] = enabled }
+    }
+
+    suspend fun setPrivateLmAutoConnect(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.PRIVATELM_AUTO] = enabled }
+    }
+
+    suspend fun setPrivateLmEndpoint(host: String, port: Int) {
+        val cleanHost = host.trim().ifBlank { "127.0.0.1" }
+        val cleanPort = port.coerceIn(1, 65535)
+        context.dataStore.edit {
+            it[Keys.PRIVATELM_HOST] = cleanHost
+            it[Keys.PRIVATELM_PORT] = cleanPort
+        }
+    }
+
     suspend fun exportUserPromptPresets(): List<PromptPreset> = prefsFlow.first().userPromptPresets
 
     suspend fun exportSettingsBackup(): SettingsBackup {
@@ -527,6 +619,19 @@ class AppPreferences(
             bubbleSizeDp = cur.bubbleSizeDp,
             bubbleOpacity = cur.bubbleOpacity,
             bubbleEdgeDockEnabled = cur.bubbleEdgeDockEnabled,
+            ttsEnabled = cur.ttsEnabled,
+            ttsAutoReadReplies = cur.ttsAutoReadReplies,
+            ttsSpeechRate = cur.ttsSpeechRate,
+            ttsPitch = cur.ttsPitch,
+            ttsLanguageTag = cur.ttsLanguageTag,
+            ttsStripMarkdown = cur.ttsStripMarkdown,
+            sttLanguageTag = cur.sttLanguageTag,
+            sttPreferOffline = cur.sttPreferOffline,
+            sttAutoSendAssistant = cur.sttAutoSendAssistant,
+            sttAppendMode = cur.sttAppendMode,
+            privateLmAutoConnect = cur.privateLmAutoConnect,
+            privateLmHost = cur.privateLmHost,
+            privateLmPort = cur.privateLmPort,
         )
     }
 
@@ -584,6 +689,19 @@ class AppPreferences(
             prefs[Keys.BUBBLE_SIZE_DP] = backup.bubbleSizeDp.coerceIn(42, 64)
             prefs[Keys.BUBBLE_OPACITY] = backup.bubbleOpacity.coerceIn(0.45f, 1.0f)
             prefs[Keys.BUBBLE_EDGE_DOCK] = backup.bubbleEdgeDockEnabled
+            prefs[Keys.TTS_ENABLED] = backup.ttsEnabled
+            prefs[Keys.TTS_AUTO_READ] = backup.ttsAutoReadReplies
+            prefs[Keys.TTS_RATE] = backup.ttsSpeechRate.coerceIn(0.6f, 1.8f)
+            prefs[Keys.TTS_PITCH] = backup.ttsPitch.coerceIn(0.6f, 1.5f)
+            prefs[Keys.TTS_LANG] = backup.ttsLanguageTag.trim()
+            prefs[Keys.TTS_STRIP_MD] = backup.ttsStripMarkdown
+            prefs[Keys.STT_LANG] = backup.sttLanguageTag.trim()
+            prefs[Keys.STT_OFFLINE] = backup.sttPreferOffline
+            prefs[Keys.STT_AUTO_SEND] = backup.sttAutoSendAssistant
+            prefs[Keys.STT_APPEND] = backup.sttAppendMode
+            prefs[Keys.PRIVATELM_AUTO] = backup.privateLmAutoConnect
+            prefs[Keys.PRIVATELM_HOST] = backup.privateLmHost.trim().ifBlank { "127.0.0.1" }
+            prefs[Keys.PRIVATELM_PORT] = backup.privateLmPort.coerceIn(1, 65535)
             if (backup.recentAppPackages.isNotEmpty()) {
                 prefs[Keys.RECENT_APP_PACKAGES] = json.encodeToString(backup.recentAppPackages.distinct().take(12))
             }

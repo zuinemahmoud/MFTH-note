@@ -511,7 +511,32 @@ fun SettingsScreen(
             )
 
             HorizontalDivider()
+            Text("Voix native Android (TTS & STT)", style = MaterialTheme.typography.titleMedium)
+
+            com.example.ui.components.VoiceSettingsCard(
+                prefs = state.prefs,
+                onTtsEnabledChange = viewModel::setTtsEnabled,
+                onTtsAutoReadChange = viewModel::setTtsAutoReadReplies,
+                onTtsStripMarkdownChange = viewModel::setTtsStripMarkdown,
+                onTtsRateChange = viewModel::setTtsSpeechRate,
+                onTtsPitchChange = viewModel::setTtsPitch,
+                onTtsLanguageChange = viewModel::setTtsLanguageTag,
+                onSttLanguageChange = viewModel::setSttLanguageTag,
+                onSttPreferOfflineChange = viewModel::setSttPreferOffline,
+                onSttAutoSendChange = viewModel::setSttAutoSendAssistant,
+                onSttAppendModeChange = viewModel::setSttAppendMode,
+                onShowMessage = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
+            )
+
+            HorizontalDivider()
             Text("Paramètres IA", style = MaterialTheme.typography.titleMedium)
+
+            SettingsToggleCard(
+                title = "Connexion auto à PrivateLM",
+                subtitle = "Détecte et relie automatiquement PrivateLM (${state.prefs.privateLmHost}:${state.prefs.privateLmPort}) au retour dans l'app.",
+                checked = state.prefs.privateLmAutoConnect,
+                onCheckedChange = viewModel::setPrivateLmAutoConnect,
+            )
 
             Surface(
                 shape = RoundedCornerShape(14.dp),

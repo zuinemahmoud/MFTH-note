@@ -147,6 +147,9 @@ class MainActivity : ComponentActivity() {
                 com.example.service.OverlayFloatingService.syncWithPrefs(this@MainActivity)
             }
         }
+        lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            app.container.privateLmAutoConnector.tryAutoConnect(force = false)
+        }
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {

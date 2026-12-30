@@ -93,6 +93,7 @@ class AiClient(private val context: Context) {
     suspend fun scanLocalServers(
         customHost: String = "127.0.0.1",
         customPort: Int? = null,
+        apiKey: String = "",
     ): List<LocalServerDetection> = withContext(Dispatchers.IO) {
         val host = normalizeProbeHost(customHost)
 
@@ -105,12 +106,14 @@ class AiClient(private val context: Context) {
 
         val targets = buildList {
             if (customPort != null && customPort in 1..65535) {
-                add(customPort to "Port personnalisé ($customPort)")
+                add(customPort to "PrivateLM / Port personnalisé ($customPort)")
             }
+            add(8080 to "PrivateLM / llama.cpp")
+            add(8081 to "PrivateLM (8081)")
             add(11434 to "Ollama")
             add(1234 to "LM Studio")
-            add(8080 to "llama.cpp / LocalAI")
             add(8000 to "vLLM / OpenAI local")
+            add(5000 to "Serveur local (5000)")
             add(5001 to "KoboldCpp")
             add(3000 to "Serveur local (3000)")
         }.distinctBy { it.first }
@@ -118,10 +121,51 @@ class AiClient(private val context: Context) {
         coroutineScope {
             targets.map { (port, label) ->
                 async {
-                    probeSingleLocalPort(probeClient, host, port, label)
+                    probeSingleLocalPort(probeClient, host, port, label, apiKey)
                 }
             }.awaitAll()
         }
+    }
+
+    /**
+     * Sonde rapide et silencieuse pour connecter automatiquement PrivateLM
+     * (ou un serveur OpenAI-compatible local déjà démarré sur l'appareil/LAN).
+     */
+    suspend fun autoConnectPrivateLm(
+        customHost: String = "127.0.0.1",
+        preferredPort: Int = 8080,
+        apiKey: String = "",
+    ): LocalServerDetection? = withContext(Dispatchers.IO) {
+        val host = normalizeProbeHost(customHost)
+        val probeClient = baseClient.newBuilder()
+            .connectTimeout(650, TimeUnit.MILLISECONDS)
+            .readTimeout(1200, TimeUnit.MILLISECONDS)
+            .writeTimeout(1000, TimeUnit.MILLISECONDS)
+            .callTimeout(1800, TimeUnit.MILLISECONDS)
+            .build()
+
+        val candidatePorts = buildList {
+            if (preferredPort in 1..65535) add(preferredPort to "PrivateLM")
+            add(8080 to "PrivateLM / llama.cpp")
+            add(8081 to "PrivateLM")
+            add(1234 to "PrivateLM / LM Studio")
+            add(11434 to "Ollama")
+            add(8000 to "PrivateLM / LocalAI")
+            add(5000 to "PrivateLM")
+        }.distinctBy { it.first }
+
+        // Essai immédiat du port préféré avant le scan parallèle des ports restants
+        val first = candidatePorts.first()
+        val preferredResult = probeSingleLocalPort(probeClient, host, first.first, first.second, apiKey)
+        if (preferredResult.isRunning) return@withContext preferredResult
+
+        val restResults = coroutineScope {
+            candidatePorts.drop(1).map { (port, label) ->
+                async { probeSingleLocalPort(probeClient, host, port, label, apiKey) }
+            }.awaitAll()
+        }
+        restResults.firstOrNull { it.isRunning && it.models.isNotEmpty() }
+            ?: restResults.firstOrNull { it.isRunning }
     }
 
     private fun probeSingleLocalPort(
@@ -129,16 +173,27 @@ class AiClient(private val context: Context) {
         host: String,
         port: Int,
         label: String,
+        apiKey: String = "",
     ): LocalServerDetection {
         val baseV1 = "http://$host:$port/v1"
+        val cleanKey = apiKey.trim()
         val modelsV1 = runCatching {
-            val req = Request.Builder().url("$baseV1/models").get().build()
-            client.newCall(req).execute().use { resp ->
-                if (resp.isSuccessful) {
-                    val body = resp.body?.string().orEmpty()
-                    parseModelsJson(body) to true
-                } else {
-                    emptyList<DiscoveredModel>() to (resp.code in 200..499)
+            val reqBuilder = Request.Builder().url("$baseV1/models").get()
+            if (cleanKey.isNotEmpty()) {
+                reqBuilder.header("Authorization", "Bearer $cleanKey")
+            }
+            client.newCall(reqBuilder.build()).execute().use { resp ->
+                when {
+                    resp.isSuccessful -> {
+                        val body = resp.body?.string().orEmpty()
+                        Triple(parseModelsJson(body), true, false)
+                    }
+                    resp.code == 401 || resp.code == 403 -> {
+                        Triple(emptyList(), true, true)
+                    }
+                    else -> {
+                        Triple(emptyList(), resp.code in 200..499, false)
+                    }
                 }
             }
         }.getOrNull()
@@ -154,11 +209,25 @@ class AiClient(private val context: Context) {
             )
         }
 
+        if (modelsV1?.third == true) {
+            return LocalServerDetection(
+                label = label,
+                port = port,
+                baseUrl = baseV1,
+                isRunning = true,
+                models = emptyList(),
+                statusDetail = "En marche · clé API requise",
+            )
+        }
+
         // Essai format Ollama natif (/api/tags) si /v1/models vide ou absent
         if (port == 11434 || modelsV1?.second == true) {
             val ollamaModels = runCatching {
-                val req = Request.Builder().url("http://$host:$port/api/tags").get().build()
-                client.newCall(req).execute().use { resp ->
+                val reqBuilder = Request.Builder().url("http://$host:$port/api/tags").get()
+                if (cleanKey.isNotEmpty()) {
+                    reqBuilder.header("Authorization", "Bearer $cleanKey")
+                }
+                client.newCall(reqBuilder.build()).execute().use { resp ->
                     if (resp.isSuccessful) parseModelsJson(resp.body?.string().orEmpty()) else emptyList()
                 }
             }.getOrDefault(emptyList())

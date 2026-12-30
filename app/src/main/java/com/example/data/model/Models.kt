@@ -97,6 +97,19 @@ data class SettingsBackup(
     val bubbleSizeDp: Int = 50,
     val bubbleOpacity: Float = 0.95f,
     val bubbleEdgeDockEnabled: Boolean = true,
+    val ttsEnabled: Boolean = true,
+    val ttsAutoReadReplies: Boolean = false,
+    val ttsSpeechRate: Float = 1.0f,
+    val ttsPitch: Float = 1.0f,
+    val ttsLanguageTag: String = "",
+    val ttsStripMarkdown: Boolean = true,
+    val sttLanguageTag: String = "",
+    val sttPreferOffline: Boolean = false,
+    val sttAutoSendAssistant: Boolean = false,
+    val sttAppendMode: Boolean = true,
+    val privateLmAutoConnect: Boolean = true,
+    val privateLmHost: String = "127.0.0.1",
+    val privateLmPort: Int = 8080,
 )
 
 @Serializable
@@ -185,6 +198,7 @@ object ProviderPresets {
         ProviderPreset("Mistral", ProviderType.OPENAI_COMPATIBLE, "https://api.mistral.ai/v1", "Clé Mistral"),
         ProviderPreset("Gemini (OpenAI)", ProviderType.OPENAI_COMPATIBLE, "https://generativelanguage.googleapis.com/v1beta/openai", "Clé AI Studio"),
         ProviderPreset("Anthropic", ProviderType.ANTHROPIC, "https://api.anthropic.com/v1", "Clé sk-ant-..."),
+        ProviderPreset("PrivateLM (local)", ProviderType.OPENAI_COMPATIBLE, "http://127.0.0.1:8080/v1", "Serveur local PrivateLM (clé optionnelle)"),
         ProviderPreset("Ollama (téléphone)", ProviderType.OPENAI_COMPATIBLE, "http://127.0.0.1:11434/v1", "Serveur local sur ce téléphone"),
         ProviderPreset("LM Studio / llama.cpp (local)", ProviderType.OPENAI_COMPATIBLE, "http://127.0.0.1:1234/v1", "Serveur local port 1234/8080"),
         ProviderPreset("Ollama (réseau Wi-Fi)", ProviderType.OPENAI_COMPATIBLE, "http://192.168.1.10:11434/v1", "Serveur local sur PC/Mac"),
