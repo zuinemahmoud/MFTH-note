@@ -34,6 +34,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
+import com.example.companion.CompanionCommandNavigation
 import com.example.data.prefs.UserPrefs
 import com.example.data.wiki.WikiTargetRoute
 import com.example.ui.components.ClipboardAutoCapturedBanner
@@ -46,6 +47,7 @@ import com.example.ui.navigation.AiActionsRoute
 import com.example.ui.navigation.AssistantRoute
 import com.example.ui.navigation.BlockEditorRoute
 import com.example.ui.navigation.ClipboardRoute
+import com.example.ui.navigation.CompanionRoute
 import com.example.ui.navigation.HomeRoute
 import com.example.ui.navigation.ProjectRoute
 import com.example.ui.navigation.ProvidersRoute
@@ -58,6 +60,7 @@ import com.example.ui.screens.AiActionsScreen
 import com.example.ui.screens.AssistantScreen
 import com.example.ui.screens.BlockEditorScreen
 import com.example.ui.screens.ClipboardScreen
+import com.example.ui.screens.CompanionScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.ProjectScreen
 import com.example.ui.screens.ProvidersScreen
@@ -81,6 +84,7 @@ class MainActivity : ComponentActivity() {
         const val ACTION_NEW_PROJECT = "com.example.ACTION_NEW_PROJECT"
         const val ACTION_OPEN_CLIPBOARD = "com.example.ACTION_OPEN_CLIPBOARD"
         const val ACTION_OPEN_WIKI = "com.example.ACTION_OPEN_WIKI"
+        const val ACTION_OPEN_COMPANION = "com.example.ACTION_OPEN_COMPANION"
     }
 
     private var sharedTextState by mutableStateOf<String?>(null)
@@ -186,7 +190,8 @@ class MainActivity : ComponentActivity() {
             ACTION_QUICK_PASTE,
             ACTION_NEW_PROJECT,
             ACTION_OPEN_CLIPBOARD,
-            ACTION_OPEN_WIKI -> {
+            ACTION_OPEN_WIKI,
+            ACTION_OPEN_COMPANION -> {
                 shortcutActionState = intent.action
             }
         }
@@ -206,7 +211,9 @@ private fun MfthNavHost(
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRouteName = backStackEntry?.destination?.route.orEmpty()
     val isOnClipboardScreen = currentRouteName.contains("ClipboardRoute")
-    val isOnTypingScreen = currentRouteName.contains("BlockEditorRoute") || currentRouteName.contains("AssistantRoute")
+    val isOnTypingScreen = currentRouteName.contains("BlockEditorRoute") ||
+        currentRouteName.contains("AssistantRoute") ||
+        currentRouteName.contains("CompanionRoute")
     val captureEvent by container.clipboardMonitor.latestEvent.collectAsStateWithLifecycle()
     var showFloatingThemeSheet by remember { mutableStateOf(false) }
 
@@ -240,6 +247,10 @@ private fun MfthNavHost(
             MainActivity.ACTION_OPEN_WIKI -> {
                 onConsumeShortcutAction()
                 navController.navigate(WikiRoute) { launchSingleTop = true }
+            }
+            MainActivity.ACTION_OPEN_COMPANION -> {
+                onConsumeShortcutAction()
+                navController.navigate(CompanionRoute(0)) { launchSingleTop = true }
             }
             MainActivity.ACTION_NEW_PROJECT,
             MainActivity.ACTION_QUICK_PASTE -> {
@@ -299,6 +310,8 @@ private fun MfthNavHost(
                     onOpenWiki = { navController.navigate(WikiRoute) },
                     onOpenTemplates = { navController.navigate(TemplatesRoute) },
                     onOpenAiActions = { navController.navigate(AiActionsRoute) },
+                    onOpenCompanion = { tab -> navController.navigate(CompanionRoute(tab)) { launchSingleTop = true } },
+                    onOpenAbout = { navController.navigate(AboutRoute) },
                 )
             }
 
@@ -366,6 +379,7 @@ private fun MfthNavHost(
                     onOpenClipboard = { navController.navigate(ClipboardRoute) },
                     onOpenWiki = { navController.navigate(WikiRoute) },
                     onOpenAbout = { navController.navigate(AboutRoute) },
+                    onOpenCompanion = { navController.navigate(CompanionRoute(0)) { launchSingleTop = true } },
                 )
             }
 
@@ -415,6 +429,29 @@ private fun MfthNavHost(
                             WikiTargetRoute.SETTINGS -> navController.navigate(SettingsRoute)
                             WikiTargetRoute.TRASH -> navController.navigate(TrashRoute)
                             WikiTargetRoute.ABOUT -> navController.navigate(AboutRoute)
+                            WikiTargetRoute.COMPANION -> navController.navigate(CompanionRoute(0)) { launchSingleTop = true }
+                        }
+                    },
+                )
+            }
+
+            composable<CompanionRoute> { entry ->
+                val route = entry.toRoute<CompanionRoute>()
+                CompanionScreen(
+                    initialTab = route.initialTab,
+                    onBack = { navController.popBackStack() },
+                    onNavigateModule = { target ->
+                        when (target) {
+                            CompanionCommandNavigation.Home -> navController.navigate(HomeRoute) { launchSingleTop = true }
+                            CompanionCommandNavigation.Clipboard -> navController.navigate(ClipboardRoute) { launchSingleTop = true }
+                            CompanionCommandNavigation.Providers -> navController.navigate(ProvidersRoute) { launchSingleTop = true }
+                            CompanionCommandNavigation.Settings -> navController.navigate(SettingsRoute) { launchSingleTop = true }
+                            CompanionCommandNavigation.Templates -> navController.navigate(TemplatesRoute) { launchSingleTop = true }
+                            CompanionCommandNavigation.Wiki -> navController.navigate(WikiRoute) { launchSingleTop = true }
+                            CompanionCommandNavigation.Trash -> navController.navigate(TrashRoute) { launchSingleTop = true }
+                            CompanionCommandNavigation.About -> navController.navigate(AboutRoute) { launchSingleTop = true }
+                            CompanionCommandNavigation.AiActions -> navController.navigate(AiActionsRoute) { launchSingleTop = true }
+                            CompanionCommandNavigation.Companion -> Unit
                         }
                     },
                 )
@@ -470,6 +507,7 @@ private fun MfthNavHost(
                         navController.navigate(SettingsRoute) { launchSingleTop = true }
                     }
                 },
+                onOpenCompanion = { navController.navigate(CompanionRoute(0)) { launchSingleTop = true } },
             )
         }
 

@@ -3,6 +3,7 @@ package com.example.ui.viewmodel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.AppContainer
+import com.example.companion.CompanionPersonality
 import com.example.data.ai.PrivateLmStatus
 import com.example.data.model.AiActionEntity
 import com.example.data.model.AiActionSlot
@@ -813,4 +814,16 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
             onDone(msg)
         }
     }
+
+    fun setCompanionEnabled(enabled: Boolean) { viewModelScope.launch { container.prefs.setCompanionEnabled(enabled) } }
+    fun setCompanionName(name: String) { viewModelScope.launch { container.prefs.setCompanionName(name) } }
+    fun setCompanionPersonality(p: CompanionPersonality) { viewModelScope.launch { container.prefs.setCompanionPersonality(p) } }
+    fun setCompanionProactiveEnabled(enabled: Boolean) { viewModelScope.launch { container.prefs.setCompanionProactiveEnabled(enabled) } }
+    fun setCompanionAutoSpeakEnabled(enabled: Boolean) { viewModelScope.launch { container.prefs.setCompanionAutoSpeakEnabled(enabled) } }
+    fun setCompanionAutoExecuteEnabled(enabled: Boolean) { viewModelScope.launch { container.prefs.setCompanionAutoExecuteEnabled(enabled) } }
+    fun setCompanionSpeakNotifications(enabled: Boolean) { viewModelScope.launch { container.prefs.setCompanionSpeakNotifications(enabled) } }
+    fun setCompanionNotifyClipboard(enabled: Boolean) { viewModelScope.launch { container.prefs.setCompanionNotifyClipboard(enabled) } }
+    fun setCompanionNotifySystem(enabled: Boolean) { viewModelScope.launch { container.prefs.setCompanionNotifySystem(enabled) } }
+    fun setCompanionIntervalSec(seconds: Int) { viewModelScope.launch { container.prefs.setCompanionIntervalSec(seconds) } }
+    fun setMusicAutoDuckOnSpeech(enabled: Boolean) { viewModelScope.launch { container.prefs.setMusicAutoDuckOnSpeech(enabled) } }
 }

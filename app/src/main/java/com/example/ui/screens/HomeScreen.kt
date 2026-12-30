@@ -34,6 +34,7 @@ import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Face
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Palette
@@ -88,6 +89,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.MainActivity
+import com.example.MfthApplication
+import com.example.companion.CompanionActionKind
+import com.example.companion.CompanionCommandNavigation
 import com.example.data.model.HomeQuickAction
 import com.example.data.model.ProjectEntity
 import com.example.data.model.ProjectSummary
@@ -95,6 +99,7 @@ import com.example.data.model.ProjectTemplateEntity
 import com.example.data.model.ThemePalette
 import com.example.ui.components.AiStatusChip
 import com.example.ui.components.ColorDotPicker
+import com.example.ui.components.CompanionHomeCard
 import com.example.ui.components.ConfirmDangerDialog
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.ProjectIcons
@@ -108,6 +113,7 @@ import com.example.ui.components.SmartPopupSheet
 import com.example.ui.components.StatusPill
 import com.example.ui.components.iconForHomeQuickAction
 import com.example.ui.components.iconForKey
+import com.example.ui.components.rememberVoiceMicTrigger
 import com.example.ui.theme.AccentPalette
 import com.example.ui.theme.MfthThemeTokens
 import com.example.ui.viewmodel.HomeViewModel
@@ -133,9 +139,12 @@ fun HomeScreen(
     onOpenWiki: () -> Unit = {},
     onOpenTemplates: () -> Unit = {},
     onOpenAiActions: () -> Unit = {},
+    onOpenCompanion: (Int) -> Unit = {},
+    onOpenAbout: () -> Unit = {},
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val appContainer = remember(context) { (context.applicationContext as MfthApplication).container }
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
@@ -322,6 +331,7 @@ fun HomeScreen(
                             .clickable {
                                 triggerFeedback()
                                 when (action) {
+                                    HomeQuickAction.COMPANION -> onOpenCompanion(0)
                                     HomeQuickAction.QUICK_PASTE -> triggerQuickPasteAction()
                                     HomeQuickAction.NEW_PROJECT -> showCreateDialog = true
                                     HomeQuickAction.CLIPBOARD -> onOpenClipboard()
@@ -424,6 +434,81 @@ fun HomeScreen(
                         )
                     }
                 }
+            }
+
+            if (state.prefs.companionEnabled) {
+                val companionThought by appContainer.companionEngine.currentThought.collectAsStateWithLifecycle()
+                val companionMood by appContainer.companionEngine.mood.collectAsStateWithLifecycle()
+                val companionSpeaking by appContainer.ttsController.isSpeaking.collectAsStateWithLifecycle()
+                val companionListening by appContainer.sttController.isListening.collectAsStateWithLifecycle()
+                val musicState by appContainer.musicPlayer.state.collectAsStateWithLifecycle()
+
+                LaunchedEffect(Unit) {
+                    appContainer.companionEngine.navigationEvents.collect { nav ->
+                        when (nav) {
+                            CompanionCommandNavigation.Companion -> onOpenCompanion(0)
+                            CompanionCommandNavigation.Clipboard -> onOpenClipboard()
+                            CompanionCommandNavigation.Providers -> onOpenProviders()
+                            CompanionCommandNavigation.Settings -> onOpenSettings()
+                            CompanionCommandNavigation.Templates -> onOpenTemplates()
+                            CompanionCommandNavigation.Wiki -> onOpenWiki()
+                            CompanionCommandNavigation.Trash -> onOpenTrash()
+                            CompanionCommandNavigation.About -> onOpenAbout()
+                            CompanionCommandNavigation.AiActions -> onOpenAiActions()
+                            CompanionCommandNavigation.Home -> Unit
+                        }
+                    }
+                }
+
+                val companionMicTrigger = rememberVoiceMicTrigger(
+                    sttController = appContainer.sttController,
+                    prefs = state.prefs,
+                    onResult = { spoken ->
+                        appContainer.companionEngine.sendUserMessage(spoken, spokenViaVoice = true)
+                        onOpenCompanion(0)
+                    },
+                    onNotice = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
+                )
+
+                CompanionHomeCard(
+                    companionName = state.prefs.companionName,
+                    thought = companionThought,
+                    mood = companionMood,
+                    isSpeaking = companionSpeaking,
+                    isListening = companionListening,
+                    musicState = musicState,
+                    batterySaverMode = state.prefs.batterySaverMode,
+                    onOpenCompanion = { onOpenCompanion(0) },
+                    onTriggerMic = {
+                        if (companionListening) appContainer.sttController.stopListening()
+                        else companionMicTrigger()
+                    },
+                    onSpeakOrSilence = {
+                        if (companionSpeaking) {
+                            appContainer.ttsController.stop()
+                        } else if (state.prefs.ttsEnabled) {
+                            appContainer.ttsController.speak(companionThought.text, state.prefs)
+                        } else {
+                            scope.launch { snackbarHostState.showSnackbar("Activez la voix TTS dans Réglages.") }
+                        }
+                    },
+                    onSurprise = { appContainer.companionEngine.triggerInitiativeNow() },
+                    onToggleMusic = { appContainer.musicPlayer.togglePlayPause() },
+                    onNextTrack = { appContainer.musicPlayer.next() },
+                    onActionClick = { kind ->
+                        when (kind) {
+                            CompanionActionKind.OPEN_APPS -> onOpenCompanion(2)
+                            CompanionActionKind.OPEN_MUSIC -> onOpenCompanion(1)
+                            CompanionActionKind.OPEN_DIAGNOSTIC -> onOpenAbout()
+                            CompanionActionKind.OPEN_PROJECTS -> {
+                                appContainer.companionEngine.sendUserMessage("résume mes projets")
+                                onOpenCompanion(0)
+                            }
+                            else -> appContainer.companionEngine.executeQuickAction(kind)
+                        }
+                    },
+                    modifier = Modifier.padding(bottom = 8.dp),
+                )
             }
 
             OutlinedTextField(
@@ -673,6 +758,9 @@ fun HomeScreen(
             vibrateOnCopy = state.prefs.vibrateOnCopy,
             playSoundOnAction = state.prefs.soundFeedbackEnabled,
             actions = listOf(
+                QuickActionItem(Icons.Outlined.Face, "Compagnon & musique", "Ami autonome, apps, notifs & lecteur audio") {
+                    onOpenCompanion(0)
+                },
                 QuickActionItem(Icons.Outlined.Add, "Nouveau projet", "Depuis un modèle ou libre") {
                     showCreateDialog = true
                 },

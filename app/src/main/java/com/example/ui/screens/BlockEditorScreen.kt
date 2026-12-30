@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.AutoFixHigh
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DeleteOutline
@@ -30,6 +31,7 @@ import androidx.compose.material.icons.outlined.Restore
 import androidx.compose.material.icons.outlined.Save
 import androidx.compose.material.icons.outlined.StopCircle
 import androidx.compose.material.icons.outlined.VolumeUp
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -289,10 +291,10 @@ fun BlockEditorScreen(
                     .testTag("editor_title_input"),
             )
 
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 FilterChip(
                     selected = isListening,
@@ -329,6 +331,27 @@ fun BlockEditorScreen(
                     },
                     label = { Text(if (isSpeaking) "Arrêter lecture" else "Écouter (TTS)") },
                     modifier = Modifier.testTag("editor_tts_button"),
+                )
+                AssistChip(
+                    onClick = {
+                        val cleaned = ClipboardHelper.cleanClipText(state.content)
+                        if (cleaned == state.content) {
+                            scope.launch { snackbarHostState.showSnackbar("Mise en forme déjà propre.") }
+                        } else {
+                            viewModel.onContentChange(cleaned)
+                            scope.launch { snackbarHostState.showSnackbar("Espaces et retours nettoyés.") }
+                        }
+                    },
+                    enabled = state.content.isNotBlank(),
+                    leadingIcon = {
+                        Icon(
+                            Icons.Outlined.AutoFixHigh,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    },
+                    label = { Text("Nettoyer") },
+                    modifier = Modifier.testTag("editor_clean_button"),
                 )
             }
             if (isListening && partialSpeech.isNotBlank()) {
@@ -588,6 +611,7 @@ fun BlockEditorScreen(
         onRetryNext = { viewModel.retryAiStream(skipLast = true) },
         onRetrySame = { viewModel.retryAiStream(skipLast = false) },
         onOpenProviders = onOpenProviders,
+        ttsPrefs = state.prefs,
         onDismiss = viewModel::dismissAiStream,
     )
 }

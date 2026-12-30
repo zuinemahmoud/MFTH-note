@@ -37,3 +37,6 @@ data object WikiRoute
 
 @Serializable
 data object AboutRoute
+
+@Serializable
+data class CompanionRoute(val initialTab: Int = 0)

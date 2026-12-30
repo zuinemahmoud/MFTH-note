@@ -19,6 +19,7 @@ import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Face
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.Palette
@@ -43,6 +44,7 @@ import androidx.compose.ui.unit.dp
 import com.example.data.model.HomeQuickAction
 
 fun iconForHomeQuickAction(action: HomeQuickAction): ImageVector = when (action) {
+    HomeQuickAction.COMPANION -> Icons.Outlined.Face
     HomeQuickAction.QUICK_PASTE -> Icons.Outlined.ContentPaste
     HomeQuickAction.NEW_PROJECT -> Icons.Outlined.Add
     HomeQuickAction.CLIPBOARD -> Icons.Outlined.ContentPaste

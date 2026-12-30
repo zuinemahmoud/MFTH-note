@@ -737,38 +737,8 @@ class AiClient(private val context: Context) {
         }.getOrNull()
     }
 
-    private fun extractNonStreamingText(body: String, type: ProviderType): String {
-        return runCatching {
-            val obj = json.parseToJsonElement(body).jsonObject
-            when (type) {
-                ProviderType.OPENAI_COMPATIBLE -> {
-                    val choice = obj["choices"]?.jsonArray?.firstOrNull()?.jsonObject
-                    if (choice != null) {
-                        val msg = choice["message"]?.jsonObject
-                        val contentEl = msg?.get("content")
-                        val text = when (contentEl) {
-                            is JsonPrimitive -> contentEl.contentOrNull.orEmpty()
-                            is JsonArray -> contentEl.mapNotNull { part ->
-                                (part as? JsonObject)?.get("text")?.jsonPrimitive?.contentOrNull
-                            }.joinToString("")
-                            else -> ""
-                        }
-                        text.ifBlank {
-                            msg?.get("reasoning_content")?.jsonPrimitive?.contentOrNull
-                                ?: choice["text"]?.jsonPrimitive?.contentOrNull.orEmpty()
-                        }
-                    } else {
-                        obj["response"]?.jsonPrimitive?.contentOrNull.orEmpty()
-                    }
-                }
-                ProviderType.ANTHROPIC -> {
-                    obj["content"]?.jsonArray?.mapNotNull {
-                        (it as? JsonObject)?.get("text")?.jsonPrimitive?.contentOrNull
-                    }?.joinToString("") ?: ""
-                }
-            }
-        }.getOrDefault("")
-    }
+    private fun extractNonStreamingText(body: String, type: ProviderType): String =
+        parseNonStreamingPayload(body, type, json)
 
     private fun explainHttpError(code: Int, body: String): String {
         val detail = runCatching {
@@ -844,6 +814,61 @@ class AiClient(private val context: Context) {
             } else {
                 cleaned.substringBefore(":").ifBlank { "127.0.0.1" }
             }
+        }
+
+        internal fun parseNonStreamingPayload(
+            body: String,
+            type: ProviderType,
+            codec: Json = Json { ignoreUnknownKeys = true; isLenient = true },
+        ): String {
+            val trimmed = body.trim()
+            if (trimmed.isEmpty()) return ""
+            val single = extractSingleJsonText(trimmed, type, codec)
+            if (single.isNotEmpty()) return single
+            if (!trimmed.contains('\n')) return ""
+            // Repli NDJSON (Ollama / serveurs locaux renvoyant une ligne JSON par token)
+            val sb = StringBuilder()
+            trimmed.lineSequence().forEach { line ->
+                val item = line.trim().removePrefix("data:").trim()
+                if (item.isEmpty() || item == "[DONE]") return@forEach
+                val part = extractSingleJsonText(item, type, codec)
+                if (part.isNotEmpty()) sb.append(part)
+            }
+            return sb.toString()
+        }
+
+        private fun extractSingleJsonText(body: String, type: ProviderType, codec: Json): String {
+            return runCatching {
+                val obj = codec.parseToJsonElement(body).jsonObject
+                when (type) {
+                    ProviderType.OPENAI_COMPATIBLE -> {
+                        val choice = obj["choices"]?.jsonArray?.firstOrNull()?.jsonObject
+                        if (choice != null) {
+                            val msg = choice["message"]?.jsonObject ?: choice["delta"]?.jsonObject
+                            val contentEl = msg?.get("content")
+                            val text = when (contentEl) {
+                                is JsonPrimitive -> contentEl.contentOrNull.orEmpty()
+                                is JsonArray -> contentEl.mapNotNull { part ->
+                                    (part as? JsonObject)?.get("text")?.jsonPrimitive?.contentOrNull
+                                }.joinToString("")
+                                else -> ""
+                            }
+                            text.ifBlank {
+                                msg?.get("reasoning_content")?.jsonPrimitive?.contentOrNull
+                                    ?: choice["text"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                            }
+                        } else {
+                            obj["message"]?.jsonObject?.get("content")?.jsonPrimitive?.contentOrNull
+                                ?: obj["response"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                        }
+                    }
+                    ProviderType.ANTHROPIC -> {
+                        obj["content"]?.jsonArray?.mapNotNull {
+                            (it as? JsonObject)?.get("text")?.jsonPrimitive?.contentOrNull
+                        }?.joinToString("") ?: ""
+                    }
+                }
+            }.getOrDefault("")
         }
     }
 }

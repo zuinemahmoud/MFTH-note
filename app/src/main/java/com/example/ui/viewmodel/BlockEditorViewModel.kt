@@ -18,6 +18,7 @@ import com.example.data.prefs.UserPrefs
 import com.example.ui.components.AiStreamUiState
 import com.example.util.TokenEstimator
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -27,6 +28,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 data class BlockEditorUiState(
     val isLoaded: Boolean = false,
@@ -66,6 +68,7 @@ class BlockEditorViewModel(
     private var autoSaveJob: Job? = null
     private var baselineSnapshotted = false
     private var activeHandle: ActiveStreamHandle? = null
+    private var streamJob: Job? = null
     private var lastSystemPrompt = ""
     private var lastUserPrompt = ""
     private var lastSlot = AiActionSlot.DEFAULT
@@ -191,17 +194,19 @@ class BlockEditorViewModel(
             val shouldSnapshot = !baselineSnapshotted &&
                 (current.content != content.value || current.title != resolvedTitle)
             val tagsCsv = tagsText.value.split(",").map { it.trim() }.filter { it.isNotEmpty() }.distinct().joinToString(",")
-            container.plannerRepository.saveBlockWithVersion(
-                updated = current.copy(
-                    title = resolvedTitle,
-                    content = content.value,
-                    type = type.value,
-                    sectionId = sectionId.value ?: current.sectionId,
-                    tagsCsv = tagsCsv,
-                ),
-                saveVersionSnapshot = shouldSnapshot,
-                versionReason = "Édition",
-            )
+            withContext(NonCancellable) {
+                container.plannerRepository.saveBlockWithVersion(
+                    updated = current.copy(
+                        title = resolvedTitle,
+                        content = content.value,
+                        type = type.value,
+                        sectionId = sectionId.value ?: current.sectionId,
+                        tagsCsv = tagsCsv,
+                    ),
+                    saveVersionSnapshot = shouldSnapshot,
+                    versionReason = "Édition",
+                )
+            }
             if (shouldSnapshot) baselineSnapshotted = true
             saveIndicator.value = "Sauvegardé automatiquement"
             onComplete?.invoke()
@@ -255,8 +260,10 @@ class BlockEditorViewModel(
 
     private fun launchAiStream(label: String, original: String, skip: Set<String>) {
         activeHandle?.cancel()
+        streamJob?.cancel()
         val handle = ActiveStreamHandle()
         activeHandle = handle
+        val throttleMs = if (uiState.value.prefs.batterySaverMode) 110L else 45L
         aiStream.value = AiStreamUiState(
             isVisible = true,
             title = label,
@@ -265,7 +272,7 @@ class BlockEditorViewModel(
             statusLine = "Préparation…",
             targetBlockIds = listOf(blockId),
         )
-        viewModelScope.launch {
+        streamJob = viewModelScope.launch {
             val streamBuf = StringBuilder()
             var lastEmitMs = 0L
             val res = container.aiOrchestrator.runWithFallback(
@@ -275,23 +282,28 @@ class BlockEditorViewModel(
                 handle = handle,
                 skipModelIds = skip,
                 onAttemptChanged = { modelLabel, log ->
-                    aiStream.update { it.copy(statusLine = "Appel : $modelLabel…", attemptLog = log) }
+                    if (activeHandle === handle) {
+                        aiStream.update { it.copy(statusLine = "Appel : $modelLabel…", attemptLog = log) }
+                    }
                 },
                 onToken = { chunk ->
+                    if (activeHandle !== handle || handle.cancelled) return@runWithFallback
                     streamBuf.append(chunk)
                     val now = System.currentTimeMillis()
-                    if (now - lastEmitMs >= 45L) {
+                    if (now - lastEmitMs >= throttleMs) {
                         lastEmitMs = now
                         val snap = streamBuf.toString()
                         aiStream.update { it.copy(streamedText = snap) }
                     }
                 },
                 onResetPartial = {
+                    if (activeHandle !== handle) return@runWithFallback
                     streamBuf.clear()
                     lastEmitMs = 0L
                     aiStream.update { it.copy(streamedText = "") }
                 },
             )
+            if (activeHandle !== handle) return@launch
             val finalStreamed = if (res.text.isNotBlank()) res.text else streamBuf.toString()
             aiStream.update { cur ->
                 cur.copy(
@@ -311,6 +323,8 @@ class BlockEditorViewModel(
 
     fun stopAiStream() {
         activeHandle?.cancel()
+        streamJob?.cancel()
+        streamJob = null
         aiStream.update { it.copy(isStreaming = false, statusLine = "Arrêté") }
     }
 
@@ -356,6 +370,8 @@ class BlockEditorViewModel(
 
     fun dismissAiStream() {
         activeHandle?.cancel()
+        streamJob?.cancel()
+        streamJob = null
         aiStream.value = AiStreamUiState()
     }
 
@@ -369,6 +385,7 @@ class BlockEditorViewModel(
     override fun onCleared() {
         autoSaveJob?.cancel()
         activeHandle?.cancel()
+        streamJob?.cancel()
         super.onCleared()
     }
 }

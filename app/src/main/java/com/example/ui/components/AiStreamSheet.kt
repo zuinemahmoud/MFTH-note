@@ -4,6 +4,8 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -27,6 +29,7 @@ import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.StopCircle
+import androidx.compose.material.icons.outlined.VolumeUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
@@ -45,6 +48,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -54,9 +58,13 @@ import androidx.compose.runtime.setValue
 import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.MfthApplication
 import com.example.data.model.AttemptLogEntry
+import com.example.data.prefs.UserPrefs
 import com.example.ui.theme.MfthThemeTokens
 import com.example.util.TokenEstimator
 
@@ -79,7 +87,7 @@ data class AiStreamUiState(
     val fallbackNotice: String? = null,
 )
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun AiStreamBottomSheet(
     state: AiStreamUiState,
@@ -91,15 +99,25 @@ fun AiStreamBottomSheet(
     onRetrySame: () -> Unit,
     onOpenProviders: (() -> Unit)? = null,
     onShare: ((String) -> Unit)? = null,
+    ttsPrefs: UserPrefs = UserPrefs(),
     onDismiss: () -> Unit,
 ) {
     if (!state.isVisible) return
+    val context = LocalContext.current
+    val ttsController = remember(context) {
+        (context.applicationContext as MfthApplication).container.ttsController
+    }
+    val isSpeaking by ttsController.isSpeaking.collectAsStateWithLifecycle()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var tabIndex by remember(state.isVisible, state.originalText) { mutableIntStateOf(0) }
     var isEditingResult by remember(state.isVisible, state.isStreaming) { mutableStateOf(false) }
     var editableText by remember(state.isVisible, state.isStreaming) { mutableStateOf(state.streamedText) }
     var elapsedSec by remember(state.isVisible, state.isStreaming) { mutableIntStateOf(0) }
     val streamScroll = rememberScrollState()
+
+    DisposableEffect(ttsController) {
+        onDispose { ttsController.stop() }
+    }
 
     LaunchedEffect(state.isVisible, state.isStreaming) {
         if (state.isVisible && state.isStreaming) {
@@ -121,7 +139,12 @@ fun AiStreamBottomSheet(
     val effectiveText = if (isEditingResult) editableText else state.streamedText
 
     ModalBottomSheet(
-        onDismissRequest = { if (!state.isStreaming) onDismiss() },
+        onDismissRequest = {
+            if (!state.isStreaming) {
+                ttsController.stop()
+                onDismiss()
+            }
+        },
         sheetState = sheetState,
     ) {
         Column(
@@ -382,9 +405,10 @@ fun AiStreamBottomSheet(
                         }
                     }
                 }
-                Row(
+                FlowRow(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
                     TextButton(onClick = { onCopy(effectiveText) }, enabled = effectiveText.isNotBlank()) {
                         Icon(Icons.Outlined.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -398,12 +422,30 @@ fun AiStreamBottomSheet(
                             Text("Partager")
                         }
                     }
+                    TextButton(
+                        onClick = {
+                            if (isSpeaking) ttsController.stop() else ttsController.speak(effectiveText, ttsPrefs)
+                        },
+                        enabled = effectiveText.isNotBlank(),
+                        modifier = Modifier.testTag("ai_stream_tts_button"),
+                    ) {
+                        Icon(
+                            if (isSpeaking) Icons.Outlined.StopCircle else Icons.Outlined.VolumeUp,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(if (isSpeaking) "Stop" else "Écouter")
+                    }
                     TextButton(onClick = onRetrySame) {
                         Icon(Icons.Outlined.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(4.dp))
                         Text("Relancer")
                     }
-                    TextButton(onClick = onDismiss) {
+                    TextButton(onClick = {
+                        ttsController.stop()
+                        onDismiss()
+                    }) {
                         Text("Fermer")
                     }
                 }

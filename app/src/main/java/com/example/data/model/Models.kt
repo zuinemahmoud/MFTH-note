@@ -1,5 +1,8 @@
 package com.example.data.model
 
+import com.example.companion.CompanionPersonality
+import com.example.companion.MusicRepeatMode
+import com.example.companion.MusicTrack
 import kotlinx.serialization.Serializable
 
 data class ProjectSummary(
@@ -110,6 +113,22 @@ data class SettingsBackup(
     val privateLmAutoConnect: Boolean = true,
     val privateLmHost: String = "127.0.0.1",
     val privateLmPort: Int = 8080,
+    val companionEnabled: Boolean = true,
+    val companionName: String = "Atlas",
+    val companionPersonality: CompanionPersonality = CompanionPersonality.WARM_FRIEND,
+    val companionProactiveEnabled: Boolean = true,
+    val companionAutoSpeakEnabled: Boolean = true,
+    val companionAutoExecuteEnabled: Boolean = true,
+    val companionSpeakNotifications: Boolean = true,
+    val companionNotifyClipboard: Boolean = true,
+    val companionNotifySystem: Boolean = true,
+    val companionIntervalSec: Int = 45,
+    val musicVolume: Float = 0.85f,
+    val musicShuffle: Boolean = false,
+    val musicRepeatMode: MusicRepeatMode = MusicRepeatMode.ALL,
+    val musicPlaybackSpeed: Float = 1.0f,
+    val musicAutoDuckOnSpeech: Boolean = true,
+    val musicTracks: List<MusicTrack> = emptyList(),
 )
 
 @Serializable

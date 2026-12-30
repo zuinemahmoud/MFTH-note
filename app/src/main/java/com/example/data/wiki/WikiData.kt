@@ -19,6 +19,7 @@ enum class WikiTargetRoute {
     SETTINGS,
     TRASH,
     ABOUT,
+    COMPANION,
 }
 
 data class WikiArticle(
@@ -110,12 +111,12 @@ object WikiData {
             title = "IA Mode B — Petits modèles locaux sur téléphone ou LAN",
             summary = "Détectez automatiquement Ollama, LM Studio ou llama.cpp exécutés localement, même hors ligne.",
             steps = listOf(
-                "Lancez votre serveur local sur le téléphone (127.0.0.1) ou sur le réseau local (ex. Ollama port 11434, LM Studio port 1234).",
-                "Dans Fournisseurs IA, utilisez la carte « Mode B — Serveurs locaux » et appuyez sur « Scanner les ports ».",
-                "Touchez « Ajouter » sur un serveur détecté : le fournisseur et ses modèles locaux sont importés automatiquement sans clé.",
+                "Lancez votre serveur local sur le téléphone (127.0.0.1) ou sur le réseau local (ex. Ollama port 11434, LM Studio port 1234, PrivateLM).",
+                "Activez « Connexion automatique PrivateLM » dans Fournisseurs IA : l'application détecte le serveur et importe ses modèles locaux dès qu'il répond.",
+                "Pour d'autres serveurs locaux, utilisez « Scanner les ports » puis touchez « Ajouter » pour importer les modèles sans clé.",
                 "Réglez la stratégie de routage : « Auto (API → Local) », « Local d'abord (Mode B) », « Mode A uniquement » ou « Mode B uniquement ».",
             ),
-            keywords = listOf("local", "mode b", "ollama", "lm studio", "llama", "port", "scanner", "hors ligne"),
+            keywords = listOf("local", "mode b", "ollama", "lm studio", "privatel", "llama", "port", "scanner", "hors ligne"),
             targetRoute = WikiTargetRoute.PROVIDERS,
             targetLabel = "Scanner les serveurs locaux",
         ),
@@ -167,13 +168,13 @@ object WikiData {
             title = "Dépannage & journal d'erreurs interne",
             summary = "Diagnostiquez une erreur réseau, un modèle local muet ou un problème de clé.",
             steps = listOf(
+                "Ouvrez À propos > « Console diagnostic & auto-test » puis appuyez sur « Lancer auto-diagnostic » pour contrôler en 1 geste Room, Android Keystore, réseau, voix TTS/STT, PrivateLM et bulle flottante.",
                 "Si un fournisseur échoue, testez-le individuellement ou lancez « Tester toute la chaîne » dans Fournisseurs IA.",
-                "Pour un serveur local (Mode B), vérifiez que l'application serveur tourne bien en arrière-plan sur le port attendu (11434 ou 1234).",
-                "Consultez À propos > « Journal d'erreurs interne » pour copier ou partager un rapport technique anonymisé.",
+                "Filtrez les entrées du « Journal technique » par sévérité (Tout, Erreur, Avertissement, Info) puis copiez ou partagez le rapport anonymisé.",
             ),
-            keywords = listOf("erreur", "bug", "dépannage", "journal", "rapport", "réseau", "timeout"),
+            keywords = listOf("erreur", "bug", "dépannage", "diagnostic", "auto-test", "journal", "rapport", "réseau", "timeout"),
             targetRoute = WikiTargetRoute.ABOUT,
-            targetLabel = "Voir le journal d'erreurs",
+            targetLabel = "Ouvrir la console diagnostic",
         ),
         WikiArticle(
             id = "wiki_quick_actions",
@@ -342,6 +343,35 @@ object WikiData {
             keywords = listOf("preset", "préréglage", "prompt", "régression", "migration", "code", "sécurité", "architecture"),
             targetRoute = WikiTargetRoute.AI_ACTIONS,
             targetLabel = "Explorer les presets IA",
+        ),
+        WikiArticle(
+            id = "wiki_voice_tts_stt",
+            category = WikiCategory.CUSTOMIZATION,
+            title = "Voix native Android (TTS / STT) & lecture directe IA",
+            summary = "Dictez vos blocs ou messages au micro et écoutez n'importe quelle réponse IA à voix haute, même hors ligne.",
+            steps = listOf(
+                "Dans Réglages > « Voix & accessibilité vocale », réglez langue, vitesse, tonalité, lecture automatique des réponses Assistant et nettoyage du Markdown.",
+                "Dans l'Éditeur de bloc ou l'Assistant IA, appuyez sur le bouton micro pour dicter en mode continu ou avec envoi automatique, et « Écouter » / « Stop » sur toute réponse IA.",
+                "Dans À propos > « Console diagnostic », utilisez « Tester voix » pour vérifier immédiatement la synthèse vocale Android.",
+            ),
+            keywords = listOf("voix", "tts", "stt", "micro", "dictée", "synthèse vocale", "écouter", "parler"),
+            targetRoute = WikiTargetRoute.SETTINGS,
+            targetLabel = "Régler la voix native",
+        ),
+        WikiArticle(
+            id = "wiki_companion_music",
+            category = WikiCategory.GETTING_STARTED,
+            title = "Compagnon autonome, lanceur d'apps, notifs & lecteur audio",
+            summary = "Un ami actif intégré à tous vos modules : il réagit tout seul, ouvre vos applis ou sites, parle à voix haute, annonce les alertes et joue votre musique ou 4 ambiances zen.",
+            steps = listOf(
+                "Depuis l'accueil ou le menu flottant, touchez la carte Compagnon pour ouvrir l'espace complet (Ami, Musique, Apps, Autonomie).",
+                "Parlez ou écrivez des ordres naturels : « ouvre Spotify », « va sur github.com », « joue focus lo-fi », « piste suivante », « minuteur 15 minutes », « note que... », « lis les notifications », « mode sombre » ou « auto-diagnostic ».",
+                "Dans Musique, importez vos fichiers audio locaux (MP3, FLAC, M4A, OGG) sans aucune permission intrusive ou lancez une ambiance hors ligne (Pluie douce, Focus Lo-Fi, Halo Zen, Nuit étoilée) : le volume baisse automatiquement quand le Compagnon vous parle.",
+                "Dans Autonomie ou Réglages, ajustez sa personnalité (Ami chaleureux, Coach, Calme & zen, Complice tech), la prise de parole spontanée, la reconnexion automatique PrivateLM et les notifications parlées.",
+            ),
+            keywords = listOf("compagnon", "ami", "autonome", "musique", "lecteur", "mp3", "ambiance", "lo-fi", "application", "ouvrir", "notification", "voix", "privatelM"),
+            targetRoute = WikiTargetRoute.COMPANION,
+            targetLabel = "Ouvrir le Compagnon",
         ),
     )
 

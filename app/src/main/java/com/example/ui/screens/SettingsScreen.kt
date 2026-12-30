@@ -35,6 +35,7 @@ import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.DashboardCustomize
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.Face
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Key
@@ -78,6 +79,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.companion.CompanionPersonality
 import com.example.data.model.TextScaleOption
 import com.example.data.model.ThemeMode
 import com.example.data.model.ThemePalette
@@ -109,6 +111,7 @@ fun SettingsScreen(
     onOpenClipboard: () -> Unit = {},
     onOpenWiki: () -> Unit = {},
     onOpenAbout: () -> Unit = {},
+    onOpenCompanion: () -> Unit = {},
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -527,6 +530,70 @@ fun SettingsScreen(
                 onSttAppendModeChange = viewModel::setSttAppendMode,
                 onShowMessage = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
             )
+
+            HorizontalDivider()
+            Text("Compagnon vivant, musique & autonomie", style = MaterialTheme.typography.titleMedium)
+
+            SettingsNavRow(
+                icon = Icons.Outlined.Face,
+                title = "Ouvrir ${state.prefs.companionName} (Ami, Musique, Apps)",
+                subtitle = "${state.prefs.companionPersonality.labelFr} · ${state.prefs.musicTracks.size} piste(s) + 4 ambiances",
+                onClick = onOpenCompanion,
+                testTag = "settings_companion_row",
+            )
+
+            SettingsToggleCard(
+                title = "Compagnon actif à l'accueil",
+                subtitle = "Affiche la carte vivante, les pensées spontanées et le mini-lecteur.",
+                checked = state.prefs.companionEnabled,
+                onCheckedChange = viewModel::setCompanionEnabled,
+            )
+
+            SettingsToggleCard(
+                title = "Prise de parole & réactions spontanées",
+                subtitle = "L'ami observe projets, presse-papiers, heure et réseau pour réagir tout seul.",
+                checked = state.prefs.companionProactiveEnabled,
+                onCheckedChange = viewModel::setCompanionProactiveEnabled,
+            )
+
+            SettingsToggleCard(
+                title = "Parler spontanément à voix haute",
+                subtitle = "Lit ses pensées autonomes avec la voix Android (avec pause naturelle entre annonces).",
+                checked = state.prefs.companionAutoSpeakEnabled,
+                onCheckedChange = viewModel::setCompanionAutoSpeakEnabled,
+            )
+
+            SettingsToggleCard(
+                title = "Micro-actions automatiques",
+                subtitle = "Relance PrivateLM automatiquement et publie des rappels discrets.",
+                checked = state.prefs.companionAutoExecuteEnabled,
+                onCheckedChange = viewModel::setCompanionAutoExecuteEnabled,
+            )
+
+            SettingsToggleCard(
+                title = "Notifications parlées & alertes Compagnon",
+                subtitle = "Annonce batterie faible, minuteur musical et résumés du Compagnon.",
+                checked = state.prefs.companionSpeakNotifications,
+                onCheckedChange = viewModel::setCompanionSpeakNotifications,
+            )
+
+            SettingsToggleCard(
+                title = "Baisser la musique quand il parle",
+                subtitle = "Réduit doucement le volume musical (ducking) pendant la synthèse vocale.",
+                checked = state.prefs.musicAutoDuckOnSpeech,
+                onCheckedChange = viewModel::setMusicAutoDuckOnSpeech,
+            )
+
+            Text("Personnalité du Compagnon", style = MaterialTheme.typography.labelLarge)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                CompanionPersonality.entries.forEach { p ->
+                    FilterChip(
+                        selected = state.prefs.companionPersonality == p,
+                        onClick = { viewModel.setCompanionPersonality(p) },
+                        label = { Text(p.labelFr) },
+                    )
+                }
+            }
 
             HorizontalDivider()
             Text("Paramètres IA", style = MaterialTheme.typography.titleMedium)

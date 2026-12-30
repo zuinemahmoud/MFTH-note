@@ -30,6 +30,7 @@ import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentPaste
+import androidx.compose.material.icons.outlined.Face
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Settings
@@ -68,6 +69,7 @@ fun FloatingQuickMenu(
     onOpenWiki: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenBackgroundBubble: () -> Unit = {},
+    onOpenCompanion: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var expanded by remember { mutableStateOf(false) }
@@ -156,6 +158,10 @@ fun FloatingQuickMenu(
                         color = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                     )
+                    FloatingMenuRow(Icons.Outlined.Face, "Compagnon & musique") {
+                        expanded = false
+                        onOpenCompanion()
+                    }
                     FloatingMenuRow(Icons.Outlined.Home, "Accueil projets") {
                         expanded = false
                         onOpenHome()

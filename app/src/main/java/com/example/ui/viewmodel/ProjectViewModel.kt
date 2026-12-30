@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.AppContainer
 import com.example.data.ai.ActiveStreamHandle
+import com.example.data.ai.AiContextBudgeter
 import com.example.data.ai.AiPrompts
 import com.example.data.ai.ContradictionItem
 import com.example.data.model.AiActionEntity
@@ -28,12 +29,15 @@ import com.example.data.model.UndoSnapshot
 import com.example.data.model.ValidityStatus
 import com.example.data.prefs.UserPrefs
 import com.example.ui.components.AiStreamUiState
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -90,6 +94,7 @@ class ProjectViewModel(
     private val lastUsedContextPreview = MutableStateFlow("")
 
     private var activeHandle: ActiveStreamHandle? = null
+    private var streamJob: Job? = null
     private var assistantHandle: ActiveStreamHandle? = null
     private var assistantJob: Job? = null
     private var lastAiSystemPrompt: String = ""
@@ -181,7 +186,15 @@ class ProjectViewModel(
         val meta: AssistantMeta,
     )
 
-    val uiState: StateFlow<ProjectUiState> = combine(baseData, filterState, extraAiState) { base, fb, ai ->
+    private data class FilteredProjectSnapshot(
+        val base: BaseBundle,
+        val fb: FilterBundle,
+        val filteredBlocks: List<BlockEntity>,
+        val allTags: List<String>,
+        val validSelection: Set<String>,
+    )
+
+    private val filteredProjectFlow = combine(baseData, filterState) { base, fb ->
         val trimmed = fb.q.trim().lowercase()
         val filteredBlocks = base.blocks.filter { b ->
             val matchQuery = trimmed.isEmpty() ||
@@ -197,20 +210,31 @@ class ProjectViewModel(
             matchQuery && matchSend && matchValid && matchProg && matchType && matchTags && matchMod
         }
         val allTags = base.blocks.flatMap { it.tags }.distinct().sorted()
-        ProjectUiState(
-            project = base.project,
-            sections = base.sections,
-            allBlocksUnfiltered = base.blocks,
-            blocks = filteredBlocks,
+        val validIds = base.blocks.mapTo(HashSet(base.blocks.size)) { it.id }
+        FilteredProjectSnapshot(
+            base = base,
+            fb = fb,
+            filteredBlocks = filteredBlocks,
             allTags = allTags,
-            actions = base.actions,
-            searchQuery = fb.q,
-            filter = fb.f,
-            selectedBlockIds = fb.sel.intersect(base.blocks.map { it.id }.toSet()),
-            isOnline = fb.online,
-            activeModelCount = fb.activeModels,
-            prefs = base.prefs,
-            autoMarkSentOnCopy = base.prefs.autoMarkSentOnCopy,
+            validSelection = fb.sel.intersect(validIds),
+        )
+    }.flowOn(Dispatchers.Default).distinctUntilChanged()
+
+    val uiState: StateFlow<ProjectUiState> = combine(filteredProjectFlow, extraAiState) { snap, ai ->
+        ProjectUiState(
+            project = snap.base.project,
+            sections = snap.base.sections,
+            allBlocksUnfiltered = snap.base.blocks,
+            blocks = snap.filteredBlocks,
+            allTags = snap.allTags,
+            actions = snap.base.actions,
+            searchQuery = snap.fb.q,
+            filter = snap.fb.f,
+            selectedBlockIds = snap.validSelection,
+            isOnline = snap.fb.online,
+            activeModelCount = snap.fb.activeModels,
+            prefs = snap.base.prefs,
+            autoMarkSentOnCopy = snap.base.prefs.autoMarkSentOnCopy,
             aiStream = ai.stream,
             isSplitting = ai.split.first,
             splitProposals = ai.split.second,
@@ -482,8 +506,10 @@ class ProjectViewModel(
         skipModelIds: Set<String>,
     ) {
         activeHandle?.cancel()
+        streamJob?.cancel()
         val handle = ActiveStreamHandle()
         activeHandle = handle
+        val throttleMs = if (uiState.value.prefs.batterySaverMode) 110L else 45L
 
         aiStream.value = AiStreamUiState(
             isVisible = true,
@@ -498,19 +524,21 @@ class ProjectViewModel(
             finalPromptLengthLabel = finalLengthLabel,
         )
 
-        viewModelScope.launch {
+        streamJob = viewModelScope.launch {
             val streamBuf = StringBuilder()
             var lastEmitMs = 0L
             fun emitToken(chunk: String) {
+                if (activeHandle !== handle || handle.cancelled) return
                 streamBuf.append(chunk)
                 val now = System.currentTimeMillis()
-                if (now - lastEmitMs >= 45L) {
+                if (now - lastEmitMs >= throttleMs) {
                     lastEmitMs = now
                     val snap = streamBuf.toString()
                     aiStream.update { it.copy(streamedText = snap) }
                 }
             }
             fun resetBuf() {
+                if (activeHandle !== handle) return
                 streamBuf.clear()
                 lastEmitMs = 0L
                 aiStream.update { it.copy(streamedText = "") }
@@ -522,9 +550,11 @@ class ProjectViewModel(
                     sourceText = lastAiSourceTextForChunk!!,
                     extraGuidance = lastAiExtraGuidance,
                     handle = handle,
-                    onStatus = { status -> aiStream.update { it.copy(statusLine = status) } },
+                    onStatus = { status ->
+                        if (activeHandle === handle) aiStream.update { it.copy(statusLine = status) }
+                    },
                     onAttemptChanged = { modelLabel, log ->
-                        aiStream.update { it.copy(statusLine = "Appel : $modelLabel…", attemptLog = log) }
+                        if (activeHandle === handle) aiStream.update { it.copy(statusLine = "Appel : $modelLabel…", attemptLog = log) }
                     },
                     onToken = ::emitToken,
                     onResetPartial = ::resetBuf,
@@ -538,13 +568,14 @@ class ProjectViewModel(
                     skipModelIds = skipModelIds,
                     handle = handle,
                     onAttemptChanged = { modelLabel, log ->
-                        aiStream.update { it.copy(statusLine = "Appel : $modelLabel…", attemptLog = log) }
+                        if (activeHandle === handle) aiStream.update { it.copy(statusLine = "Appel : $modelLabel…", attemptLog = log) }
                     },
                     onToken = ::emitToken,
                     onResetPartial = ::resetBuf,
                 )
             }
 
+            if (activeHandle !== handle) return@launch
             val finalStreamed = if (res.text.isNotBlank()) res.text else streamBuf.toString()
             aiStream.update { cur ->
                 cur.copy(
@@ -564,6 +595,8 @@ class ProjectViewModel(
 
     fun stopAiStream() {
         activeHandle?.cancel()
+        streamJob?.cancel()
+        streamJob = null
         aiStream.update { it.copy(isStreaming = false, statusLine = "Arrêté") }
     }
 
@@ -631,6 +664,8 @@ class ProjectViewModel(
 
     fun dismissAiStream() {
         activeHandle?.cancel()
+        streamJob?.cancel()
+        streamJob = null
         aiStream.value = AiStreamUiState()
     }
 
@@ -787,12 +822,14 @@ class ProjectViewModel(
 
         assistantJob = viewModelScope.launch {
             try {
-                val contextBlocks = state.allBlocksUnfiltered.filter { it.validityStatus != ValidityStatus.INVALID }
-                val rawContext = AiPrompts.formatBlocksForContext(state.sections, contextBlocks, includeIds = true)
-                val contextText = if (rawContext.length > 16_000) {
-                    rawContext.take(16_000) + "\n… [Contexte tronqué pour respecter la limite modèle]"
-                } else rawContext
-                val contextSummary = "${state.sections.size} rubrique(s), ${contextBlocks.size} bloc(s) envoyé(s)"
+                val budgetChars = AiContextBudgeter.budgetCharsFor(state.prefs.aiRoutingMode)
+                val budgeted = AiContextBudgeter.buildAssistantContext(
+                    sections = state.sections,
+                    blocks = state.allBlocksUnfiltered,
+                    maxChars = budgetChars,
+                )
+                val contextText = budgeted.text
+                val contextSummary = "${state.sections.size} rubrique(s), ${budgeted.includedBlocks}/${budgeted.totalCandidateBlocks} bloc(s) envoyé(s)"
                 lastUsedContextPreview.value = contextText
 
                 val promptText = if (isPlanMode) AiPrompts.buildProjectPlanPrompt(cleaned) else cleaned
@@ -974,6 +1011,7 @@ class ProjectViewModel(
 
     override fun onCleared() {
         activeHandle?.cancel()
+        streamJob?.cancel()
         assistantHandle?.cancel()
         assistantJob?.cancel()
         super.onCleared()

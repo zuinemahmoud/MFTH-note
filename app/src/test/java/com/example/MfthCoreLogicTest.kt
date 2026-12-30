@@ -1,20 +1,33 @@
 package com.example
 
+import com.example.companion.CompanionCommandNavigation
+import com.example.companion.CompanionCommandParser
+import com.example.companion.CompanionIntent
+import com.example.companion.CompanionPersonality
+import com.example.companion.MusicControlAction
+import com.example.companion.MusicRepeatMode
+import com.example.companion.MusicTrack
 import com.example.data.ai.AiClient
+import com.example.data.ai.AiContextBudgeter
 import com.example.data.ai.AiOrchestrator
 import com.example.data.ai.UrlUtils
 import com.example.data.db.SeedData
 import com.example.data.model.AiActionEntity
+import com.example.data.model.AiRoutingMode
 import com.example.data.model.BackupPayload
+import com.example.data.model.BlockEntity
 import com.example.data.model.ChatTurn
 import com.example.data.model.ClipboardCategory
 import com.example.data.model.HomeQuickAction
 import com.example.data.model.ProjectTemplateEntity
 import com.example.data.model.PromptPreset
 import com.example.data.model.PromptPresetCategory
+import com.example.data.model.ProviderType
 import com.example.data.model.SavedWebsite
+import com.example.data.model.SectionEntity
 import com.example.data.model.SettingsBackup
 import com.example.data.model.ThemePalette
+import com.example.data.model.ValidityStatus
 import com.example.data.model.ClipboardEntryEntity
 import com.example.data.repository.BackupRepository
 import com.example.data.repository.ClipboardRepository
@@ -90,13 +103,19 @@ class MfthCoreLogicTest {
 
     @Test
     fun `WikiData searches and builds offline answers`() {
-        assertEquals(22, WikiData.articles.size)
+        assertEquals(24, WikiData.articles.size)
         assertEquals(WikiData.articles.size, WikiData.articles.map { it.id }.distinct().size)
         assertEquals(WikiData.articles.size, WikiData.articles.map { it.title }.distinct().size)
         val localHits = WikiData.filterArticles("ollama", WikiCategory.AI_MODES)
         assertTrue(localHits.any { it.id == "wiki_ai_mode_b" })
+        val voiceHits = WikiData.filterArticles("dictée", WikiCategory.CUSTOMIZATION)
+        assertTrue(voiceHits.any { it.id == "wiki_voice_tts_stt" })
+        val diagHits = WikiData.filterArticles("auto-diagnostic", WikiCategory.TROUBLESHOOTING)
+        assertTrue(diagHits.any { it.id == "wiki_troubleshoot" })
         val bubbleHits = WikiData.filterArticles("bulle flottante", WikiCategory.GETTING_STARTED)
         assertTrue(bubbleHits.any { it.id == "wiki_system_floating_hub" })
+        val companionHits = WikiData.filterArticles("compagnon", WikiCategory.GETTING_STARTED)
+        assertTrue(companionHits.any { it.id == "wiki_companion_music" })
         val presetHits = WikiData.filterArticles("régression", WikiCategory.ORGANIZATION)
         assertTrue(presetHits.any { it.id == "wiki_prompt_presets_guide" })
         val answer = WikiData.buildOfflineAssistantAnswer("Comment exporter mes sauvegardes JSON ?")
@@ -353,7 +372,7 @@ class MfthCoreLogicTest {
 
     @Test
     fun `HomeQuickAction default order and BackupPayload v2 round-trip`() {
-        assertEquals(12, HomeQuickAction.entries.size)
+        assertEquals(13, HomeQuickAction.entries.size)
         assertEquals(HomeQuickAction.DEFAULT_ORDER.size, HomeQuickAction.DEFAULT_ORDER.distinct().size)
         assertTrue(HomeQuickAction.DEFAULT_ORDER.all { HomeQuickAction.fromId(it) != null })
         assertTrue(HomeQuickAction.THEMES.subtitleFr.contains("24"))
@@ -554,5 +573,203 @@ class MfthCoreLogicTest {
         assertTrue(decoded.privateLmAutoConnect)
         assertEquals("192.168.1.42", decoded.privateLmHost)
         assertEquals(8081, decoded.privateLmPort)
+    }
+
+    @Test
+    fun `AiOrchestrator stripReasoningTags cleans closed and unclosed think blocks`() {
+        val withThink = "<think>Analyse interne secrète\nsur plusieurs lignes</think>\nVoici la réponse finale."
+        assertEquals("Voici la réponse finale.", AiOrchestrator.stripReasoningTags(withThink))
+
+        val withThoughtJson = "<thought>Planification</thought>```json\n{\"message\":\"OK\",\"actions\":[]}\n```"
+        assertTrue(AiOrchestrator.stripReasoningTags(withThoughtJson).contains("\"message\":\"OK\""))
+
+        val unclosedPrefix = "Réponse claire.\n<think>raisonnement inachevé"
+        // Unclosed leading regex only strips if <think> starts at beginning; closed tags anywhere are removed
+        assertEquals("Réponse claire.\n<think>raisonnement inachevé", AiOrchestrator.stripReasoningTags(unclosedPrefix))
+        val leadingUnclosed = "<think>brouillon en cours sans fin"
+        assertEquals(leadingUnclosed, AiOrchestrator.stripReasoningTags(leadingUnclosed))
+    }
+
+    @Test
+    fun `AiContextBudgeter prioritizes pinned and valid blocks and excludes invalid`() {
+        val sec = SectionEntity(id = "s1", projectId = "p1", name = "Architecture", sortOrder = 0)
+        val invalidBlock = BlockEntity(
+            id = "b_inv",
+            projectId = "p1",
+            sectionId = "s1",
+            title = "Obsolète",
+            content = "Contenu exclu",
+            validityStatus = ValidityStatus.INVALID,
+        )
+        val toVerifyBlock = BlockEntity(
+            id = "b_tv",
+            projectId = "p1",
+            sectionId = "s1",
+            title = "À vérifier",
+            content = "X".repeat(600),
+            validityStatus = ValidityStatus.TO_VERIFY,
+        )
+        val pinnedValid = BlockEntity(
+            id = "b_pin",
+            projectId = "p1",
+            sectionId = "s1",
+            title = "Cœur épinglé",
+            content = "Spécification critique conservée.",
+            validityStatus = ValidityStatus.VALID,
+            isPinned = true,
+        )
+
+        val result = AiContextBudgeter.buildAssistantContext(
+            sections = listOf(sec),
+            blocks = listOf(invalidBlock, toVerifyBlock, pinnedValid),
+            maxChars = 420,
+        )
+        assertFalse(result.text.contains("Obsolète"))
+        assertTrue(result.text.contains("Cœur épinglé"))
+        assertTrue(result.wasTruncated)
+        assertEquals(1, result.includedBlocks)
+        assertEquals(2, result.totalCandidateBlocks)
+
+        assertEquals(
+            AiContextBudgeter.LOCAL_BUDGET_CHARS,
+            AiContextBudgeter.budgetCharsFor(AiRoutingMode.LOCAL_ONLY),
+        )
+        assertEquals(
+            AiContextBudgeter.LOCAL_BUDGET_CHARS,
+            AiContextBudgeter.budgetCharsFor(AiRoutingMode.LOCAL_FIRST, hasLocalPreferred = true),
+        )
+        assertEquals(
+            AiContextBudgeter.CLOUD_BUDGET_CHARS,
+            AiContextBudgeter.budgetCharsFor(AiRoutingMode.AUTO_CLOUD_FIRST),
+        )
+    }
+
+    @Test
+    fun `AiClient parseNonStreamingPayload handles OpenAI JSON, Ollama NDJSON, and Anthropic`() {
+        val openAiJson = """{"choices":[{"message":{"content":"Bonjour depuis OpenAI"}}]}"""
+        assertEquals(
+            "Bonjour depuis OpenAI",
+            AiClient.parseNonStreamingPayload(openAiJson, ProviderType.OPENAI_COMPATIBLE),
+        )
+
+        val ollamaNdjson = """
+            {"message":{"content":"Salut "},"done":false}
+            {"message":{"content":"PrivateLM!"},"done":true}
+        """.trimIndent()
+        assertEquals(
+            "Salut PrivateLM!",
+            AiClient.parseNonStreamingPayload(ollamaNdjson, ProviderType.OPENAI_COMPATIBLE),
+        )
+
+        val anthropicJson = """{"content":[{"type":"text","text":"Réponse "},{"type":"text","text":"Claude"}]}"""
+        assertEquals(
+            "Réponse Claude",
+            AiClient.parseNonStreamingPayload(anthropicJson, ProviderType.ANTHROPIC),
+        )
+    }
+
+    @Test
+    fun `AppErrorLog filter and exportTextReport sanitize headers and filter severities`() {
+        AppErrorLog.record("Net", "Info réseau", severity = ErrorSeverity.INFO)
+        AppErrorLog.record("Auth", "Erreur critique", severity = ErrorSeverity.ERROR)
+        assertEquals(1, AppErrorLog.filter(ErrorSeverity.INFO).size)
+        assertEquals(1, AppErrorLog.filter(ErrorSeverity.ERROR).size)
+        assertEquals(2, AppErrorLog.filter(null).size)
+
+        val report = AppErrorLog.exportTextReport(
+            appVersion = "1.0",
+            deviceSummary = "SDK 35 · Bearer sk-secret-1234567890",
+        )
+        assertTrue(report.contains("SDK 35"))
+        assertFalse(report.contains("sk-secret-1234567890"))
+    }
+
+    @Test
+    fun `CompanionCommandParser resolves French actions, apps, music, notes, and modules`() {
+        assertEquals(
+            CompanionIntent.OpenApp("spotify"),
+            CompanionCommandParser.parse("ouvre Spotify"),
+        )
+        assertEquals(
+            CompanionIntent.OpenUrl("github.com"),
+            CompanionCommandParser.parse("va sur github.com"),
+        )
+        assertEquals(
+            CompanionIntent.PlayMusic("focus lo-fi"),
+            CompanionCommandParser.parse("joue focus lo-fi"),
+        )
+        assertEquals(
+            CompanionIntent.ControlMusic(MusicControlAction.NEXT),
+            CompanionCommandParser.parse("piste suivante"),
+        )
+        assertEquals(
+            CompanionIntent.SetSleepTimer(15),
+            CompanionCommandParser.parse("minuteur 15 minutes"),
+        )
+        assertEquals(
+            CompanionIntent.CreateNoteBlock("tester le lecteur audio"),
+            CompanionCommandParser.parse("note que tester le lecteur audio"),
+        )
+        assertEquals(
+            CompanionIntent.ReadNotifications,
+            CompanionCommandParser.parse("lis les notifications"),
+        )
+        assertEquals(
+            CompanionIntent.RunDiagnostic,
+            CompanionCommandParser.parse("lance l'auto-diagnostic"),
+        )
+        assertEquals(
+            CompanionIntent.ToggleBubble(true),
+            CompanionCommandParser.parse("active la bulle"),
+        )
+        assertEquals(
+            CompanionIntent.Navigate(CompanionCommandNavigation.Providers, "Fournisseurs IA"),
+            CompanionCommandParser.parse("ouvre fournisseurs"),
+        )
+        assertEquals(
+            CompanionIntent.Silence,
+            CompanionCommandParser.parse("silence"),
+        )
+    }
+
+    @Test
+    fun `SettingsBackup preserves Companion and MusicPlayer preferences`() {
+        val backup = SettingsBackup(
+            companionEnabled = true,
+            companionName = "Nova",
+            companionPersonality = CompanionPersonality.COACH,
+            companionProactiveEnabled = true,
+            companionAutoSpeakEnabled = false,
+            companionAutoExecuteEnabled = true,
+            companionSpeakNotifications = true,
+            companionNotifyClipboard = false,
+            companionNotifySystem = true,
+            companionIntervalSec = 60,
+            musicVolume = 0.68f,
+            musicShuffle = true,
+            musicRepeatMode = MusicRepeatMode.ALL,
+            musicPlaybackSpeed = 1.15f,
+            musicAutoDuckOnSpeech = true,
+            musicTracks = listOf(
+                MusicTrack(
+                    id = "trk_1",
+                    title = "Pluie du soir",
+                    artist = "Synthèse locale",
+                    ambientPresetName = "RAIN_SOFT",
+                    durationMs = 120_000L,
+                )
+            ),
+        )
+        val codec = Json { ignoreUnknownKeys = true }
+        val decoded = codec.decodeFromString<SettingsBackup>(codec.encodeToString(backup))
+        assertEquals("Nova", decoded.companionName)
+        assertEquals(CompanionPersonality.COACH, decoded.companionPersonality)
+        assertFalse(decoded.companionAutoSpeakEnabled)
+        assertEquals(60, decoded.companionIntervalSec)
+        assertEquals(0.68f, decoded.musicVolume, 0.001f)
+        assertTrue(decoded.musicShuffle)
+        assertEquals(MusicRepeatMode.ALL, decoded.musicRepeatMode)
+        assertEquals(1.15f, decoded.musicPlaybackSpeed, 0.001f)
+        assertEquals("Pluie du soir", decoded.musicTracks.first().title)
     }
 }

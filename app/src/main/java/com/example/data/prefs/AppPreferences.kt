@@ -9,6 +9,9 @@ import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.companion.CompanionPersonality
+import com.example.companion.MusicRepeatMode
+import com.example.companion.MusicTrack
 import com.example.data.model.AiActionSlot
 import com.example.data.model.AiRoutingMode
 import com.example.data.model.HomeQuickAction
@@ -86,6 +89,22 @@ data class UserPrefs(
     val privateLmAutoConnect: Boolean = true,
     val privateLmHost: String = "127.0.0.1",
     val privateLmPort: Int = 8080,
+    val companionEnabled: Boolean = true,
+    val companionName: String = "Atlas",
+    val companionPersonality: CompanionPersonality = CompanionPersonality.WARM_FRIEND,
+    val companionProactiveEnabled: Boolean = true,
+    val companionAutoSpeakEnabled: Boolean = true,
+    val companionAutoExecuteEnabled: Boolean = true,
+    val companionSpeakNotifications: Boolean = true,
+    val companionNotifyClipboard: Boolean = true,
+    val companionNotifySystem: Boolean = true,
+    val companionIntervalSec: Int = 45,
+    val musicVolume: Float = 0.85f,
+    val musicShuffle: Boolean = false,
+    val musicRepeatMode: MusicRepeatMode = MusicRepeatMode.ALL,
+    val musicPlaybackSpeed: Float = 1.0f,
+    val musicAutoDuckOnSpeech: Boolean = true,
+    val musicTracks: List<MusicTrack> = emptyList(),
 )
 
 class AppPreferences(
@@ -145,6 +164,22 @@ class AppPreferences(
         val PRIVATELM_AUTO = booleanPreferencesKey("privatelm_auto_connect")
         val PRIVATELM_HOST = stringPreferencesKey("privatelm_host")
         val PRIVATELM_PORT = intPreferencesKey("privatelm_port")
+        val COMPANION_ENABLED = booleanPreferencesKey("companion_enabled")
+        val COMPANION_NAME = stringPreferencesKey("companion_name")
+        val COMPANION_PERSONALITY = stringPreferencesKey("companion_personality")
+        val COMPANION_PROACTIVE = booleanPreferencesKey("companion_proactive")
+        val COMPANION_AUTO_SPEAK = booleanPreferencesKey("companion_auto_speak")
+        val COMPANION_AUTO_EXECUTE = booleanPreferencesKey("companion_auto_execute")
+        val COMPANION_SPEAK_NOTIFS = booleanPreferencesKey("companion_speak_notifs")
+        val COMPANION_NOTIFY_CLIP = booleanPreferencesKey("companion_notify_clip")
+        val COMPANION_NOTIFY_SYS = booleanPreferencesKey("companion_notify_sys")
+        val COMPANION_INTERVAL_SEC = intPreferencesKey("companion_interval_sec")
+        val MUSIC_VOLUME = floatPreferencesKey("music_volume")
+        val MUSIC_SHUFFLE = booleanPreferencesKey("music_shuffle")
+        val MUSIC_REPEAT = stringPreferencesKey("music_repeat_mode")
+        val MUSIC_SPEED = floatPreferencesKey("music_playback_speed")
+        val MUSIC_AUTO_DUCK = booleanPreferencesKey("music_auto_duck_on_speech")
+        val MUSIC_TRACKS = stringPreferencesKey("music_tracks_json")
     }
 
     val prefsFlow: Flow<UserPrefs> = context.dataStore.data.map { prefs ->
@@ -198,6 +233,16 @@ class AppPreferences(
             if (raw.isBlank()) emptyList()
             else runCatching { json.decodeFromString<List<String>>(raw) }.getOrDefault(emptyList())
         }
+        val companionPersonality = prefs[Keys.COMPANION_PERSONALITY]?.let { name ->
+            CompanionPersonality.entries.firstOrNull { it.name == name }
+        } ?: CompanionPersonality.WARM_FRIEND
+        val musicRepeatMode = prefs[Keys.MUSIC_REPEAT]?.let { name ->
+            MusicRepeatMode.entries.firstOrNull { it.name == name }
+        } ?: MusicRepeatMode.ALL
+        val musicTracks = prefs[Keys.MUSIC_TRACKS].orEmpty().let { raw ->
+            if (raw.isBlank()) emptyList()
+            else runCatching { json.decodeFromString<List<MusicTrack>>(raw) }.getOrDefault(emptyList())
+        }
 
         UserPrefs(
             themeMode = theme,
@@ -250,6 +295,22 @@ class AppPreferences(
             privateLmAutoConnect = prefs[Keys.PRIVATELM_AUTO] ?: true,
             privateLmHost = (prefs[Keys.PRIVATELM_HOST] ?: "127.0.0.1").ifBlank { "127.0.0.1" },
             privateLmPort = (prefs[Keys.PRIVATELM_PORT] ?: 8080).coerceIn(1, 65535),
+            companionEnabled = prefs[Keys.COMPANION_ENABLED] ?: true,
+            companionName = (prefs[Keys.COMPANION_NAME] ?: "Atlas").ifBlank { "Atlas" },
+            companionPersonality = companionPersonality,
+            companionProactiveEnabled = prefs[Keys.COMPANION_PROACTIVE] ?: true,
+            companionAutoSpeakEnabled = prefs[Keys.COMPANION_AUTO_SPEAK] ?: true,
+            companionAutoExecuteEnabled = prefs[Keys.COMPANION_AUTO_EXECUTE] ?: true,
+            companionSpeakNotifications = prefs[Keys.COMPANION_SPEAK_NOTIFS] ?: true,
+            companionNotifyClipboard = prefs[Keys.COMPANION_NOTIFY_CLIP] ?: true,
+            companionNotifySystem = prefs[Keys.COMPANION_NOTIFY_SYS] ?: true,
+            companionIntervalSec = (prefs[Keys.COMPANION_INTERVAL_SEC] ?: 45).coerceIn(15, 300),
+            musicVolume = (prefs[Keys.MUSIC_VOLUME] ?: 0.85f).coerceIn(0f, 1f),
+            musicShuffle = prefs[Keys.MUSIC_SHUFFLE] ?: false,
+            musicRepeatMode = musicRepeatMode,
+            musicPlaybackSpeed = (prefs[Keys.MUSIC_SPEED] ?: 1.0f).coerceIn(0.5f, 1.75f),
+            musicAutoDuckOnSpeech = prefs[Keys.MUSIC_AUTO_DUCK] ?: true,
+            musicTracks = musicTracks,
         )
     }
         .flowOn(Dispatchers.Default)
@@ -581,6 +642,71 @@ class AppPreferences(
         }
     }
 
+    suspend fun setCompanionEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.COMPANION_ENABLED] = enabled }
+    }
+
+    suspend fun setCompanionName(name: String) {
+        val clean = name.trim().take(24).ifBlank { "Atlas" }
+        context.dataStore.edit { it[Keys.COMPANION_NAME] = clean }
+    }
+
+    suspend fun setCompanionPersonality(personality: CompanionPersonality) {
+        context.dataStore.edit { it[Keys.COMPANION_PERSONALITY] = personality.name }
+    }
+
+    suspend fun setCompanionProactiveEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.COMPANION_PROACTIVE] = enabled }
+    }
+
+    suspend fun setCompanionAutoSpeakEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.COMPANION_AUTO_SPEAK] = enabled }
+    }
+
+    suspend fun setCompanionAutoExecuteEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.COMPANION_AUTO_EXECUTE] = enabled }
+    }
+
+    suspend fun setCompanionSpeakNotifications(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.COMPANION_SPEAK_NOTIFS] = enabled }
+    }
+
+    suspend fun setCompanionNotifyClipboard(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.COMPANION_NOTIFY_CLIP] = enabled }
+    }
+
+    suspend fun setCompanionNotifySystem(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.COMPANION_NOTIFY_SYS] = enabled }
+    }
+
+    suspend fun setCompanionIntervalSec(seconds: Int) {
+        context.dataStore.edit { it[Keys.COMPANION_INTERVAL_SEC] = seconds.coerceIn(15, 300) }
+    }
+
+    suspend fun setMusicVolume(volume: Float) {
+        context.dataStore.edit { it[Keys.MUSIC_VOLUME] = volume.coerceIn(0f, 1f) }
+    }
+
+    suspend fun setMusicShuffle(shuffle: Boolean) {
+        context.dataStore.edit { it[Keys.MUSIC_SHUFFLE] = shuffle }
+    }
+
+    suspend fun setMusicRepeatMode(mode: MusicRepeatMode) {
+        context.dataStore.edit { it[Keys.MUSIC_REPEAT] = mode.name }
+    }
+
+    suspend fun setMusicPlaybackSpeed(speed: Float) {
+        context.dataStore.edit { it[Keys.MUSIC_SPEED] = speed.coerceIn(0.5f, 1.75f) }
+    }
+
+    suspend fun setMusicAutoDuckOnSpeech(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.MUSIC_AUTO_DUCK] = enabled }
+    }
+
+    suspend fun setMusicTracks(tracks: List<MusicTrack>) {
+        context.dataStore.edit { it[Keys.MUSIC_TRACKS] = json.encodeToString(tracks.take(200)) }
+    }
+
     suspend fun exportUserPromptPresets(): List<PromptPreset> = prefsFlow.first().userPromptPresets
 
     suspend fun exportSettingsBackup(): SettingsBackup {
@@ -632,6 +758,22 @@ class AppPreferences(
             privateLmAutoConnect = cur.privateLmAutoConnect,
             privateLmHost = cur.privateLmHost,
             privateLmPort = cur.privateLmPort,
+            companionEnabled = cur.companionEnabled,
+            companionName = cur.companionName,
+            companionPersonality = cur.companionPersonality,
+            companionProactiveEnabled = cur.companionProactiveEnabled,
+            companionAutoSpeakEnabled = cur.companionAutoSpeakEnabled,
+            companionAutoExecuteEnabled = cur.companionAutoExecuteEnabled,
+            companionSpeakNotifications = cur.companionSpeakNotifications,
+            companionNotifyClipboard = cur.companionNotifyClipboard,
+            companionNotifySystem = cur.companionNotifySystem,
+            companionIntervalSec = cur.companionIntervalSec,
+            musicVolume = cur.musicVolume,
+            musicShuffle = cur.musicShuffle,
+            musicRepeatMode = cur.musicRepeatMode,
+            musicPlaybackSpeed = cur.musicPlaybackSpeed,
+            musicAutoDuckOnSpeech = cur.musicAutoDuckOnSpeech,
+            musicTracks = cur.musicTracks,
         )
     }
 
@@ -702,6 +844,24 @@ class AppPreferences(
             prefs[Keys.PRIVATELM_AUTO] = backup.privateLmAutoConnect
             prefs[Keys.PRIVATELM_HOST] = backup.privateLmHost.trim().ifBlank { "127.0.0.1" }
             prefs[Keys.PRIVATELM_PORT] = backup.privateLmPort.coerceIn(1, 65535)
+            prefs[Keys.COMPANION_ENABLED] = backup.companionEnabled
+            prefs[Keys.COMPANION_NAME] = backup.companionName.trim().take(24).ifBlank { "Atlas" }
+            prefs[Keys.COMPANION_PERSONALITY] = backup.companionPersonality.name
+            prefs[Keys.COMPANION_PROACTIVE] = backup.companionProactiveEnabled
+            prefs[Keys.COMPANION_AUTO_SPEAK] = backup.companionAutoSpeakEnabled
+            prefs[Keys.COMPANION_AUTO_EXECUTE] = backup.companionAutoExecuteEnabled
+            prefs[Keys.COMPANION_SPEAK_NOTIFS] = backup.companionSpeakNotifications
+            prefs[Keys.COMPANION_NOTIFY_CLIP] = backup.companionNotifyClipboard
+            prefs[Keys.COMPANION_NOTIFY_SYS] = backup.companionNotifySystem
+            prefs[Keys.COMPANION_INTERVAL_SEC] = backup.companionIntervalSec.coerceIn(15, 300)
+            prefs[Keys.MUSIC_VOLUME] = backup.musicVolume.coerceIn(0f, 1f)
+            prefs[Keys.MUSIC_SHUFFLE] = backup.musicShuffle
+            prefs[Keys.MUSIC_REPEAT] = backup.musicRepeatMode.name
+            prefs[Keys.MUSIC_SPEED] = backup.musicPlaybackSpeed.coerceIn(0.5f, 1.75f)
+            prefs[Keys.MUSIC_AUTO_DUCK] = backup.musicAutoDuckOnSpeech
+            if (backup.musicTracks.isNotEmpty()) {
+                prefs[Keys.MUSIC_TRACKS] = json.encodeToString(backup.musicTracks.take(200))
+            }
             if (backup.recentAppPackages.isNotEmpty()) {
                 prefs[Keys.RECENT_APP_PACKAGES] = json.encodeToString(backup.recentAppPackages.distinct().take(12))
             }

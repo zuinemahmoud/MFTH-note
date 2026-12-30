@@ -381,7 +381,8 @@ class AiOrchestrator(
     }
 
     fun parseAssistantReply(rawText: String): AssistantStructuredReply {
-        val candidate = extractJsonObject(rawText)
+        val cleanedDisplay = stripReasoningTags(rawText)
+        val candidate = extractJsonObject(cleanedDisplay)
         val parsed = runCatching {
             json.decodeFromString<AssistantStructuredReply>(candidate)
         }.getOrNull()
@@ -391,8 +392,8 @@ class AiOrchestrator(
             }
             return parsed.copy(actions = withIds)
         }
-        // Si le JSON est illisible : afficher le texte brut proprement
-        return AssistantStructuredReply(message = rawText.trim(), actions = emptyList())
+        // Si le JSON est illisible : afficher le texte nettoyé sans blocs <think>
+        return AssistantStructuredReply(message = cleanedDisplay.ifBlank { rawText.trim() }, actions = emptyList())
     }
 
     private fun splitOnBoundaries(text: String, maxLen: Int): List<String> {
@@ -416,7 +417,7 @@ class AiOrchestrator(
     }
 
     private fun extractJsonObject(raw: String): String {
-        val trimmed = raw.trim()
+        val trimmed = stripReasoningTags(raw)
         val fenceRegex = Regex("```(?:json)?\\s*(\\{[\\s\\S]*\\})\\s*```", RegexOption.IGNORE_CASE)
         fenceRegex.find(trimmed)?.groupValues?.getOrNull(1)?.let { return it.trim() }
         val start = trimmed.indexOf('{')
@@ -428,7 +429,7 @@ class AiOrchestrator(
     }
 
     private fun extractJsonArray(raw: String): String? {
-        val trimmed = raw.trim()
+        val trimmed = stripReasoningTags(raw)
         val fenceRegex = Regex("```(?:json)?\\s*(\\[[\\s\\S]*\\])\\s*```", RegexOption.IGNORE_CASE)
         fenceRegex.find(trimmed)?.groupValues?.getOrNull(1)?.let { return it.trim() }
         val start = trimmed.indexOf('[')
@@ -440,6 +441,15 @@ class AiOrchestrator(
     }
 
     companion object {
+        private val CLOSED_THINK_REGEX = Regex("<(?:think|thought)>[\\s\\S]*?</(?:think|thought)>", RegexOption.IGNORE_CASE)
+        private val UNCLOSED_THINK_REGEX = Regex("^\\s*<(?:think|thought)>[\\s\\S]*$", RegexOption.IGNORE_CASE)
+
+        /** Supprime les balises internes <think>/<thought> émises par certains modèles locaux (DeepSeek/Qwen/PrivateLM). */
+        fun stripReasoningTags(raw: String): String {
+            val withoutClosed = CLOSED_THINK_REGEX.replace(raw, "").trim()
+            if (withoutClosed.isEmpty()) return raw.trim()
+            return UNCLOSED_THINK_REGEX.replace(withoutClosed, "").trim().ifEmpty { withoutClosed }
+        }
         /** Garde les échanges les plus récents dans une limite de caractères pour respecter la fenêtre de contexte. */
         fun trimHistoryToBudget(turns: List<ChatTurn>, maxChars: Int = 6000, maxTurns: Int = 10): List<ChatTurn> {
             if (turns.isEmpty() || maxChars <= 0 || maxTurns <= 0) return emptyList()

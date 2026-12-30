@@ -1163,6 +1163,7 @@ fun ProjectScreen(
         onRetryNext = { viewModel.retryAiStream(skipLastModel = true) },
         onRetrySame = { viewModel.retryAiStream(skipLastModel = false) },
         onOpenProviders = onOpenProviders,
+        ttsPrefs = state.prefs,
         onDismiss = viewModel::dismissAiStream,
     )
 }

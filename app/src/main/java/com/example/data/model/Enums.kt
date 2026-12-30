@@ -147,6 +147,7 @@ enum class HomeQuickAction(
     val labelFr: String,
     val subtitleFr: String,
 ) {
+    COMPANION("companion", "Compagnon", "Ami actif, musique & commandes"),
     QUICK_PASTE("quick_paste", "Coller ici", "Créer un bloc depuis le presse-papiers"),
     NEW_PROJECT("new_project", "Nouveau projet", "Créer depuis un modèle"),
     CLIPBOARD("clipboard", "Presse-papiers", "Extraits capturés et classés"),
@@ -162,6 +163,7 @@ enum class HomeQuickAction(
 
     companion object {
         val DEFAULT_ORDER: List<String> = listOf(
+            COMPANION.id,
             QUICK_PASTE.id,
             CLIPBOARD.id,
             SMART_POPUP.id,

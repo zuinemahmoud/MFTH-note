@@ -11,10 +11,13 @@ import com.example.data.model.ProjectTemplateEntity
 import com.example.data.model.ThemeMode
 import com.example.data.model.ThemePalette
 import com.example.data.prefs.UserPrefs
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -94,7 +97,9 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
             clipboardCount = meta.clipboardCount,
             isLoaded = true,
         )
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), HomeUiState())
+    }.flowOn(Dispatchers.Default)
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), HomeUiState())
 
     fun onSearchChange(q: String) { searchQuery.value = q }
     fun toggleShowArchived() { showArchived.value = !showArchived.value }

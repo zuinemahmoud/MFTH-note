@@ -58,6 +58,25 @@ class AppContainer(application: Application) {
     val ttsController = NativeTtsController(application)
     val sttController = NativeSttController(application)
     val networkMonitor = com.example.util.NetworkMonitor(application)
+    val musicPlayer = com.example.companion.MusicPlayerController(
+        context = application,
+        prefs = prefs,
+        scope = appScope,
+    )
+    val companionNotificationHelper = com.example.companion.CompanionNotificationHelper(application)
+    val companionEngine = com.example.companion.CompanionEngine(
+        context = application,
+        prefs = prefs,
+        plannerRepository = plannerRepository,
+        clipboardMonitor = clipboardMonitor,
+        networkMonitor = networkMonitor,
+        privateLmAutoConnector = privateLmAutoConnector,
+        aiOrchestrator = aiOrchestrator,
+        ttsController = ttsController,
+        musicPlayer = musicPlayer,
+        notificationHelper = companionNotificationHelper,
+        scope = appScope,
+    )
 
     init {
         appScope.launch {
@@ -98,5 +117,7 @@ class MfthApplication : Application() {
         AppWindowHelper.clearMemoryCaches()
         container.sttController.stopListening()
         container.ttsController.release()
+        container.musicPlayer.release()
+        container.companionEngine.shutdown()
     }
 }

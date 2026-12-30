@@ -80,6 +80,11 @@ object AppErrorLog {
         }
     }
 
+    fun filter(severity: ErrorSeverity?): List<AppErrorEntry> {
+        val snapshot = synchronized(lock) { entriesList.toList() }
+        return if (severity == null) snapshot else snapshot.filter { it.severity == severity }
+    }
+
     fun clear() {
         synchronized(lock) {
             entriesList.clear()
@@ -87,12 +92,15 @@ object AppErrorLog {
         }
     }
 
-    fun exportTextReport(appVersion: String): String {
+    fun exportTextReport(appVersion: String, deviceSummary: String = ""): String {
         val snapshot = synchronized(lock) { entriesList.toList() }
         val fmt = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.FRANCE)
         return buildString {
             appendLine("=== Journal technique MFTH Planner ($appVersion) ===")
             appendLine("Généré le : ${fmt.format(Date())}")
+            if (deviceSummary.isNotBlank()) {
+                appendLine(sanitizeSecrets(deviceSummary.trim()))
+            }
             appendLine("Entrées : ${snapshot.size}")
             appendLine()
             if (snapshot.isEmpty()) {
