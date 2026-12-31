@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.AppContainer
 import com.example.data.ai.ActiveStreamHandle
+import com.example.data.i18n.label
 import com.example.data.model.AiActionSlot
 import com.example.data.wiki.WikiArticle
 import com.example.data.wiki.WikiCategory
@@ -13,6 +14,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -70,10 +72,11 @@ class WikiViewModel(private val container: AppContainer) : ViewModel() {
         container.aiSettingsRepository.models,
         container.prefs.prefsFlow,
     ) { q, cat, ask, models, prefs ->
+        val lang = prefs.appLanguage.resolve()
         WikiUiState(
             searchQuery = q,
             selectedCategory = cat,
-            articles = WikiData.filterArticles(q, cat),
+            articles = WikiData.filterArticles(q, cat, lang),
             question = ask.q,
             aiAnswer = ask.ans,
             aiModelLabel = ask.model,
@@ -81,7 +84,7 @@ class WikiViewModel(private val container: AppContainer) : ViewModel() {
             aiError = ask.err,
             isUsedOfflineFallback = ask.offlineFallback,
             activeModelCount = models.count { it.isEnabled },
-            routingLabel = prefs.aiRoutingMode.labelFr,
+            routingLabel = prefs.aiRoutingMode.label(lang),
             vibrateOnCopy = prefs.vibrateOnCopy,
             soundFeedbackEnabled = prefs.soundFeedbackEnabled,
         )
@@ -114,9 +117,10 @@ class WikiViewModel(private val container: AppContainer) : ViewModel() {
         isUsedOfflineFallback.value = false
 
         askJob = viewModelScope.launch {
+            val lang = container.prefs.prefsFlow.first().appLanguage.resolve()
             val res = container.aiOrchestrator.runWithFallback(
                 slot = AiActionSlot.FAST,
-                systemPrompt = WikiData.buildWikiContextForAi(),
+                systemPrompt = WikiData.buildWikiContextForAi(lang),
                 userPrompt = rawQ,
                 maxTokens = 1024,
                 handle = handle,
@@ -127,7 +131,11 @@ class WikiViewModel(private val container: AppContainer) : ViewModel() {
             isAsking.value = false
             if (res.cancelled) {
                 if (aiAnswer.value.isBlank()) {
-                    aiError.value = "Requête annulée."
+                    aiError.value = when (lang) {
+                        com.example.data.model.AppLanguage.EN -> "Request cancelled."
+                        com.example.data.model.AppLanguage.AR -> "تم إلغاء الطلب."
+                        else -> "Requête annulée."
+                    }
                 }
                 return@launch
             }
@@ -139,7 +147,7 @@ class WikiViewModel(private val container: AppContainer) : ViewModel() {
                 // Bascule propre hors ligne : réponse instantanée par index local
                 isUsedOfflineFallback.value = true
                 aiError.value = res.errorFr
-                aiAnswer.value = WikiData.buildOfflineAssistantAnswer(rawQ)
+                aiAnswer.value = WikiData.buildOfflineAssistantAnswer(rawQ, lang)
             }
         }
     }

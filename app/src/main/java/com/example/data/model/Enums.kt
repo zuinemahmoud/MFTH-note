@@ -1,6 +1,37 @@
 package com.example.data.model
 
 import kotlinx.serialization.Serializable
+import java.util.Locale
+
+@Serializable
+enum class AppLanguage(
+    val tag: String,
+    val nativeLabel: String,
+    val isRtl: Boolean,
+) {
+    SYSTEM("", "Auto (Système)", false),
+    FR("fr", "Français", false),
+    EN("en", "English", false),
+    AR("ar", "العربية", true);
+
+    fun resolve(systemLanguage: String = Locale.getDefault().language): AppLanguage = when (this) {
+        SYSTEM -> when (systemLanguage.lowercase()) {
+            "ar" -> AR
+            "en" -> EN
+            else -> FR
+        }
+        else -> this
+    }
+
+    companion object {
+        fun fromTag(tag: String?): AppLanguage = when (tag?.lowercase()?.take(2)) {
+            "ar" -> AR
+            "en" -> EN
+            "fr" -> FR
+            else -> SYSTEM
+        }
+    }
+}
 
 @Serializable
 enum class BlockType(val labelFr: String) {
@@ -157,9 +188,9 @@ enum class HomeQuickAction(
     WIKI("wiki", "Wiki", "Guides hors ligne et aide"),
     TRASH("trash", "Corbeille", "Blocs supprimés récupérables"),
     SETTINGS("settings", "Réglages", "Sauvegarde JSON & options"),
-    OVERLAY_HUB("overlay_hub", "Bulle flottante", "Hub d'injection & fenêtres"),
+    OVERLAY_HUB("overlay_hub", "Bouton flottant", "Hub rapide & partage interne"),
     TEMPLATES("templates", "Modèles", "18 modèles de projet prêts à l'emploi"),
-    PROMPT_PRESETS("presets", "Presets IA", "22 préréglages de prompts utiles");
+    PROMPT_PRESETS("presets", "Presets IA", "26 préréglages de prompts utiles");
 
     companion object {
         val DEFAULT_ORDER: List<String> = listOf(

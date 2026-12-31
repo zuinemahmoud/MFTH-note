@@ -3,6 +3,7 @@ package com.example.ui.viewmodel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.AppContainer
+import com.example.companion.CompanionCopy
 import com.example.companion.CompanionPersonality
 import com.example.data.ai.PrivateLmStatus
 import com.example.data.model.AiActionEntity
@@ -10,6 +11,7 @@ import com.example.data.model.AiActionSlot
 import com.example.data.model.AiModelEntity
 import com.example.data.model.AiProviderEntity
 import com.example.data.model.AiRoutingMode
+import com.example.data.model.AppLanguage
 import com.example.data.model.BlockEntity
 import com.example.data.model.DiscoverModelsResult
 import com.example.data.model.DiscoveredModel
@@ -22,10 +24,14 @@ import com.example.data.model.ThemePalette
 import com.example.data.prefs.UserPrefs
 import com.example.data.security.CryptoManager
 import com.example.util.AppErrorLog
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.serialization.encodeToString
@@ -165,7 +171,10 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
             errorLogCount = extra.meta.chain.errorLogCount,
             privateLmStatus = extra.meta.chain.privateLmStatus,
         )
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), SettingsUiState())
+    }
+        .flowOn(Dispatchers.Default)
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), SettingsUiState())
 
     private data class MetaBundle(
         val discMeta: DiscoverModelsResult?,
@@ -185,6 +194,7 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
     fun clearMessage() { statusMessage.value = null }
     fun clearChainSummary() { chainTestSummary.value = null }
 
+    fun setAppLanguage(language: AppLanguage) { viewModelScope.launch { container.prefs.setAppLanguage(language) } }
     fun setThemeMode(mode: ThemeMode) { viewModelScope.launch { container.prefs.setThemeMode(mode) } }
     fun setThemePalette(palette: ThemePalette) { viewModelScope.launch { container.prefs.setThemePalette(palette) } }
     fun setTextScale(scale: TextScaleOption) { viewModelScope.launch { container.prefs.setTextScale(scale) } }
@@ -217,6 +227,8 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
         val port = portText.trim().toIntOrNull()?.coerceIn(1, 65535) ?: 8080
         viewModelScope.launch { container.prefs.setPrivateLmEndpoint(host, port) }
     }
+    private fun curLang(): AppLanguage = uiState.value.prefs.appLanguage.resolve()
+
     fun connectPrivateLm(
         force: Boolean = true,
         hostOverride: String? = null,
@@ -224,6 +236,7 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
         apiKeyOverride: String? = null,
     ) {
         viewModelScope.launch {
+            val lang = curLang()
             val port = portTextOverride?.trim()?.toIntOrNull()?.takeIf { it in 1..65535 }
             val result = container.privateLmAutoConnector.tryAutoConnect(
                 force = force,
@@ -233,8 +246,18 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
             )
             if (force) {
                 statusMessage.value = when (result) {
-                    is PrivateLmStatus.Connected -> "PrivateLM connecté (${result.baseUrl}, ${result.modelCount} modèle(s))."
-                    is PrivateLmStatus.NeedsApiKey -> "PrivateLM détecté sur ${result.baseUrl} : saisissez la clé API locale."
+                    is PrivateLmStatus.Connected -> CompanionCopy.t(
+                        lang,
+                        "PrivateLM connecté (${result.baseUrl}, ${result.modelCount} modèle(s)).",
+                        "PrivateLM connected (${result.baseUrl}, ${result.modelCount} model(s)).",
+                        "تم ربط PrivateLM (${result.baseUrl}، ${result.modelCount} نموذج).",
+                    )
+                    is PrivateLmStatus.NeedsApiKey -> CompanionCopy.t(
+                        lang,
+                        "PrivateLM détecté sur ${result.baseUrl} : saisissez la clé API locale.",
+                        "PrivateLM found on ${result.baseUrl}: enter local API key.",
+                        "تم اكتشاف PrivateLM على ${result.baseUrl}: أدخل مفتاح API المحلي.",
+                    )
                     is PrivateLmStatus.Offline -> result.detail
                     else -> null
                 }
@@ -253,6 +276,7 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
 
     fun activateSingleProvider(providerId: String?) {
         viewModelScope.launch {
+            val lang = curLang()
             val all = uiState.value.providers
             all.forEach { p ->
                 val shouldEnable = providerId == null || p.id == providerId
@@ -269,10 +293,10 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
                 }
             }
             val label = if (providerId == null) {
-                "Tous les profils IA activés (secours auto)."
+                CompanionCopy.t(lang, "Tous les profils IA activés (secours auto).", "All AI profiles enabled (auto fallback).", "تم تفعيل كل ملفات الذكاء (تبديل تلقائي).")
             } else {
-                val chosen = all.firstOrNull { it.id == providerId }?.name ?: "Profil"
-                "Profil actif : $chosen"
+                val chosen = all.firstOrNull { it.id == providerId }?.name ?: "Profile"
+                CompanionCopy.t(lang, "Profil actif : $chosen", "Active profile: $chosen", "الملف النشط: $chosen")
             }
             statusMessage.value = label
         }
@@ -354,29 +378,32 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
                 current.add(0, created)
             }
             container.prefs.setUserPromptPresets(current)
-            statusMessage.value = "Preset « $cleanTitle » enregistré."
+            val lang = curLang()
+            statusMessage.value = CompanionCopy.t(lang, "Preset « $cleanTitle » enregistré.", "Preset \"$cleanTitle\" saved.", "تم حفظ القالب « $cleanTitle ».")
         }
     }
 
     fun duplicatePromptPreset(preset: com.example.data.model.PromptPreset) {
         viewModelScope.launch {
+            val lang = curLang()
             val current = uiState.value.prefs.userPromptPresets.toMutableList()
             val copy = preset.copy(
                 id = "pre_user_${UUID.randomUUID()}",
-                title = "${preset.title} (perso)",
+                title = "${preset.title} (${CompanionCopy.t(lang, "perso", "copy", "نسخة")})",
                 isBuiltIn = false,
             )
             current.add(0, copy)
             container.prefs.setUserPromptPresets(current)
-            statusMessage.value = "Preset dupliqué."
+            statusMessage.value = CompanionCopy.t(lang, "Preset dupliqué.", "Preset duplicated.", "تم تكرار القالب.")
         }
     }
 
     fun deletePromptPreset(presetId: String) {
         viewModelScope.launch {
+            val lang = curLang()
             val next = uiState.value.prefs.userPromptPresets.filterNot { it.id == presetId }
             container.prefs.setUserPromptPresets(next)
-            statusMessage.value = "Preset supprimé."
+            statusMessage.value = CompanionCopy.t(lang, "Preset supprimé.", "Preset deleted.", "تم حذف القالب.")
         }
     }
 
@@ -387,6 +414,7 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
 
     fun importPromptPresetsJson(rawJson: String, onDone: (String) -> Unit) {
         viewModelScope.launch {
+            val lang = curLang()
             val res = runCatching {
                 val incoming = json.decodeFromString<List<com.example.data.model.PromptPreset>>(rawJson.trim())
                 val builtInIds = com.example.data.db.SeedData.defaultPromptPresets.map { it.id }.toSet()
@@ -395,9 +423,14 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
                     incoming = incoming,
                 ).filter { !it.isBuiltIn && it.id !in builtInIds }
                 container.prefs.setUserPromptPresets(merged)
-                "${incoming.size} preset(s) analysé(s), bibliothèque fusionnée sans doublon."
+                CompanionCopy.t(
+                    lang,
+                    "${incoming.size} preset(s) analysé(s), bibliothèque fusionnée sans doublon.",
+                    "${incoming.size} preset(s) processed, library merged without duplicates.",
+                    "تمت معالجة ${incoming.size} قالب ودمجها دون تكرار.",
+                )
             }
-            val msg = res.getOrElse { "JSON invalide pour les presets." }
+            val msg = res.getOrElse { CompanionCopy.t(lang, "JSON invalide pour les presets.", "Invalid JSON for presets.", "بيانات JSON غير صالحة للقوالب.") }
             statusMessage.value = msg
             onDone(msg)
         }
@@ -407,6 +440,7 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
 
     fun importActionsJson(rawJson: String, onDone: (String) -> Unit) {
         viewModelScope.launch {
+            val lang = curLang()
             val res = runCatching {
                 val incoming = json.decodeFromString<List<AiActionEntity>>(rawJson.trim())
                 val merged = com.example.data.repository.BackupRepository.mergeActionsWithoutDuplicates(
@@ -416,9 +450,14 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
                 if (merged.isNotEmpty()) {
                     container.aiSettingsRepository.saveActions(merged)
                 }
-                "${merged.size} nouvelle(s) action(s) IA importée(s) sans doublon."
+                CompanionCopy.t(
+                    lang,
+                    "${merged.size} nouvelle(s) action(s) IA importée(s) sans doublon.",
+                    "${merged.size} new AI action(s) imported without duplicates.",
+                    "تم استيراد ${merged.size} إجراء ذكاء جديد دون تكرار.",
+                )
             }
-            val msg = res.getOrElse { "JSON invalide pour les actions IA." }
+            val msg = res.getOrElse { CompanionCopy.t(lang, "JSON invalide pour les actions IA.", "Invalid JSON for AI actions.", "بيانات JSON غير صالحة لإجراءات الذكاء.") }
             statusMessage.value = msg
             onDone(msg)
         }
@@ -428,6 +467,7 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
 
     fun importTemplatesJson(rawJson: String, onDone: (String) -> Unit) {
         viewModelScope.launch {
+            val lang = curLang()
             val res = runCatching {
                 val incoming = json.decodeFromString<List<ProjectTemplateEntity>>(rawJson.trim())
                 val merged = com.example.data.repository.BackupRepository.mergeTemplatesWithoutDuplicates(
@@ -435,9 +475,14 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
                     incoming = incoming,
                 )
                 merged.forEach { container.plannerRepository.saveTemplate(it.copy(isBuiltIn = false)) }
-                "${merged.size} nouveau(x) modèle(s) importé(s) sans doublon."
+                CompanionCopy.t(
+                    lang,
+                    "${merged.size} nouveau(x) modèle(s) importé(s) sans doublon.",
+                    "${merged.size} new template(s) imported without duplicates.",
+                    "تم استيراد ${merged.size} قالب جديد دون تكرار.",
+                )
             }
-            val msg = res.getOrElse { "JSON invalide pour les modèles de projet." }
+            val msg = res.getOrElse { CompanionCopy.t(lang, "JSON invalide pour les modèles de projet.", "Invalid JSON for project templates.", "بيانات JSON غير صالحة لقوالب المشاريع.") }
             statusMessage.value = msg
             onDone(msg)
         }
@@ -445,8 +490,9 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
 
     fun saveCustomSystemPrompts(assistant: String, finalPrompt: String, split: String) {
         viewModelScope.launch {
+            val lang = curLang()
             container.prefs.setCustomSystemPrompts(assistant, finalPrompt, split)
-            statusMessage.value = "Prompts système enregistrés."
+            statusMessage.value = CompanionCopy.t(lang, "Prompts système enregistrés.", "System prompts saved.", "تم حفظ التوجيهات النظامية.")
         }
     }
 
@@ -454,14 +500,32 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
         val port = customPortText.trim().toIntOrNull()?.takeIf { it in 1..65535 }
         isScanningLocal.value = true
         viewModelScope.launch {
-            val found = container.aiClient.scanLocalServers(host, port)
+            val lang = curLang()
+            val normalizedHost = com.example.data.ai.AiClient.normalizeProbeHost(host)
+            val matchingKey = uiState.value.providers.firstOrNull { p ->
+                val pHost = com.example.data.ai.UrlUtils.extractHost(p.baseUrl)
+                pHost.equals(normalizedHost, ignoreCase = true) ||
+                    (port != null && com.example.data.ai.UrlUtils.extractPort(p.baseUrl) == port)
+            }?.let { CryptoManager.decrypt(it.encryptedApiKey) }.orEmpty()
+            val found = container.aiClient.scanLocalServers(host, port, apiKey = matchingKey)
             localServers.value = found
             isScanningLocal.value = false
             val runningCount = found.count { it.isRunning }
             statusMessage.value = if (runningCount > 0) {
-                "$runningCount serveur(s) local(aux) détecté(s) !"
+                CompanionCopy.t(
+                    lang,
+                    "$runningCount serveur(s) local(aux) détecté(s) !",
+                    "$runningCount local server(s) detected!",
+                    "تم اكتشاف $runningCount خادم محلي!",
+                )
             } else {
-                "Aucun serveur local détecté sur ${host.ifBlank { "127.0.0.1" }}."
+                val safeHost = host.ifBlank { "127.0.0.1" }
+                CompanionCopy.t(
+                    lang,
+                    "Aucun serveur local détecté sur $safeHost.",
+                    "No local server detected on $safeHost.",
+                    "لم يتم العثور على أي خادم محلي على $safeHost.",
+                )
             }
         }
     }
@@ -478,6 +542,7 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
 
     fun addDetectedLocalServer(server: LocalServerDetection) {
         viewModelScope.launch {
+            val lang = curLang()
             val existing = uiState.value.providers.firstOrNull {
                 it.baseUrl.equals(server.baseUrl, ignoreCase = true)
             }
@@ -497,9 +562,19 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
                 )
             }
             statusMessage.value = if (server.models.isNotEmpty()) {
-                "${saved.name} prêt avec ${server.models.size} modèle(s)."
+                CompanionCopy.t(
+                    lang,
+                    "${saved.name} prêt avec ${server.models.size} modèle(s).",
+                    "${saved.name} ready with ${server.models.size} model(s).",
+                    "${saved.name} جاهز مع ${server.models.size} نموذج.",
+                )
             } else {
-                "${saved.name} ajouté. Ajoutez un modèle si nécessaire."
+                CompanionCopy.t(
+                    lang,
+                    "${saved.name} ajouté. Ajoutez un modèle si nécessaire.",
+                    "${saved.name} added. Add a model if needed.",
+                    "تمت إضافة ${saved.name}. أضف نموذجاً إذا لزم.",
+                )
             }
         }
     }
@@ -528,13 +603,24 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
         customHeadersJson: String,
         onSaved: (AiProviderEntity) -> Unit = {},
     ) {
+        val lang = curLang()
         if (!validateHeadersJson(customHeadersJson)) {
-            statusMessage.value = "En-têtes personnalisés JSON invalides (format attendu : {\"Clé\":\"Valeur\"})."
+            statusMessage.value = CompanionCopy.t(
+                lang,
+                "En-têtes personnalisés JSON invalides (format attendu : {\"Clé\":\"Valeur\"}).",
+                "Invalid JSON custom headers (expected: {\"Key\":\"Value\"}).",
+                "رؤوس JSON المخصصة غير صالحة (المتوقع: {\"Key\":\"Value\"}).",
+            )
             return
         }
         viewModelScope.launch {
             val saved = container.aiSettingsRepository.saveProvider(id, name, type, baseUrl, plainApiKey, customHeadersJson)
-            statusMessage.value = "Fournisseur « ${saved.name} » enregistré (clé chiffrée Keystore)."
+            statusMessage.value = CompanionCopy.t(
+                lang,
+                "Fournisseur « ${saved.name} » enregistré (clé chiffrée Keystore).",
+                "Provider \"${saved.name}\" saved (Keystore encrypted).",
+                "تم حفظ المزود « ${saved.name} » (مفتاح مشفر عبر Keystore).",
+            )
             onSaved(saved)
         }
     }
@@ -573,6 +659,7 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
 
     fun applySuggestedUrl(provider: AiProviderEntity, suggestedUrl: String) {
         viewModelScope.launch {
+            val lang = curLang()
             container.aiSettingsRepository.saveProvider(
                 id = provider.id,
                 name = provider.name,
@@ -583,7 +670,7 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
                 isEnabled = provider.isEnabled,
             )
             discoveryMeta.value = discoveryMeta.value?.copy(suggestedBaseUrl = null)
-            statusMessage.value = "URL mise à jour : $suggestedUrl"
+            statusMessage.value = CompanionCopy.t(lang, "URL mise à jour : $suggestedUrl", "URL updated: $suggestedUrl", "تم تحديث الرابط: $suggestedUrl")
         }
     }
 
@@ -604,8 +691,14 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
         val chosen = discoveredModels.value.filter { it.selected }
         if (chosen.isEmpty()) return
         viewModelScope.launch {
+            val lang = curLang()
             container.aiSettingsRepository.addModels(pId, chosen.map { it.modelId to it.displayName })
-            statusMessage.value = "${chosen.size} modèle(s) ajouté(s) à la chaîne de secours."
+            statusMessage.value = CompanionCopy.t(
+                lang,
+                "${chosen.size} modèle(s) ajouté(s) à la chaîne de secours.",
+                "${chosen.size} model(s) added to fallback chain.",
+                "تمت إضافة ${chosen.size} نموذج إلى سلسلة التبديل.",
+            )
             closeDiscovery()
         }
     }
@@ -619,8 +712,57 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
     fun addManualModel(providerId: String, modelId: String, displayName: String) {
         if (modelId.isBlank()) return
         viewModelScope.launch {
-            container.aiSettingsRepository.addModels(providerId, listOf(modelId to displayName))
-            statusMessage.value = "Modèle « $modelId » ajouté."
+            val lang = curLang()
+            val added = container.aiSettingsRepository.addModelsCount(providerId, listOf(modelId to displayName))
+            statusMessage.value = if (added > 0) {
+                CompanionCopy.t(lang, "Modèle « ${modelId.trim()} » ajouté.", "Model \"${modelId.trim()}\" added.", "تمت إضافة النموذج « ${modelId.trim()} ».")
+            } else {
+                CompanionCopy.t(lang, "Ce modèle existe déjà pour ce fournisseur.", "This model already exists for this provider.", "هذا النموذج موجود مسبقاً لهذا المزوّد.")
+            }
+        }
+    }
+
+    fun addModelsBulk(providerId: String, rawInput: String) {
+        val parsed = com.example.data.ai.AiClient.parseModelListInput(rawInput)
+        if (parsed.isEmpty()) {
+            val lang = curLang()
+            statusMessage.value = CompanionCopy.t(
+                lang,
+                "Aucun modèle détecté dans le texte fourni.",
+                "No models detected in the provided text.",
+                "لم يتم العثور على أي نموذج في النص المقدم.",
+            )
+            return
+        }
+        addModelsBatch(providerId, parsed.map { it.modelId to it.displayName })
+    }
+
+    fun addModelsBatch(providerId: String, items: List<Pair<String, String>>) {
+        if (items.isEmpty()) return
+        viewModelScope.launch {
+            val lang = curLang()
+            val added = container.aiSettingsRepository.addModelsCount(providerId, items)
+            val skipped = (items.size - added).coerceAtLeast(0)
+            statusMessage.value = when {
+                added == 0 -> CompanionCopy.t(
+                    lang,
+                    "Tous les modèles sélectionnés existent déjà.",
+                    "All selected models already exist.",
+                    "جميع النماذج المحددة موجودة مسبقاً.",
+                )
+                skipped > 0 -> CompanionCopy.t(
+                    lang,
+                    "$added modèle(s) importé(s) ($skipped doublon(s) ignoré(s)).",
+                    "$added model(s) imported ($skipped duplicate(s) skipped).",
+                    "تم استيراد $added نموذج (تم تجاهل $skipped مكرر).",
+                )
+                else -> CompanionCopy.t(
+                    lang,
+                    "$added modèle(s) importé(s) avec succès.",
+                    "$added model(s) imported successfully.",
+                    "تم استيراد $added نموذج بنجاح.",
+                )
+            }
         }
     }
 
@@ -655,10 +797,11 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
 
     fun testAllActiveModels() {
         val current = uiState.value
+        val lang = curLang()
         val providerMap = current.providers.filter { it.isEnabled }.associateBy { it.id }
         val activeModels = current.models.filter { it.isEnabled && it.providerId in providerMap }
         if (activeModels.isEmpty()) {
-            statusMessage.value = "Aucun modèle actif à tester."
+            statusMessage.value = CompanionCopy.t(lang, "Aucun modèle actif à tester.", "No active models to test.", "لا توجد نماذج نشطة للاختبار.")
             return
         }
         isTestingChain.value = true
@@ -679,12 +822,17 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
                         lastTestAt = System.currentTimeMillis(),
                     )
                 )
-                val icon = if (ok) "OK" else "ÉCHEC"
+                val icon = if (ok) "OK" else CompanionCopy.t(lang, "ÉCHEC", "FAIL", "فشل")
                 lines.add("[$icon] ${m.displayName} (${p.name}) — ${latAndMsg.second}")
             }
             testingModelId.value = null
             isTestingChain.value = false
-            chainTestSummary.value = "Bilan : $okCount/${activeModels.size} modèle(s) opérationnel(s)\n\n" + lines.joinToString("\n")
+            chainTestSummary.value = CompanionCopy.t(
+                lang,
+                "Bilan : $okCount/${activeModels.size} modèle(s) opérationnel(s)\n\n",
+                "Summary: $okCount/${activeModels.size} model(s) operational\n\n",
+                "الملخص: $okCount/${activeModels.size} نموذج جاهز للعمل\n\n",
+            ) + lines.joinToString("\n")
         }
     }
 
@@ -699,7 +847,7 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
             container.aiSettingsRepository.saveAction(
                 AiActionEntity(
                     id = id ?: "act_user_${UUID.randomUUID()}",
-                    name = name.trim().ifBlank { "Action IA" },
+                    name = name.trim().ifBlank { "AI Action" },
                     instruction = instruction.trim(),
                     iconKey = existing?.iconKey ?: "auto_awesome",
                     isBuiltIn = existing?.isBuiltIn ?: false,
@@ -716,15 +864,16 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
 
     fun duplicateAction(action: AiActionEntity) {
         viewModelScope.launch {
+            val lang = curLang()
             container.aiSettingsRepository.saveAction(
                 action.copy(
                     id = "act_user_${UUID.randomUUID()}",
-                    name = "${action.name} (copie)",
+                    name = "${action.name} (${CompanionCopy.t(lang, "copie", "copy", "نسخة")})",
                     isBuiltIn = false,
                     sortOrder = uiState.value.actions.size + 1,
                 )
             )
-            statusMessage.value = "Action dupliquée."
+            statusMessage.value = CompanionCopy.t(lang, "Action dupliquée.", "Action duplicated.", "تم تكرار الإجراء.")
         }
     }
 
@@ -738,21 +887,24 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
         description: String,
         sectionNames: List<String>,
     ) {
+        val lang = curLang()
         val cleanedSections = sectionNames.map { it.trim() }.filter { it.isNotEmpty() }
-            .ifEmpty { listOf("Boîte de réception") }
+            .ifEmpty { listOf(CompanionCopy.t(lang, "Boîte de réception", "Inbox", "صندوق الوارد")) }
         val palette = listOf(0xFF2B3A67L, 0xFF0E7C7BL, 0xFFD97706L, 0xFF1F6A52L, 0xFF5E3F8CL, 0xFFBA4A4FL)
         val defs = cleanedSections.mapIndexed { idx, sName ->
             com.example.data.model.TemplateSectionDef(
                 name = sName,
                 colorHex = palette[idx % palette.size],
-                isFinalPrompts = sName.equals("Prompts finaux", ignoreCase = true),
+                isFinalPrompts = sName.equals("Prompts finaux", ignoreCase = true) ||
+                    sName.equals("Final prompts", ignoreCase = true) ||
+                    sName.contains("الأوامر النهائية"),
             )
         }
         val sectionsJson = json.encodeToString(defs)
         val existing = uiState.value.templates.firstOrNull { it.id == id }
         val entity = ProjectTemplateEntity(
             id = existing?.id ?: "tpl_user_${UUID.randomUUID()}",
-            name = name.trim().ifBlank { existing?.name ?: "Modèle personnalisé" },
+            name = name.trim().ifBlank { existing?.name ?: CompanionCopy.t(lang, "Modèle personnalisé", "Custom template", "قالب مخصص") },
             description = description.trim(),
             iconKey = existing?.iconKey ?: "apps",
             colorHex = existing?.colorHex ?: 0xFF2B3A67L,
@@ -761,20 +913,21 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
         )
         viewModelScope.launch {
             container.plannerRepository.saveTemplate(entity)
-            statusMessage.value = "Modèle « ${entity.name} » enregistré."
+            statusMessage.value = CompanionCopy.t(lang, "Modèle « ${entity.name} » enregistré.", "Template \"${entity.name}\" saved.", "تم حفظ القالب « ${entity.name} ».")
         }
     }
 
     fun duplicateTemplate(template: ProjectTemplateEntity) {
         viewModelScope.launch {
+            val lang = curLang()
             container.plannerRepository.saveTemplate(
                 template.copy(
                     id = "tpl_user_${UUID.randomUUID()}",
-                    name = "${template.name} (perso)",
+                    name = "${template.name} (${CompanionCopy.t(lang, "perso", "copy", "نسخة")})",
                     isBuiltIn = false,
                 )
             )
-            statusMessage.value = "Modèle dupliqué et modifiable."
+            statusMessage.value = CompanionCopy.t(lang, "Modèle dupliqué et modifiable.", "Template duplicated and editable.", "تم تكرار القالب وهو جاهز للتعديل.")
         }
     }
 
@@ -789,9 +942,15 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
     fun restoreAllFromTrash() {
         val allIds = uiState.value.trashBlocks.map { it.id }
         if (allIds.isEmpty()) return
+        val lang = curLang()
         viewModelScope.launch {
             allIds.forEach { container.plannerRepository.restoreFromTrash(it) }
-            statusMessage.value = "${allIds.size} bloc(s) restaurés."
+            statusMessage.value = CompanionCopy.t(
+                lang,
+                "${allIds.size} bloc(s) restaurés.",
+                "${allIds.size} block(s) restored.",
+                "تمت استعادة ${allIds.size} بطاقة.",
+            )
         }
     }
 
@@ -808,10 +967,72 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
 
     fun importBackupJson(rawJson: String, replaceExisting: Boolean, onDone: (String) -> Unit) {
         viewModelScope.launch {
+            val lang = curLang()
             val res = container.backupRepository.importJson(rawJson, replaceExisting)
-            val msg = res.getOrElse { "Échec de l'import : ${it.localizedMessage ?: "JSON invalide"}" }
+            val msg = res.getOrElse {
+                CompanionCopy.t(
+                    lang,
+                    "Échec de l'import : ${it.localizedMessage ?: "JSON invalide"}",
+                    "Import failed: ${it.localizedMessage ?: "Invalid JSON"}",
+                    "فشل الاستيراد: ${it.localizedMessage ?: "تنسيق JSON غير صالح"}",
+                )
+            }
             statusMessage.value = msg
             onDone(msg)
+        }
+    }
+
+    fun sendPresetToActiveProject(title: String, content: String, onDone: (Boolean, String) -> Unit) {
+        viewModelScope.launch {
+            val lang = curLang()
+            val prefs = container.prefs.prefsFlow.first()
+            val summaries = container.plannerRepository.projectSummaries.first()
+            val target = summaries.firstOrNull { it.project.id == prefs.lastProjectId }
+                ?: summaries.firstOrNull { !it.project.isArchived }
+                ?: summaries.firstOrNull()
+            if (target == null) {
+                onDone(
+                    false,
+                    CompanionCopy.t(
+                        lang,
+                        "Créez d'abord un projet pour y envoyer ce preset.",
+                        "Create a project first to send this preset.",
+                        "أنشئ مشروعاً أولاً لإرسال هذا القالب إليه.",
+                    ),
+                )
+                return@launch
+            }
+            runCatching {
+                container.plannerRepository.createBlock(
+                    projectId = target.project.id,
+                    sectionId = null,
+                    title = title,
+                    content = content,
+                    type = com.example.data.model.BlockType.PROMPT,
+                    tags = listOf("preset"),
+                )
+            }.onSuccess {
+                onDone(
+                    true,
+                    CompanionCopy.t(
+                        lang,
+                        "Envoyé dans « ${target.project.name} ».",
+                        "Sent to \"${target.project.name}\".",
+                        "تم الإرسال إلى « ${target.project.name} ».",
+                    ),
+                )
+            }.onFailure { err ->
+                AppErrorLog.record("Templates", "sendPresetToActiveProject failed: ${err.message}", err, com.example.util.ErrorSeverity.WARNING)
+                onDone(
+                    false,
+                    CompanionCopy.t(
+                        lang,
+                        "Impossible d'ajouter ce bloc.",
+                        "Could not add this block.",
+                        "تعذرت إضافة هذه البطاقة.",
+                    ),
+                )
+            }
         }
     }
 

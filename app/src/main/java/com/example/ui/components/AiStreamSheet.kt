@@ -19,6 +19,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.VolumeUp
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Close
@@ -29,7 +30,6 @@ import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.StopCircle
-import androidx.compose.material.icons.outlined.VolumeUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
@@ -63,6 +63,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.MfthApplication
+import com.example.companion.CompanionCopy
+import com.example.data.i18n.LocalAppLanguage
+import com.example.data.i18n.LocalStrings
 import com.example.data.model.AttemptLogEntry
 import com.example.data.prefs.UserPrefs
 import com.example.ui.theme.MfthThemeTokens
@@ -104,6 +107,8 @@ fun AiStreamBottomSheet(
 ) {
     if (!state.isVisible) return
     val context = LocalContext.current
+    val lang = LocalAppLanguage.current
+    val s = LocalStrings.current
     val ttsController = remember(context) {
         (context.applicationContext as MfthApplication).container.ttsController
     }
@@ -135,7 +140,6 @@ fun AiStreamBottomSheet(
         }
     }
 
-    // Synchronise tant que l'utilisateur n'est pas en mode édition
     val effectiveText = if (isEditingResult) editableText else state.streamedText
 
     ModalBottomSheet(
@@ -173,7 +177,12 @@ fun AiStreamBottomSheet(
                     )
                     if (state.modelUsedLabel.isNotBlank()) {
                         Text(
-                            text = "Modèle : ${state.modelUsedLabel}",
+                            text = CompanionCopy.t(
+                                lang,
+                                "Modèle : ${state.modelUsedLabel}",
+                                "Model: ${state.modelUsedLabel}",
+                                "النموذج: ${state.modelUsedLabel}",
+                            ),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.secondary,
                         )
@@ -199,13 +208,13 @@ fun AiStreamBottomSheet(
                     }) {
                         Icon(
                             Icons.Outlined.Edit,
-                            contentDescription = "Ajuster la réponse",
+                            contentDescription = CompanionCopy.t(lang, "Ajuster la réponse", "Edit reply", "تعديل الرد"),
                             tint = if (isEditingResult) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 }
                 IconButton(onClick = { if (state.isStreaming) onStop() else onDismiss() }) {
-                    Icon(Icons.Outlined.Close, contentDescription = "Fermer")
+                    Icon(Icons.Outlined.Close, contentDescription = s.common.close)
                 }
             }
 
@@ -218,8 +227,8 @@ fun AiStreamBottomSheet(
                 ) {
                     Text(
                         text = buildString {
-                            append(state.statusLine.ifBlank { "Génération en direct…" })
-                            if (elapsedSec > 0) append(" (${elapsedSec} s)")
+                            append(state.statusLine.ifBlank { s.project.aiStreamGenerating })
+                            if (elapsedSec > 0) append(CompanionCopy.t(lang, " (${elapsedSec} s)", " (${elapsedSec}s)", " (${elapsedSec} ث)"))
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -231,7 +240,7 @@ fun AiStreamBottomSheet(
                     ) {
                         Icon(Icons.Outlined.StopCircle, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Arrêter")
+                        Text(s.common.stop)
                     }
                 }
             }
@@ -259,11 +268,11 @@ fun AiStreamBottomSheet(
                                 color = errColors.content,
                             )
                         }
-                        if (onOpenProviders != null && (state.errorFr.contains("Aucun modèle", true) || state.errorFr.contains("clé API", true) || state.errorFr.contains("fournisseur", true))) {
+                        if (onOpenProviders != null && (state.errorFr.contains("Aucun modèle", true) || state.errorFr.contains("clé API", true) || state.errorFr.contains("fournisseur", true) || state.errorFr.contains("No active", true) || state.errorFr.contains("model", true))) {
                             OutlinedButton(onClick = { onDismiss(); onOpenProviders() }) {
                                 Icon(Icons.Outlined.Key, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Configurer les fournisseurs IA")
+                                Text(s.common.openAiProviders)
                             }
                         }
                     }
@@ -272,8 +281,24 @@ fun AiStreamBottomSheet(
 
             if (state.originalText.isNotBlank() && !state.isFinalPrompt) {
                 PrimaryTabRow(selectedTabIndex = tabIndex) {
-                    Tab(selected = tabIndex == 0, onClick = { tabIndex = 0 }, text = { Text(if (isEditingResult) "Après (édité)" else "Après (IA)") })
-                    Tab(selected = tabIndex == 1, onClick = { tabIndex = 1 }, text = { Text("Avant") })
+                    Tab(
+                        selected = tabIndex == 0,
+                        onClick = { tabIndex = 0 },
+                        text = {
+                            Text(
+                                if (isEditingResult) {
+                                    CompanionCopy.t(lang, "Après (édité)", "After (edited)", "بعد (معدّل)")
+                                } else {
+                                    CompanionCopy.t(lang, "Après (IA)", "After (AI)", "بعد (ذكاء)")
+                                },
+                            )
+                        },
+                    )
+                    Tab(
+                        selected = tabIndex == 1,
+                        onClick = { tabIndex = 1 },
+                        text = { Text(CompanionCopy.t(lang, "Avant", "Before", "قبل")) },
+                    )
                 }
             }
 
@@ -281,7 +306,7 @@ fun AiStreamBottomSheet(
                 OutlinedTextField(
                     value = editableText,
                     onValueChange = { editableText = it },
-                    label = { Text("Ajustez la réponse avant d'enregistrer") },
+                    label = { Text(CompanionCopy.t(lang, "Ajustez la réponse avant d'enregistrer", "Adjust reply before saving", "عدّل الرد قبل الحفظ")) },
                     minLines = 6,
                     maxLines = 12,
                     modifier = Modifier.fillMaxWidth(),
@@ -297,7 +322,13 @@ fun AiStreamBottomSheet(
                 ) {
                     SelectionContainer {
                         val displayed = if (tabIndex == 1 && state.originalText.isNotBlank()) state.originalText
-                        else effectiveText.ifBlank { if (state.isStreaming) "En attente du premier mot…" else "Aucun texte reçu." }
+                        else effectiveText.ifBlank {
+                            if (state.isStreaming) {
+                                CompanionCopy.t(lang, "En attente du premier mot…", "Waiting for first token…", "بانتظار الكلمة الأولى…")
+                            } else {
+                                CompanionCopy.t(lang, "Aucun texte reçu.", "No text received.", "لم يُستلم أي نص.")
+                            }
+                        }
                         Text(
                             text = displayed,
                             style = MaterialTheme.typography.bodyMedium,
@@ -334,7 +365,7 @@ fun AiStreamBottomSheet(
                 ) {
                     Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Text(
-                            text = "Journal des essais (${state.attemptLog.size})",
+                            text = "${s.project.aiStreamAttempts} (${state.attemptLog.size})",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -352,7 +383,7 @@ fun AiStreamBottomSheet(
                                 Text(
                                     text = buildString {
                                         append("${entry.modelLabel} (${entry.providerName})")
-                                        if (entry.retried429) append(" [essai x2]")
+                                        if (entry.retried429) append(" [x2]")
                                         if (entry.succeeded) append(" · ${entry.durationMs} ms")
                                         else entry.errorFr?.let { append(" : ${it.take(70)}") }
                                     },
@@ -377,7 +408,7 @@ fun AiStreamBottomSheet(
                     ) {
                         Icon(Icons.Outlined.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Relancer avec le modèle suivant")
+                        Text(CompanionCopy.t(lang, "Relancer avec le modèle suivant", "Retry with next model", "إعادة المحاولة بالنموذج التالي"))
                     }
                 }
                 if (effectiveText.isNotBlank()) {
@@ -392,7 +423,7 @@ fun AiStreamBottomSheet(
                                     .weight(1f)
                                     .testTag("ai_replace_button"),
                             ) {
-                                Text("Remplacer")
+                                Text(s.editor.replaceContent)
                             }
                         }
                         FilledTonalButton(
@@ -401,7 +432,7 @@ fun AiStreamBottomSheet(
                                 .weight(1f)
                                 .testTag("ai_save_new_button"),
                         ) {
-                            Text(if (state.isFinalPrompt) "Enregistrer" else "Nouveau bloc")
+                            Text(if (state.isFinalPrompt) s.common.save else s.project.newBlock)
                         }
                     }
                 }
@@ -413,13 +444,13 @@ fun AiStreamBottomSheet(
                     TextButton(onClick = { onCopy(effectiveText) }, enabled = effectiveText.isNotBlank()) {
                         Icon(Icons.Outlined.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("Copier")
+                        Text(s.common.copy)
                     }
                     if (onShare != null) {
                         TextButton(onClick = { onShare(effectiveText) }, enabled = effectiveText.isNotBlank()) {
                             Icon(Icons.Outlined.Share, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("Partager")
+                            Text(s.common.share)
                         }
                     }
                     TextButton(
@@ -430,23 +461,23 @@ fun AiStreamBottomSheet(
                         modifier = Modifier.testTag("ai_stream_tts_button"),
                     ) {
                         Icon(
-                            if (isSpeaking) Icons.Outlined.StopCircle else Icons.Outlined.VolumeUp,
+                            if (isSpeaking) Icons.Outlined.StopCircle else Icons.AutoMirrored.Outlined.VolumeUp,
                             contentDescription = null,
                             modifier = Modifier.size(16.dp),
                         )
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text(if (isSpeaking) "Stop" else "Écouter")
+                        Text(if (isSpeaking) s.common.stop else s.project.aiStreamReadAloud)
                     }
                     TextButton(onClick = onRetrySame) {
                         Icon(Icons.Outlined.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("Relancer")
+                        Text(CompanionCopy.t(lang, "Relancer", "Retry", "إعادة"))
                     }
                     TextButton(onClick = {
                         ttsController.stop()
                         onDismiss()
                     }) {
-                        Text("Fermer")
+                        Text(s.common.close)
                     }
                 }
             }

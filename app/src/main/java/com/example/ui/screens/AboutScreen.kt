@@ -20,6 +20,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
+import androidx.compose.material.icons.automirrored.outlined.VolumeUp
 import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.ContentCopy
@@ -30,7 +31,6 @@ import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.School
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Speed
-import androidx.compose.material.icons.outlined.VolumeUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -62,10 +62,14 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.BuildConfig
 import com.example.MfthApplication
+import com.example.companion.CompanionCopy
 import com.example.data.ai.PrivateLmStatus
+import com.example.data.i18n.LocalAppLanguage
+import com.example.data.i18n.LocalStrings
+import com.example.data.i18n.label
+import com.example.data.model.AppLanguage
 import com.example.data.model.ThemePalette
 import com.example.data.prefs.UserPrefs
-import com.example.service.OverlayFloatingService
 import com.example.ui.theme.MfthThemeTokens
 import com.example.ui.theme.MonoFontFamily
 import com.example.util.AppErrorLog
@@ -92,11 +96,13 @@ fun AboutScreen(
         initialValue = container.networkMonitor.isCurrentlyOnline(),
     )
     val privateLmStatus by container.privateLmAutoConnector.status.collectAsStateWithLifecycle()
-    val bubbleRunning by OverlayFloatingService.isRunning.collectAsStateWithLifecycle()
+    val bubbleRunning = prefs.floatingMenuEnabled
     val sttAvailable = remember(container) { container.sttController.isRecognitionAvailable() }
 
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
+    val lang = LocalAppLanguage.current
+    val s = LocalStrings.current
 
     var diagnosticReport by remember { mutableStateOf<DiagnosticReport?>(null) }
     var isRunningDiag by remember { mutableStateOf(false) }
@@ -112,10 +118,10 @@ fun AboutScreen(
             TopAppBar(
                 navigationIcon = {
                     IconButton(onClick = onBack, modifier = Modifier.testTag("about_back_button")) {
-                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Retour")
+                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = s.common.back)
                     }
                 },
-                title = { Text("À propos & diagnostic") },
+                title = { Text(s.settings.aboutTitle) },
             )
         },
     ) { padding ->
@@ -156,12 +162,22 @@ fun AboutScreen(
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Text("MFTH Planner", style = MaterialTheme.typography.titleLarge)
                         Text(
-                            "Label MFTH Studio · Développé par Mahmoud (MFTH)",
+                            CompanionCopy.t(
+                                lang,
+                                "Label MFTH Studio · Développé par Mahmoud (MFTH)",
+                                "MFTH Studio · Developed by Mahmoud (MFTH)",
+                                "MFTH Studio · تطوير محمود (MFTH)",
+                            ),
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.primary,
                         )
                         Text(
-                            "Version ${BuildConfig.VERSION_NAME} (code ${BuildConfig.VERSION_CODE}) · Hors ligne d'abord · Zéro pisteurs",
+                            CompanionCopy.t(
+                                lang,
+                                "Version ${BuildConfig.VERSION_NAME} (code ${BuildConfig.VERSION_CODE}) · Hors ligne d'abord · Zéro pisteurs",
+                                "Version ${BuildConfig.VERSION_NAME} (code ${BuildConfig.VERSION_CODE}) · Offline first · Zero trackers",
+                                "الإصدار ${BuildConfig.VERSION_NAME} (رمز ${BuildConfig.VERSION_CODE}) · دون إنترنت أولاً · بلا تتبع",
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -173,18 +189,22 @@ fun AboutScreen(
                 Button(onClick = onOpenWiki, modifier = Modifier.weight(1f)) {
                     Icon(Icons.AutoMirrored.Outlined.MenuBook, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Wiki interactif")
+                    Text(s.wiki.title)
                 }
                 OutlinedButton(
                     onClick = {
                         onReplayTutorial()
-                        scope.launch { snackbarHostState.showSnackbar("Tutoriel prêt à l'accueil.") }
+                        scope.launch {
+                            snackbarHostState.showSnackbar(
+                                CompanionCopy.t(lang, "Tutoriel prêt à l'accueil.", "Tutorial ready on Home.", "الدليل جاهز على الشاشة الرئيسية.")
+                            )
+                        }
                     },
                     modifier = Modifier.weight(1f),
                 ) {
                     Icon(Icons.Outlined.School, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Revoir le tutoriel")
+                    Text(s.settings.replayTutorialBtn)
                 }
             }
 
@@ -194,7 +214,7 @@ fun AboutScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Icon(Icons.Outlined.Speed, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                Text("Console diagnostic & auto-test", style = MaterialTheme.typography.titleMedium)
+                Text(s.settings.diagnosticSection, style = MaterialTheme.typography.titleMedium)
             }
 
             Surface(
@@ -212,24 +232,36 @@ fun AboutScreen(
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         StatusIndicatorChip(
-                            label = if (isOnline) "Réseau : en ligne" else "Réseau : hors ligne",
+                            label = if (isOnline) {
+                                "${CompanionCopy.t(lang, "Réseau", "Network", "الشبكة")} : ${s.common.online}"
+                            } else {
+                                "${CompanionCopy.t(lang, "Réseau", "Network", "الشبكة")} : ${s.common.offline}"
+                            },
                             active = isOnline,
                         )
                         StatusIndicatorChip(
                             label = when (privateLmStatus) {
-                                is PrivateLmStatus.Connected -> "PrivateLM : connecté"
-                                is PrivateLmStatus.NeedsApiKey -> "PrivateLM : clé requise"
-                                is PrivateLmStatus.Checking -> "PrivateLM : sonde…"
-                                else -> "PrivateLM : veille"
+                                is PrivateLmStatus.Connected -> CompanionCopy.t(lang, "PrivateLM : connecté", "PrivateLM: connected", "PrivateLM: متصل")
+                                is PrivateLmStatus.NeedsApiKey -> CompanionCopy.t(lang, "PrivateLM : clé requise", "PrivateLM: key needed", "PrivateLM: مفتاح مطلوب")
+                                is PrivateLmStatus.Checking -> CompanionCopy.t(lang, "PrivateLM : sonde…", "PrivateLM: probing…", "PrivateLM: جارٍ الفحص…")
+                                else -> CompanionCopy.t(lang, "PrivateLM : veille", "PrivateLM: idle", "PrivateLM: في الانتظار")
                             },
                             active = privateLmStatus is PrivateLmStatus.Connected,
                         )
                         StatusIndicatorChip(
-                            label = if (sttAvailable) "STT natif : prêt" else "STT : absent",
+                            label = if (sttAvailable) {
+                                CompanionCopy.t(lang, "STT natif : prêt", "Native STT: ready", "الإملاء: جاهز")
+                            } else {
+                                CompanionCopy.t(lang, "STT : absent", "STT: missing", "الإملاء: غير متاح")
+                            },
                             active = sttAvailable,
                         )
                         StatusIndicatorChip(
-                            label = if (bubbleRunning) "Bulle : active" else "Bulle : arrêtée",
+                            label = if (bubbleRunning) {
+                                CompanionCopy.t(lang, "Bouton flottant : actif", "Floating button: on", "الزر العائم: نشط")
+                            } else {
+                                CompanionCopy.t(lang, "Bouton flottant : masqué", "Floating button: off", "الزر العائم: مخفي")
+                            },
                             active = bubbleRunning,
                         )
                     }
@@ -263,22 +295,22 @@ fun AboutScreen(
                                 Icon(Icons.Outlined.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
                             }
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text(if (isRunningDiag) "Test en cours…" else "Lancer auto-diagnostic")
+                            Text(if (isRunningDiag) s.common.loading else s.settings.runDiagnosticBtn)
                         }
                         OutlinedButton(
                             onClick = { container.ttsController.testVoice(prefs) },
                             modifier = Modifier.testTag("about_test_tts_button"),
                         ) {
-                            Icon(Icons.Outlined.VolumeUp, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(Icons.AutoMirrored.Outlined.VolumeUp, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Tester voix")
+                            Text(s.voice.testVoiceBtn)
                         }
                     }
 
                     diagnosticReport?.let { report ->
                         HorizontalDivider()
                         Text(
-                            text = "Résultat en ${report.totalMs} ms · ${DateFormatHelper.formatRelative(report.timestampMs)}",
+                            text = "${CompanionCopy.t(lang, "Résultat en", "Result in", "النتيجة في")} ${report.totalMs} ms · ${DateFormatHelper.formatRelative(report.timestampMs, lang)}",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.primary,
                         )
@@ -320,7 +352,7 @@ fun AboutScreen(
                                                 color = tokens.content,
                                             )
                                             Text(
-                                                text = "${check.state.labelFr} · ${check.durationMs} ms",
+                                                text = "${check.state.label(lang)} · ${check.durationMs} ms",
                                                 style = MaterialTheme.typography.labelSmall,
                                                 fontFamily = MonoFontFamily,
                                                 color = tokens.content,
@@ -340,16 +372,41 @@ fun AboutScreen(
             }
 
             HorizontalDivider()
-            Text("Nouveautés de cette version", style = MaterialTheme.typography.titleMedium)
+            Text(
+                CompanionCopy.t(lang, "Nouveautés de cette version", "What's new in this version", "ما الجديد في هذا الإصدار"),
+                style = MaterialTheme.typography.titleMedium,
+            )
 
-            val changelog = remember {
-                listOf(
-                    "Stabilité, fluidité & économie : filtrage des projets et blocs déplacé hors du thread UI, flux IA isolés contre les courses critiques, sauvegardes protégées contre la fermeture rapide et rafraîchissement allégé en mode économie batterie.",
-                    "Logique IA & budget de contexte : suppression automatique des balises de raisonnement (<think> / <thought>) des modèles locaux, support NDJSON/Ollama robuste et sélection intelligente des blocs prioritaires (épinglés + valides).",
-                    "Voix native Android & PrivateLM : synthèse vocale (TTS) et dictée (STT) natives avec lecture directe dans les fiches de réponse IA, bouton « Nettoyer » dans l'éditeur et connexion automatique au serveur local PrivateLM.",
-                    "Bulle flottante adaptative : thème clair/sombre système automatique, taille, opacité, ancrage discret au bord, retouche rapide (« Nettoyer » / « ``` Code »), injection « + Ajouter / Remplacer » et liste d'apps où masquer la bulle.",
-                    "Console diagnostic & tests : auto-test matériel/logiciel en un bouton (Room, Keystore AES-256, réseau, voix, PrivateLM, bulle), filtres par sévérité du journal et thèmes (${ThemePalette.entries.size} palettes).",
-                )
+            val changelog = remember(lang) {
+                when (lang.resolve()) {
+                    AppLanguage.EN -> listOf(
+                        "Full Trilingual & RTL (AR/FR/EN): live switching between Arabic (true RTL layout), French, and English across every screen, Companion, Wiki, AI prompts, voice, and floating bubble.",
+                        "Companion Friend & Audio Player: autonomous proactive buddy with music & ambient soundscapes, app/web shortcuts, notification reader, and live command parser.",
+                        "Stability, speed & battery saver: background filtering for projects/blocks, race-free AI streams, non-cancellable saves, and reduced refresh in battery saver mode.",
+                        "AI logic & context budget: automatic reasoning tag stripping (<think>/<thought>), robust NDJSON/Ollama streaming, and priority block selection.",
+                        "Native Android Voice & PrivateLM: built-in TTS/STT with one-tap reading, editor Clean button, and automatic local PrivateLM connection.",
+                        "Adaptive In-App Floating Hub: light/dark theme, customizable size, opacity, and discreet edge docking with zero intrusive OS permissions.",
+                        "Diagnostics & Themes: one-tap hardware/software check (Room, AES-256 Keystore, network, voice, PrivateLM, floating hub) and ${ThemePalette.entries.size} palettes.",
+                    )
+                    AppLanguage.AR -> listOf(
+                        "تكامل ثلاثي اللغات مع دعم كامل من اليمين لليسار (RTL): العربية والفرنسية والإنجليزية عبر كل الشاشات، الرفيق الذكي، الدليل، الأوامر الصوتية والزر العائم.",
+                        "الرفيق النشط ومشغل الصوت: صديق استباقي بمشغل موسيقى وأجواء هادئة، اختصارات التطبيقات والمواقع، قارئ الإشعارات ومحلل الأوامر الفوري.",
+                        "الاستقرار والسرعة وتوفير الطاقة: تصفية في الخلفية للمشاريع والبطاقات، حماية بث الذكاء، حفظ آمن وتحديث مخفف في وضع توفير البطارية.",
+                        "منطق الذكاء وميزانية السياق: إزالة تلقائية لوسوم التفكير، دعم NDJSON وOllama، واختيار ذكي للبطاقات ذات الأولوية.",
+                        "الصوت الأصلي وPrivateLM: تحويل النص لصوت وإملاء صوتي آمن دون أذونات ميكروفون حساسة، وربط تلقائي بـ PrivateLM.",
+                        "الزر العائم المتكيف: مظهر تلقائي فاتح/داكن، الحجم والشفافية والالتصاق بالحافة داخل التطبيق دون أذونات نظام مقيدة.",
+                        "التشخيص والمظاهر: فحص شامل بضغطة واحدة (Room وKeystore والشبكة والصوت والزر العائم) مع ${ThemePalette.entries.size} لوحة ألوان.",
+                    )
+                    else -> listOf(
+                        "Trilingue intégral AR / FR / EN & RTL : bascule instantanée entre arabe (mise en page RTL complète), français et anglais sur tous les écrans, Compagnon, Wiki et voix.",
+                        "Compagnon actif & lecteur audio : ami proactif avec musiques et ambiances, lanceur d'applis/web, lecture des notifications et exécution de commandes.",
+                        "Stabilité, fluidité & économie : filtrage des projets et blocs hors du thread UI, flux IA isolés, sauvegardes protégées et rafraîchissement allégé en mode économie.",
+                        "Logique IA & budget de contexte : suppression des balises de raisonnement (<think>), support NDJSON/Ollama robuste et sélection des blocs prioritaires.",
+                        "Voix native Android & PrivateLM : synthèse vocale (TTS) et dictée système sécurisée sans permission intrusive, et connexion automatique à PrivateLM.",
+                        "Bouton flottant interne adaptatif : thème auto, taille, opacité et aimantation au bord sans aucune permission spéciale bloquante.",
+                        "Console diagnostic & thèmes : auto-test complet en un bouton (Room, Keystore AES-256, réseau, voix, PrivateLM, hub flottant) et ${ThemePalette.entries.size} palettes.",
+                    )
+                }
             }
             changelog.forEach { item ->
                 Surface(
@@ -385,19 +442,24 @@ fun AboutScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Icon(Icons.Outlined.BugReport, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary)
-                    Text("Journal technique (${filteredEntries.size}/${entries.size})", style = MaterialTheme.typography.titleMedium)
+                    Text("${s.settings.errorLogTitle} (${filteredEntries.size}/${entries.size})", style = MaterialTheme.typography.titleMedium)
                 }
                 if (entries.isNotEmpty()) {
                     TextButton(onClick = { AppErrorLog.clear() }) {
                         Icon(Icons.Outlined.DeleteSweep, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("Effacer")
+                        Text(s.settings.clearErrorLogBtn)
                     }
                 }
             }
 
             Text(
-                text = "Les clés API et jetons sont masqués automatiquement avant toute écriture dans ce journal.",
+                text = CompanionCopy.t(
+                    lang,
+                    "Les clés API et jetons sont masqués automatiquement avant toute écriture dans ce journal.",
+                    "API keys and tokens are automatically masked before anything is written to this log.",
+                    "تُخفى مفاتيح API والرموز تلقائياً قبل كتابة أي سجل هنا.",
+                ),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -409,7 +471,7 @@ fun AboutScreen(
                 FilterChip(
                     selected = selectedSeverity == null,
                     onClick = { selectedSeverity = null },
-                    label = { Text("Tout (${entries.size})") },
+                    label = { Text("${s.common.all} (${entries.size})") },
                     modifier = Modifier.testTag("log_filter_all"),
                 )
                 ErrorSeverity.entries.forEach { sev ->
@@ -417,7 +479,7 @@ fun AboutScreen(
                     FilterChip(
                         selected = selectedSeverity == sev,
                         onClick = { selectedSeverity = if (selectedSeverity == sev) null else sev },
-                        label = { Text("${sev.labelFr} ($count)") },
+                        label = { Text("${sev.label(lang)} ($count)") },
                         modifier = Modifier.testTag("log_filter_${sev.name.lowercase()}"),
                     )
                 }
@@ -428,29 +490,33 @@ fun AboutScreen(
                     onClick = {
                         val envSummary = DiagnosticRunner.buildEnvironmentSummary(context, container, prefs)
                         val report = AppErrorLog.exportTextReport(BuildConfig.VERSION_NAME, envSummary)
-                        ClipboardHelper.copyText(context, "Journal MFTH Planner", report, vibrate = true)
-                        scope.launch { snackbarHostState.showSnackbar("Rapport copié dans le presse-papiers.") }
+                        ClipboardHelper.copyText(context, s.settings.errorLogTitle, report, vibrate = true)
+                        scope.launch { snackbarHostState.showSnackbar(s.common.copiedToast) }
                     },
                     modifier = Modifier.weight(1f),
                 ) {
                     Icon(Icons.Outlined.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Copier rapport")
+                    Text(CompanionCopy.t(lang, "Copier rapport", "Copy report", "نسخ التقرير"))
                 }
                 OutlinedButton(
                     onClick = {
                         val envSummary = DiagnosticRunner.buildEnvironmentSummary(context, container, prefs)
                         val report = AppErrorLog.exportTextReport(BuildConfig.VERSION_NAME, envSummary)
-                        val shared = ClipboardHelper.shareText(context, "Journal MFTH Planner", report)
+                        val shared = ClipboardHelper.shareText(context, s.settings.errorLogTitle, report)
                         if (!shared) {
-                            scope.launch { snackbarHostState.showSnackbar("Aucune application de partage trouvée.") }
+                            scope.launch {
+                                snackbarHostState.showSnackbar(
+                                    CompanionCopy.t(lang, "Aucune application de partage trouvée.", "No sharing app found.", "لم يتم العثور على تطبيق للمشاركة.")
+                                )
+                            }
                         }
                     },
                     modifier = Modifier.weight(1f),
                 ) {
                     Icon(Icons.Outlined.Share, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Partager")
+                    Text(s.common.share)
                 }
             }
 
@@ -462,8 +528,11 @@ fun AboutScreen(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(
-                        text = if (entries.isEmpty()) "Aucune erreur enregistrée durant cette session."
-                        else "Aucune entrée pour ce filtre.",
+                        text = if (entries.isEmpty()) {
+                            CompanionCopy.t(lang, "Aucune erreur enregistrée durant cette session.", "No errors recorded during this session.", "لم تُسجّل أي أخطاء خلال هذه الجلسة.")
+                        } else {
+                            CompanionCopy.t(lang, "Aucune entrée pour ce filtre.", "No entries for this filter.", "لا توجد عناصر لهذا المرشح.")
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(14.dp),
@@ -498,12 +567,12 @@ fun AboutScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                             ) {
                                 Text(
-                                    text = "[${entry.severity.labelFr}] ${entry.tag}",
+                                    text = "[${entry.severity.label(lang)}] ${entry.tag}",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = entryTitleColor,
                                 )
                                 Text(
-                                    text = DateFormatHelper.formatRelative(entry.timestampMs),
+                                    text = DateFormatHelper.formatRelative(entry.timestampMs, lang),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )

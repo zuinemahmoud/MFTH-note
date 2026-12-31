@@ -3,6 +3,7 @@ package com.example.ui.viewmodel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.AppContainer
+import com.example.data.model.AppLanguage
 import com.example.data.model.BlockEntity
 import com.example.data.model.BlockType
 import com.example.data.model.ProjectEntity
@@ -110,6 +111,10 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
 
     fun setThemePalette(palette: ThemePalette) {
         viewModelScope.launch { container.prefs.setThemePalette(palette) }
+    }
+
+    fun setAppLanguage(language: AppLanguage) {
+        viewModelScope.launch { container.prefs.setAppLanguage(language) }
     }
 
     fun toggleQuickAction(actionId: String) {

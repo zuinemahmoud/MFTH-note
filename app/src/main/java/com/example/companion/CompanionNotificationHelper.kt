@@ -13,6 +13,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.example.MainActivity
 import com.example.R
+import com.example.data.model.AppLanguage
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -59,10 +60,10 @@ class CompanionNotificationHelper(context: Context) {
         if (mgr.getNotificationChannel(CHANNEL_ID) == null) {
             val channel = NotificationChannel(
                 CHANNEL_ID,
-                "Compagnon MFTH",
+                appContext.getString(R.string.companion_channel_name),
                 NotificationManager.IMPORTANCE_DEFAULT,
             ).apply {
-                description = "Alertes amicales, musique et rappels intelligents du Compagnon MFTH."
+                description = appContext.getString(R.string.companion_channel_desc)
             }
             mgr.createNotificationChannel(channel)
         }
@@ -110,18 +111,46 @@ class CompanionNotificationHelper(context: Context) {
         return record
     }
 
-    fun buildUnreadSummarySpeech(companionName: String): String {
+    fun buildUnreadSummarySpeech(
+        companionName: String,
+        lang: AppLanguage = AppLanguage.FR,
+    ): String {
+        val resolved = lang.resolve()
         val list = _recentNotifications.value
         if (list.isEmpty()) {
-            return "Tout est calme, aucune nouvelle notification pour le moment. Je veille au grain !"
+            return when (resolved) {
+                AppLanguage.EN -> "All clear—no new notifications right now. I am keeping watch!"
+                AppLanguage.AR -> "كل شيء هادئ، لا توجد إشعارات جديدة حالياً. أنا أراقب لك!"
+                else -> "Tout est calme, aucune nouvelle notification pour le moment. Je veille au grain !"
+            }
         }
         val top = list.take(3)
         return buildString {
-            append("$companionName te partage ")
-            append(if (top.size == 1) "ta dernière notification : " else "tes ${top.size} dernières notifications : ")
-            top.forEachIndexed { idx, item ->
-                if (idx > 0) append(". Ensuite : ")
-                append("${item.title}. ${item.body}")
+            when (resolved) {
+                AppLanguage.EN -> {
+                    append("$companionName sharing ")
+                    append(if (top.size == 1) "your latest notification: " else "your ${top.size} latest notifications: ")
+                    top.forEachIndexed { idx, item ->
+                        if (idx > 0) append(". Next: ")
+                        append("${item.title}. ${item.body}")
+                    }
+                }
+                AppLanguage.AR -> {
+                    append("يشاركك $companionName ")
+                    append(if (top.size == 1) "آخر إشعار: " else "آخر ${top.size} إشعارات: ")
+                    top.forEachIndexed { idx, item ->
+                        if (idx > 0) append(". ثم: ")
+                        append("${item.title}. ${item.body}")
+                    }
+                }
+                else -> {
+                    append("$companionName te partage ")
+                    append(if (top.size == 1) "ta dernière notification : " else "tes ${top.size} dernières notifications : ")
+                    top.forEachIndexed { idx, item ->
+                        if (idx > 0) append(". Ensuite : ")
+                        append("${item.title}. ${item.body}")
+                    }
+                }
             }
         }
     }

@@ -1,0 +1,14 @@
+<resources>
+    <string name="app_name">MFTH Planner</string>
+    <string name="share_action_label">Send to MFTH Planner</string>
+    <string name="shortcut_paste_short">Paste block</string>
+    <string name="shortcut_paste_long">Paste clipboard into project</string>
+    <string name="shortcut_new_project_short">New project</string>
+    <string name="shortcut_new_project_long">Create a new project</string>
+    <string name="shortcut_clipboard_short">Clipboard</string>
+    <string name="shortcut_clipboard_long">Open the smart clipboard manager</string>
+    <string name="shortcut_wiki_short">Wiki &amp; help</string>
+    <string name="shortcut_wiki_long">Open the offline interactive Wiki</string>
+    <string name="companion_channel_name">MFTH Companion</string>
+    <string name="companion_channel_desc">Smart notifications and alerts from the MFTH Planner Companion.</string>
+</resources>

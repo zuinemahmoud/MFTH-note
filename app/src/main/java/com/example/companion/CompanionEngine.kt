@@ -7,14 +7,15 @@ import android.os.BatteryManager
 import com.example.data.ai.AiOrchestrator
 import com.example.data.ai.PrivateLmAutoConnector
 import com.example.data.ai.PrivateLmStatus
+import com.example.data.i18n.label
 import com.example.data.model.AiActionSlot
+import com.example.data.model.AppLanguage
 import com.example.data.model.BlockType
 import com.example.data.model.ChatTurn
 import com.example.data.model.ProjectSummary
 import com.example.data.prefs.AppPreferences
 import com.example.data.prefs.UserPrefs
 import com.example.data.repository.PlannerRepository
-import com.example.service.OverlayFloatingService
 import com.example.util.AppErrorLog
 import com.example.util.AppWindowHelper
 import com.example.util.ClipboardHelper
@@ -68,16 +69,7 @@ class CompanionEngine(
     private val _mood = MutableStateFlow(CompanionMood.HAPPY)
     val mood: StateFlow<CompanionMood> = _mood.asStateFlow()
 
-    private val _currentThought = MutableStateFlow(
-        CompanionThought(
-            id = "boot",
-            text = "Salut ! Je suis prêt à t'épauler aujourd'hui. Dis-moi quoi faire ou laisse-moi veiller en autonomie.",
-            mood = CompanionMood.HAPPY,
-            categoryLabel = "Compagnon",
-            actionLabel = "Surprise",
-            actionKind = CompanionActionKind.OPEN_APPS,
-        )
-    )
+    private val _currentThought = MutableStateFlow(CompanionCopy.bootThought(AppLanguage.SYSTEM))
     val currentThought: StateFlow<CompanionThought> = _currentThought.asStateFlow()
 
     private val _chatMessages = MutableStateFlow<List<CompanionChatMessage>>(emptyList())
@@ -118,6 +110,18 @@ class CompanionEngine(
     }
 
     private fun observeSubsystems() {
+        // 0. Mettre à jour la pensée d'accueil si la langue change
+        scope.launch {
+            var lastLang: AppLanguage? = null
+            prefs.prefsFlow.collect { p ->
+                val resolved = p.appLanguage.resolve()
+                if (lastLang != null && lastLang != resolved && _currentThought.value.id == "boot") {
+                    _currentThought.value = CompanionCopy.bootThought(resolved)
+                }
+                lastLang = resolved
+            }
+        }
+
         // 1. Baisse automatiquement la musique quand le Compagnon parle (ducking doux)
         scope.launch {
             ttsController.isSpeaking.collect { speaking ->
@@ -135,27 +139,29 @@ class CompanionEngine(
                 if (event.entry.content == lastClipboardSeenText) return@collect
                 lastClipboardSeenText = event.entry.content
 
+                val lang = curPrefs.appLanguage.resolve()
                 val cat = event.entry.category
-                val reaction = when {
-                    AppWindowHelper.extractNormalizedUrl(event.entry.content) != null ->
-                        "Oh, un nouveau lien copié ! Tu veux que je l'ouvre ou que je l'ajoute à tes projets ?"
-                    cat.name == "CODE" ->
-                        "J'ai repéré un extrait de code ! Je peux l'enregistrer dans un bloc ou le nettoyer."
-                    event.isDuplicate ->
-                        "Tu viens de recopier un extrait que j'avais déjà gardé au chaud."
-                    else ->
-                        "Nouvel extrait capturé (${cat.labelFr}). Touche pour le ranger quand tu veux !"
-                }
+                val reaction = CompanionCopy.clipboardReaction(
+                    lang = lang,
+                    hasUrl = AppWindowHelper.extractNormalizedUrl(event.entry.content) != null,
+                    isCode = cat.name == "CODE",
+                    isDup = event.isDuplicate,
+                    cat = cat,
+                )
                 emitThought(
                     text = reaction,
                     mood = CompanionMood.CURIOUS,
-                    category = "Presse-papiers",
-                    actionLabel = "Ouvrir presse-papiers",
+                    category = CompanionCopy.t(lang, "Presse-papiers", "Clipboard", "الحافظة"),
+                    actionLabel = CompanionCopy.t(lang, "Ouvrir presse-papiers", "Open clipboard", "فتح الحافظة"),
                     actionKind = CompanionActionKind.OPEN_CLIPBOARD,
                     speakIfAuto = curPrefs.companionAutoSpeakEnabled && event.entry.content.length > 18,
                     prefs = curPrefs,
                 )
-                logActivity("Réaction presse-papiers", reaction, "Veille")
+                logActivity(
+                    CompanionCopy.t(lang, "Réaction presse-papiers", "Clipboard reaction", "تفاعل الحافظة"),
+                    reaction,
+                    CompanionCopy.t(lang, "Veille", "Watch", "مراقبة"),
+                )
             }
         }
 
@@ -164,28 +170,40 @@ class CompanionEngine(
             networkMonitor.isOnlineFlow.drop(1).collect { online ->
                 val curPrefs = prefs.prefsFlow.first()
                 if (!curPrefs.companionEnabled || !curPrefs.companionNotifySystem) return@collect
+                val lang = curPrefs.appLanguage.resolve()
                 val msg = if (online) {
-                    "Connexion Internet retrouvée ! Tous tes modèles Mode A et recherches web sont disponibles."
+                    CompanionCopy.t(
+                        lang,
+                        "Connexion Internet retrouvée ! Tous tes modèles Mode A et recherches web sont disponibles.",
+                        "Internet connection restored! All Mode A models and web search are available.",
+                        "تمت استعادة الاتصال بالإنترنت! جميع نماذج الوضع A والبحث متاحة الآن.",
+                    )
                 } else {
-                    "Plus de connexion détectée. Pas de panique : tes projets, ton lecteur et le mode local restent 100 % prêts."
+                    CompanionCopy.t(
+                        lang,
+                        "Plus de connexion détectée. Pas de panique : tes projets, ton lecteur et le mode local restent 100 % prêts.",
+                        "No internet detected. Don't worry: your projects, music player, and local models stay 100% ready.",
+                        "انقطع الاتصال بالإنترنت. لا تقلق: مشاريعك ومشغل الصوت والوضع المحلي جاهزة بالكامل.",
+                    )
                 }
+                val netLabel = CompanionCopy.t(lang, "Réseau", "Network", "الشبكة")
                 emitThought(
                     text = msg,
                     mood = if (online) CompanionMood.HAPPY else CompanionMood.FOCUSED,
-                    category = "Réseau",
-                    actionLabel = if (!online) "Vérifier PrivateLM" else null,
+                    category = netLabel,
+                    actionLabel = if (!online) CompanionCopy.t(lang, "Vérifier PrivateLM", "Check PrivateLM", "فحص PrivateLM") else null,
                     actionKind = if (!online) CompanionActionKind.CONNECT_PRIVATELM else CompanionActionKind.NONE,
                     speakIfAuto = curPrefs.companionAutoSpeakEnabled && curPrefs.companionSpeakNotifications,
                     prefs = curPrefs,
                 )
                 if (curPrefs.companionSpeakNotifications && shouldPostSystemNotif()) {
                     notificationHelper.postCompanionNotification(
-                        title = "${curPrefs.companionName} · Réseau",
+                        title = "${curPrefs.companionName} · $netLabel",
                         body = msg,
-                        category = "Réseau",
+                        category = netLabel,
                     )
                 }
-                logActivity("État réseau", msg, "Système")
+                logActivity(netLabel, msg, CompanionCopy.t(lang, "Système", "System", "النظام"))
             }
         }
 
@@ -194,20 +212,26 @@ class CompanionEngine(
             privateLmAutoConnector.status.collect { st ->
                 val curPrefs = prefs.prefsFlow.first()
                 if (!curPrefs.companionEnabled) return@collect
+                val lang = curPrefs.appLanguage.resolve()
                 val isNowConnected = st is PrivateLmStatus.Connected
                 if (isNowConnected && !lastPrivateLmConnected) {
                     lastPrivateLmConnected = true
-                    val msg = "Super nouvelle : ${st.label} est en ligne avec ${st.modelCount} modèle(s) local !"
+                    val msg = CompanionCopy.t(
+                        lang,
+                        "Super nouvelle : ${st.label} est en ligne avec ${st.modelCount} modèle(s) local !",
+                        "Great news: ${st.label} is online with ${st.modelCount} local model(s)!",
+                        "خبر رائع: ${st.label} متصل الآن مع ${st.modelCount} نموذج محلي!",
+                    )
                     emitThought(
                         text = msg,
                         mood = CompanionMood.EXCITED,
                         category = "PrivateLM",
-                        actionLabel = "Fournisseurs IA",
+                        actionLabel = CompanionCopy.t(lang, "Fournisseurs IA", "AI Providers", "مزودو الذكاء"),
                         actionKind = CompanionActionKind.OPEN_PROVIDERS,
                         speakIfAuto = curPrefs.companionAutoSpeakEnabled,
                         prefs = curPrefs,
                     )
-                    logActivity("PrivateLM détecté", msg, "IA Locale")
+                    logActivity("PrivateLM", msg, "PrivateLM")
                 } else if (!isNowConnected) {
                     lastPrivateLmConnected = false
                 }
@@ -219,42 +243,59 @@ class CompanionEngine(
             musicPlayer.events.collect { event ->
                 val curPrefs = prefs.prefsFlow.first()
                 if (!curPrefs.companionEnabled) return@collect
+                val lang = curPrefs.appLanguage.resolve()
+                val musicCat = CompanionCopy.t(lang, "Musique", "Music", "الموسيقى")
                 when (event) {
                     is MusicPlayerEvent.TrackStarted -> {
                         val msg = if (event.track.isAmbient) {
-                            "Ambiance « ${event.track.title} » lancée. Installe-toi bien !"
+                            CompanionCopy.t(
+                                lang,
+                                "Ambiance « ${event.track.title} » lancée. Installe-toi bien !",
+                                "Ambiance \"${event.track.title}\" started. Make yourself comfortable!",
+                                "تم تشغيل أجواء «${event.track.title}». استمتع بالهدوء!",
+                            )
                         } else {
-                            "Lecture en cours : « ${event.track.title} »."
+                            CompanionCopy.t(
+                                lang,
+                                "Lecture en cours : « ${event.track.title} ».",
+                                "Now playing: \"${event.track.title}\".",
+                                "قيد التشغيل الآن: «${event.track.title}».",
+                            )
                         }
                         _mood.value = CompanionMood.CHILL
                         _currentThought.value = CompanionThought(
                             id = UUID.randomUUID().toString(),
                             text = msg,
                             mood = CompanionMood.CHILL,
-                            categoryLabel = "Musique",
-                            actionLabel = "Lecteur",
+                            categoryLabel = musicCat,
+                            actionLabel = CompanionCopy.t(lang, "Lecteur", "Player", "المشغل"),
                             actionKind = CompanionActionKind.OPEN_MUSIC,
                         )
-                        logActivity("Lecture audio", msg, "Musique")
+                        logActivity(musicCat, msg, musicCat)
                     }
                     MusicPlayerEvent.SleepTimerFinished -> {
-                        val msg = "Minuterie musicale terminée ! J'ai mis la lecture en pause tout en douceur."
+                        val msg = CompanionCopy.t(
+                            lang,
+                            "Minuterie musicale terminée ! J'ai mis la lecture en pause tout en douceur.",
+                            "Music sleep timer finished! I gently paused playback.",
+                            "انتهى مؤقت النوم للموسيقى! أوقفت التشغيل بهدوء.",
+                        )
                         emitThought(
                             text = msg,
                             mood = CompanionMood.CHILL,
-                            category = "Minuteur",
+                            category = CompanionCopy.t(lang, "Minuteur", "Timer", "المؤقت"),
                             speakIfAuto = curPrefs.companionAutoSpeakEnabled,
                             prefs = curPrefs,
                         )
                         notificationHelper.postCompanionNotification(
-                            title = "${curPrefs.companionName} · Pause douce",
+                            title = "${curPrefs.companionName} · $musicCat",
                             body = msg,
-                            category = "Musique",
+                            category = musicCat,
                         )
-                        logActivity("Minuteur sommeil", msg, "Musique")
+                        logActivity(musicCat, msg, musicCat)
                     }
                     is MusicPlayerEvent.Error -> {
-                        logActivity("Alerte audio", event.message, "Musique")
+                        logActivity(musicCat, event.message, musicCat)
                     }
                 }
             }
@@ -290,8 +331,9 @@ class CompanionEngine(
     }
 
     private suspend fun runGreetingAndBootGreeting(curPrefs: UserPrefs) {
+        val lang = curPrefs.appLanguage.resolve()
         val projects = runCatching { plannerRepository.projectSummaries.first() }.getOrDefault(emptyList())
-        val greeting = buildPersonalizedGreeting(curPrefs, projects)
+        val greeting = CompanionCopy.greeting(curPrefs, projects)
         _chatMessages.value = listOf(
             CompanionChatMessage(
                 id = UUID.randomUUID().toString(),
@@ -302,8 +344,8 @@ class CompanionEngine(
         emitThought(
             text = greeting,
             mood = CompanionMood.HAPPY,
-            category = "Accueil",
-            actionLabel = "Résumer projets",
+            category = CompanionCopy.t(lang, "Accueil", "Home", "الرئيسية"),
+            actionLabel = CompanionCopy.t(lang, "Résumer projets", "Summarize projects", "تلخيص المشاريع"),
             actionKind = CompanionActionKind.OPEN_PROJECTS,
             speakIfAuto = curPrefs.companionAutoSpeakEnabled,
             prefs = curPrefs,
@@ -318,6 +360,7 @@ class CompanionEngine(
     }
 
     private suspend fun performAutonomousInitiative(curPrefs: UserPrefs, forcedByUser: Boolean) {
+        val lang = curPrefs.appLanguage.resolve()
         val summaries = runCatching { plannerRepository.projectSummaries.first() }.getOrDefault(emptyList())
         val totalBlocks = summaries.sumOf { it.totalBlocks }
         val toVerify = summaries.sumOf { it.toVerifyBlocks }
@@ -327,31 +370,34 @@ class CompanionEngine(
         val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
         val musicPlaying = musicPlayer.state.value.isPlaying
 
-        // Alerte batterie faible proactive
         if (batteryPct in 1..18 && !lastLowBatteryWarned && curPrefs.companionNotifySystem) {
             lastLowBatteryWarned = true
-            val msg = "Ta batterie est à $batteryPct %. J'allège mon rythme et je te conseille le mode économie si besoin."
+            val msg = CompanionCopy.t(
+                lang,
+                "Ta batterie est à $batteryPct %. J'allège mon rythme et je te conseille le mode économie si besoin.",
+                "Battery is at $batteryPct%. I'm slowing down background checks; consider battery saver mode.",
+                "البطارية عند $batteryPct%. سأخفف النشاط الخلفي وأنصح بتفعيل وضع توفير الطاقة.",
+            )
             emitThought(
                 text = msg,
                 mood = CompanionMood.ALERT,
-                category = "Batterie",
-                actionLabel = "Réglages",
+                category = CompanionCopy.t(lang, "Batterie", "Battery", "البطارية"),
+                actionLabel = CompanionCopy.t(lang, "Réglages", "Settings", "الإعدادات"),
                 actionKind = CompanionActionKind.OPEN_SETTINGS,
                 speakIfAuto = curPrefs.companionAutoSpeakEnabled && curPrefs.companionSpeakNotifications,
                 prefs = curPrefs,
             )
             notificationHelper.postCompanionNotification(
-                title = "${curPrefs.companionName} · Batterie ($batteryPct %)",
+                title = "${curPrefs.companionName} · $batteryPct%",
                 body = msg,
-                category = "Batterie",
+                category = CompanionCopy.t(lang, "Batterie", "Battery", "البطارية"),
             )
-            logActivity("Veille batterie", msg, "Système")
+            logActivity(CompanionCopy.t(lang, "Veille batterie", "Battery watch", "مراقبة البطارية"), msg, "System")
             return
         } else if (batteryPct > 25) {
             lastLowBatteryWarned = false
         }
 
-        // Micro-actions autonomes réelles quand companionAutoExecuteEnabled est actif
         val step = heartbeatStep++ % 5
         when (step) {
             0 -> {
@@ -360,126 +406,168 @@ class CompanionEngine(
                 ) {
                     val status = privateLmAutoConnector.tryAutoConnect(force = forcedByUser)
                     if (status is PrivateLmStatus.Connected) {
-                        val msg = "J'ai reconnecté ton serveur local ${status.label} tout seul !"
+                        val msg = CompanionCopy.t(
+                            lang,
+                            "J'ai reconnecté ton serveur local ${status.label} tout seul !",
+                            "I automatically reconnected your local server ${status.label}!",
+                            "أعدت الاتصال بخادمك المحلي ${status.label} تلقائياً!",
+                        )
                         emitThought(
                             text = msg,
                             mood = CompanionMood.EXCITED,
-                            category = "Auto-action",
-                            actionLabel = "Modèles IA",
+                            category = "PrivateLM",
+                            actionLabel = CompanionCopy.t(lang, "Modèles IA", "AI Models", "نماذج الذكاء"),
                             actionKind = CompanionActionKind.OPEN_PROVIDERS,
                             speakIfAuto = curPrefs.companionAutoSpeakEnabled,
                             prefs = curPrefs,
                         )
-                        logActivity("Auto-connexion PrivateLM", msg, "Autonomie")
+                        logActivity("PrivateLM", msg, "Auto")
                         return
                     }
                 }
                 val msg = when {
-                    toVerify > 0 -> styleReply(
-                        curPrefs.companionPersonality,
+                    toVerify > 0 -> CompanionCopy.t(
+                        lang,
                         "Tu as $toVerify bloc(s) « À vérifier » dans tes projets. On les trie ensemble quand tu veux !",
-                        "Action rapide : $toVerify bloc(s) attendent ta validation.",
-                        "$toVerify blocs en attente… prends ton temps pour les valider sereinement.",
-                        "$toVerify items en statut TO_VERIFY prêts pour revue.",
+                        "You have $toVerify block(s) marked To verify. Ready to review them together anytime!",
+                        "لديك $toVerify بطاقة بحاجة للمراجعة في مشاريعك. يمكننا ترتيبها متى أردت!",
                     )
-                    totalBlocks > 0 && unsent == 0 ->
-                        "Tous tes blocs actuels ont été envoyés ou traités ! Tu avances super bien."
-                    else ->
-                        "Je suis là en toile de fond. Dis « joue de la pluie », « ouvre YouTube » ou « note que… » dès que tu veux."
+                    totalBlocks > 0 && unsent == 0 -> CompanionCopy.t(
+                        lang,
+                        "Tous tes blocs actuels ont été envoyés ou traités ! Tu avances super bien.",
+                        "All your current blocks have been sent or handled! Great progress.",
+                        "جميع بطاقاتك الحالية أُرسلت أو أُنجزت! تقدم رائع.",
+                    )
+                    else -> CompanionCopy.t(
+                        lang,
+                        "Je suis là en toile de fond. Dis « joue de la pluie », « ouvre YouTube » ou « note que… » dès que tu veux.",
+                        "I'm right here in the background. Say \"play soft rain\", \"open YouTube\", or \"note that...\" anytime.",
+                        "أنا هنا بجانبك. قل «شغل موسيقى»، «افتح يوتيوب» أو «سجل ملاحظة...» متى تشاء.",
+                    )
                 }
                 emitThought(
                     text = msg,
                     mood = CompanionMood.CURIOUS,
-                    category = "Projets",
-                    actionLabel = "Voir projets",
+                    category = CompanionCopy.t(lang, "Projets", "Projects", "المشاريع"),
+                    actionLabel = CompanionCopy.t(lang, "Voir projets", "View projects", "عرض المشاريع"),
                     actionKind = CompanionActionKind.OPEN_PROJECTS,
                     speakIfAuto = curPrefs.companionAutoSpeakEnabled || forcedByUser,
                     prefs = curPrefs,
                 )
-                logActivity("Bilan spontané", msg, "Projets")
+                logActivity(CompanionCopy.t(lang, "Bilan spontané", "Quick check", "ملخص تلقائي"), msg, "Projects")
             }
             1 -> {
                 val msg = if (!musicPlaying && (hour >= 21 || hour <= 6)) {
-                    "Il est tard — je peux te lancer « Nuit étoilée » ou « Pluie douce » dans mon lecteur intégré."
+                    CompanionCopy.t(
+                        lang,
+                        "Il est tard — je peux te lancer « Nuit étoilée » ou « Pluie douce » dans mon lecteur intégré.",
+                        "It's late—I can start \"Starry Night\" or \"Soft Rain\" in my built-in player.",
+                        "الوقت متأخر — يمكنني تشغيل «ليلة مرصعة» أو «مطر هادئ» في المشغل المدمج.",
+                    )
                 } else if (!musicPlaying) {
-                    "Envie d'une ambiance sonore pour rester concentré ? Touche pour lancer Focus Lo-Fi !"
+                    CompanionCopy.t(
+                        lang,
+                        "Envie d'une ambiance sonore pour rester concentré ? Touche pour lancer Focus Lo-Fi !",
+                        "Need focus ambiance to stay in flow? Tap to start Lo-Fi Focus!",
+                        "هل ترغب بأجواء هادئة للتركيز؟ اضغط لتشغيل «تركيز Lo-Fi»!",
+                    )
                 } else {
-                    "La musique tourne en douceur (${musicPlayer.state.value.currentTrack?.title ?: "lecture active"}). Tu veux passer à la suivante ?"
+                    CompanionCopy.t(
+                        lang,
+                        "La musique tourne en douceur (${musicPlayer.state.value.currentTrack?.title ?: ""}). Tu veux passer à la suivante ?",
+                        "Music is playing smoothly (${musicPlayer.state.value.currentTrack?.title ?: ""}). Skip to next track?",
+                        "الموسيقى تعمل بهدوء (${musicPlayer.state.value.currentTrack?.title ?: ""}). هل ننتقل للمقطع التالي؟",
+                    )
                 }
                 emitThought(
                     text = msg,
                     mood = CompanionMood.CHILL,
-                    category = "Ambiance",
-                    actionLabel = if (!musicPlaying) "Lancer musique" else "Piste suivante",
+                    category = CompanionCopy.t(lang, "Ambiance", "Ambiance", "الأجواء"),
+                    actionLabel = if (!musicPlaying) CompanionCopy.t(lang, "Lancer musique", "Play music", "تشغيل الموسيقى")
+                    else CompanionCopy.t(lang, "Piste suivante", "Next track", "التالي"),
                     actionKind = if (!musicPlaying) CompanionActionKind.TOGGLE_MUSIC else CompanionActionKind.NEXT_TRACK,
                     speakIfAuto = curPrefs.companionAutoSpeakEnabled || forcedByUser,
                     prefs = curPrefs,
                 )
-                logActivity("Suggestion musicale", msg, "Musique")
+                logActivity(CompanionCopy.t(lang, "Suggestion musicale", "Music suggestion", "اقتراح موسيقي"), msg, "Music")
             }
             2 -> {
                 val msg = if (curPrefs.companionAutoExecuteEnabled) {
                     val clip = ClipboardHelper.readClipSnapshot(appContext)
                     if (clip != null && !clip.isOsSensitive && clip.text != lastClipboardSeenText && clip.text.length in 6..4000) {
                         lastClipboardSeenText = clip.text
-                        "J'ai jeté un œil au presse-papiers : je garde ton dernier extrait prêt si tu veux l'importer."
+                        CompanionCopy.t(
+                            lang,
+                            "J'ai jeté un œil au presse-papiers : je garde ton dernier extrait prêt si tu veux l'importer.",
+                            "Checked the clipboard: I'm keeping your latest snippet ready to import.",
+                            "ألقيت نظرة على الحافظة: أحتفظ بآخر مقتطف جاهزاً للاستيراد.",
+                        )
                     } else {
-                        pickFriendlyCheckIn(curPrefs, hour)
+                        CompanionCopy.checkIn(curPrefs, hour)
                     }
                 } else {
-                    pickFriendlyCheckIn(curPrefs, hour)
+                    CompanionCopy.checkIn(curPrefs, hour)
                 }
-                val notifTitle = "${curPrefs.companionName} · Petit coucou"
                 val shouldPost = forcedByUser || (curPrefs.companionSpeakNotifications && shouldPostSystemNotif())
                 if (shouldPost) {
                     notificationHelper.postCompanionNotification(
-                        title = notifTitle,
+                        title = "${curPrefs.companionName} · ${CompanionCopy.t(lang, "Petit coucou", "Check-in", "تحية")}",
                         body = msg,
-                        category = "Compagnon",
+                        category = CompanionCopy.t(lang, "Compagnon", "Companion", "الرفيق"),
                         postSystemBanner = true,
                     )
                 }
                 emitThought(
                     text = msg,
                     mood = CompanionMood.HAPPY,
-                    category = "Notification",
-                    actionLabel = "Lire notifs",
+                    category = CompanionCopy.t(lang, "Notification", "Notification", "إشعار"),
+                    actionLabel = CompanionCopy.t(lang, "Lire notifs", "Read notifs", "قراءة الإشعارات"),
                     actionKind = CompanionActionKind.READ_NOTIFICATIONS,
                     speakIfAuto = (curPrefs.companionAutoSpeakEnabled && curPrefs.companionSpeakNotifications) || forcedByUser,
                     prefs = curPrefs,
                 )
-                logActivity("Check-in autonome", msg, "Compagnon")
+                logActivity("Check-in", msg, "Companion")
             }
             3 -> {
+                val activeApps = runCatching { AppWindowHelper.listLaunchableApps(appContext).size }.getOrDefault(0)
                 val msg = if (trashCount >= 5) {
-                    "Ta corbeille contient $trashCount éléments supprimés — je te le signale au cas où tu voudrais faire le tri."
+                    CompanionCopy.t(
+                        lang,
+                        "Ta corbeille contient $trashCount éléments supprimés — je te le signale au cas où tu voudrais faire le tri.",
+                        "Your trash holds $trashCount deleted items—just letting you know if you'd like to clean up.",
+                        "سلة المهملات تحتوي على $trashCount عناصر محذوفة — أخبرك فقط إذا أردت تنظيفها.",
+                    )
                 } else {
-                    val activeApps = runCatching { AppWindowHelper.listLaunchableApps(appContext).size }.getOrDefault(0)
-                    "Je peux ouvrir n'importe laquelle de tes $activeApps applications ou un site web juste en me le demandant."
+                    CompanionCopy.t(
+                        lang,
+                        "Je peux ouvrir n'importe laquelle de tes $activeApps applications ou un site web juste en me le demandant.",
+                        "I can launch any of your $activeApps apps or open a website whenever you ask.",
+                        "يمكنني فتح أي تطبيق من تطبيقاتك الـ $activeApps أو أي موقع ويب بمجرد طلبك.",
+                    )
                 }
                 emitThought(
                     text = msg,
                     mood = CompanionMood.FOCUSED,
-                    category = "Lanceur",
-                    actionLabel = "Ouvrir une app",
+                    category = CompanionCopy.t(lang, "Lanceur", "Launcher", "المشغّل"),
+                    actionLabel = CompanionCopy.t(lang, "Ouvrir une app", "Open an app", "فتح تطبيق"),
                     actionKind = CompanionActionKind.OPEN_APPS,
                     speakIfAuto = curPrefs.companionAutoSpeakEnabled || forcedByUser,
                     prefs = curPrefs,
                 )
-                logActivity("Rappel capacités", msg, "Lanceur")
+                logActivity("Launcher", msg, "Launcher")
             }
             else -> {
-                val msg = pickFriendlyTip(curPrefs, batteryPct)
+                val msg = CompanionCopy.tip(curPrefs, batteryPct)
                 emitThought(
                     text = msg,
                     mood = CompanionMood.HAPPY,
-                    category = "Ami",
-                    actionLabel = "Auto-diagnostic",
+                    category = CompanionCopy.t(lang, "Ami", "Friend", "صديق"),
+                    actionLabel = CompanionCopy.t(lang, "Auto-diagnostic", "Diagnostic", "تشخيص"),
                     actionKind = CompanionActionKind.OPEN_DIAGNOSTIC,
                     speakIfAuto = curPrefs.companionAutoSpeakEnabled || forcedByUser,
                     prefs = curPrefs,
                 )
-                logActivity("Pensée spontanée", msg, "Compagnon")
+                logActivity("Tip", msg, "Companion")
             }
         }
     }
@@ -501,11 +589,12 @@ class CompanionEngine(
                     text = replyText,
                     executedAction = actionTag,
                 )
+                val lang = curPrefs.appLanguage.resolve()
                 _currentThought.value = CompanionThought(
                     id = UUID.randomUUID().toString(),
                     text = replyText,
                     mood = newMood,
-                    categoryLabel = actionTag ?: "Réponse",
+                    categoryLabel = actionTag ?: CompanionCopy.t(lang, "Réponse", "Reply", "رد"),
                 )
                 if (intent !is CompanionIntent.Silence &&
                     (curPrefs.ttsAutoReadReplies || curPrefs.companionAutoSpeakEnabled || spokenViaVoice)
@@ -534,11 +623,27 @@ class CompanionEngine(
                 CompanionActionKind.OPEN_DIAGNOSTIC -> _navigationEvents.tryEmit(CompanionCommandNavigation.About)
                 CompanionActionKind.READ_NOTIFICATIONS -> announceNotificationsNow()
                 CompanionActionKind.CONNECT_PRIVATELM -> {
+                    val lang = curPrefs.appLanguage.resolve()
                     val res = privateLmAutoConnector.tryAutoConnect(force = true)
                     val msg = when (res) {
-                        is PrivateLmStatus.Connected -> "PrivateLM connecté sur ${res.baseUrl} (${res.modelCount} modèle(s))."
-                        is PrivateLmStatus.NeedsApiKey -> "PrivateLM détecté mais demande une clé API."
-                        else -> "PrivateLM non détecté pour le moment."
+                        is PrivateLmStatus.Connected -> CompanionCopy.t(
+                            lang,
+                            "PrivateLM connecté sur ${res.baseUrl} (${res.modelCount} modèle(s)).",
+                            "PrivateLM connected at ${res.baseUrl} (${res.modelCount} model(s)).",
+                            "تم الاتصال بـ PrivateLM على ${res.baseUrl} (${res.modelCount} نموذج).",
+                        )
+                        is PrivateLmStatus.NeedsApiKey -> CompanionCopy.t(
+                            lang,
+                            "PrivateLM détecté mais demande une clé API.",
+                            "PrivateLM detected but requires an API key.",
+                            "تم اكتشاف PrivateLM لكنه يتطلب مفتاح API.",
+                        )
+                        else -> CompanionCopy.t(
+                            lang,
+                            "PrivateLM non détecté pour le moment.",
+                            "PrivateLM not detected right now.",
+                            "لم يتم العثور على PrivateLM حالياً.",
+                        )
                     }
                     _statusToast.tryEmit(msg)
                     emitThought(msg, CompanionMood.FOCUSED, "PrivateLM", speakIfAuto = true, prefs = curPrefs)
@@ -554,39 +659,52 @@ class CompanionEngine(
     fun announceNotificationsNow() {
         scope.launch {
             val curPrefs = prefs.prefsFlow.first()
-            val summary = notificationHelper.buildUnreadSummarySpeech(curPrefs.companionName)
+            val lang = curPrefs.appLanguage.resolve()
+            val summary = notificationHelper.buildUnreadSummarySpeech(curPrefs.companionName, lang)
             appendChatMessage(isFromUser = false, text = summary, executedAction = "Notifications")
             emitThought(
                 text = summary,
                 mood = CompanionMood.ALERT,
-                category = "Notifications",
+                category = CompanionCopy.t(lang, "Notifications", "Notifications", "الإشعارات"),
                 speakIfAuto = true,
                 prefs = curPrefs,
                 forceManual = true,
             )
-            logActivity("Lecture notifications", summary, "Notifications")
+            logActivity("Notifications", summary, "Notifications")
         }
     }
 
     fun emitSampleNotificationAndSpeak() {
         scope.launch {
             val curPrefs = prefs.prefsFlow.first()
+            val lang = curPrefs.appLanguage.resolve()
             val summaries = runCatching { plannerRepository.projectSummaries.first() }.getOrDefault(emptyList())
             val pending = summaries.sumOf { it.toVerifyBlocks }
             val body = if (pending > 0) {
-                "Petit rappel amical : $pending bloc(s) sont marqués À vérifier, et je reste dispo si tu veux écouter de la musique."
+                CompanionCopy.t(
+                    lang,
+                    "Petit rappel amical : $pending bloc(s) sont marqués À vérifier, et je reste dispo si tu veux écouter de la musique.",
+                    "Friendly reminder: $pending block(s) are marked To verify, and I'm right here if you want some music.",
+                    "تذكير لطيف: هناك $pending بطاقة بحاجة للمراجعة، وأنا جاهز إن رغبت في الاستماع للموسيقى.",
+                )
             } else {
-                "Coucou ! Tout est en ordre côté projets et système. Profite bien de ta session !"
+                CompanionCopy.t(
+                    lang,
+                    "Coucou ! Tout est en ordre côté projets et système. Profite bien de ta session !",
+                    "Hey! Everything looks great across your projects and system. Enjoy your session!",
+                    "مرحباً! كل شيء منظم في مشاريعك والنظام. استمتع بوقتك وإنجازك!",
+                )
             }
+            val titleLabel = "${curPrefs.companionName} · ${CompanionCopy.t(lang, "Rappel vocal", "Voice reminder", "تذكير صوتي")}"
             notificationHelper.postCompanionNotification(
-                title = "${curPrefs.companionName} · Rappel vocal",
+                title = titleLabel,
                 body = body,
-                category = "Notification vocale",
+                category = "Voice",
                 postSystemBanner = true,
             )
-            speakCompanionText("Notification de ${curPrefs.companionName} : $body", curPrefs, forceManual = true)
-            appendChatMessage(isFromUser = false, text = body, executedAction = "Notification vocale")
-            logActivity("Notification vocale émise", body, "Notifications")
+            speakCompanionText("${curPrefs.companionName}: $body", curPrefs, forceManual = true)
+            appendChatMessage(isFromUser = false, text = body, executedAction = titleLabel)
+            logActivity(titleLabel, body, "Notifications")
         }
     }
 
@@ -604,18 +722,31 @@ class CompanionEngine(
     fun launchInstalledApp(packageName: String, label: String): Boolean {
         val ok = AppWindowHelper.bringAppToForeground(appContext, packageName)
         if (ok) {
-            scope.launch { prefs.recordLaunchedApp(packageName) }
-            val msg = "J'ai ouvert $label pour toi !"
-            _mood.value = CompanionMood.EXCITED
-            _currentThought.value = CompanionThought(
-                id = UUID.randomUUID().toString(),
-                text = msg,
-                mood = CompanionMood.EXCITED,
-                categoryLabel = "Lanceur",
-            )
-            logActivity("Application ouverte", label, "Lanceur")
+            scope.launch {
+                prefs.recordLaunchedApp(packageName)
+                val lang = prefs.prefsFlow.first().appLanguage.resolve()
+                val msg = CompanionCopy.t(
+                    lang,
+                    "J'ai ouvert $label pour toi !",
+                    "I opened $label for you!",
+                    "فتحتُ تطبيق $label لك!",
+                )
+                _mood.value = CompanionMood.EXCITED
+                _currentThought.value = CompanionThought(
+                    id = UUID.randomUUID().toString(),
+                    text = msg,
+                    mood = CompanionMood.EXCITED,
+                    categoryLabel = CompanionCopy.t(lang, "Lanceur", "Launcher", "المشغّل"),
+                )
+                logActivity("App", label, "Launcher")
+            }
         } else {
-            _statusToast.tryEmit("Impossible d'ouvrir $label.")
+            scope.launch {
+                val lang = prefs.prefsFlow.first().appLanguage.resolve()
+                _statusToast.tryEmit(
+                    CompanionCopy.t(lang, "Impossible d'ouvrir $label", "Unable to open $label", "تعذر فتح $label")
+                )
+            }
         }
         return ok
     }
@@ -624,59 +755,95 @@ class CompanionEngine(
         intent: CompanionIntent,
         curPrefs: UserPrefs,
     ): Triple<String, String?, CompanionMood> {
+        val lang = curPrefs.appLanguage.resolve()
         return when (intent) {
             is CompanionIntent.Silence -> {
                 ttsController.stop()
-                Triple("D'accord, je me mets en silence. Fais-moi signe quand tu veux !", "Silence", CompanionMood.CHILL)
+                Triple(
+                    CompanionCopy.t(
+                        lang,
+                        "D'accord, je me mets en silence. Fais-moi signe quand tu veux !",
+                        "Alright, going quiet. Ping me whenever you need me!",
+                        "حسناً، سألتزم الصمت الآن. نادِني متى أردت!",
+                    ),
+                    CompanionCopy.t(lang, "Silence", "Muted", "صمت"),
+                    CompanionMood.CHILL,
+                )
             }
             is CompanionIntent.SurpriseMe -> {
                 performAutonomousInitiative(curPrefs, forcedByUser = true)
-                Triple(_currentThought.value.text, "Initiative", _mood.value)
+                Triple(_currentThought.value.text, CompanionCopy.t(lang, "Initiative", "Surprise", "مبادرة"), _mood.value)
             }
             is CompanionIntent.ReadNotifications -> {
-                val summary = notificationHelper.buildUnreadSummarySpeech(curPrefs.companionName)
-                logActivity("Notifications lues", summary, "Notifications")
-                Triple(summary, "Notifications", CompanionMood.ALERT)
+                val summary = notificationHelper.buildUnreadSummarySpeech(curPrefs.companionName, lang)
+                logActivity("Notifications", summary, "Notifications")
+                Triple(summary, CompanionCopy.t(lang, "Notifications", "Notifications", "الإشعارات"), CompanionMood.ALERT)
             }
             is CompanionIntent.SetSleepTimer -> {
                 musicPlayer.setSleepTimerMinutes(intent.minutes)
-                val msg = "Parfait, j'ai réglé la minuterie musicale sur ${intent.minutes} minute(s)."
-                logActivity("Minuteur musique", msg, "Musique")
-                Triple(msg, "Minuteur ${intent.minutes} min", CompanionMood.CHILL)
+                val msg = CompanionCopy.t(
+                    lang,
+                    "Parfait, j'ai réglé la minuterie musicale sur ${intent.minutes} minute(s).",
+                    "Got it! I set the music sleep timer for ${intent.minutes} minute(s).",
+                    "تم! ضبطتُ مؤقت إيقاف الموسيقى على ${intent.minutes} دقيقة.",
+                )
+                logActivity("Timer", msg, "Music")
+                Triple(msg, "${intent.minutes} min", CompanionMood.CHILL)
             }
             is CompanionIntent.ControlMusic -> {
                 when (intent.action) {
                     MusicControlAction.PAUSE -> {
                         musicPlayer.pause()
-                        Triple("Musique mise en pause.", "Pause", CompanionMood.CHILL)
+                        Triple(
+                            CompanionCopy.t(lang, "Musique mise en pause.", "Music paused.", "تم إيقاف الموسيقى مؤقتاً."),
+                            CompanionCopy.t(lang, "Pause", "Paused", "إيقاف"),
+                            CompanionMood.CHILL,
+                        )
                     }
                     MusicControlAction.STOP -> {
                         musicPlayer.stop()
-                        Triple("Lecteur arrêté.", "Stop", CompanionMood.CHILL)
+                        Triple(
+                            CompanionCopy.t(lang, "Lecteur arrêté.", "Player stopped.", "تم إيقاف المشغل."),
+                            CompanionCopy.t(lang, "Stop", "Stopped", "توقف"),
+                            CompanionMood.CHILL,
+                        )
                     }
                     MusicControlAction.RESUME -> {
                         musicPlayer.playDefaultOrResume()
-                        val t = musicPlayer.state.value.currentTrack?.title ?: "lecture"
-                        Triple("C'est reparti avec « $t » !", "Lecture", CompanionMood.HAPPY)
+                        val t = musicPlayer.state.value.currentTrack?.title ?: ""
+                        Triple(
+                            CompanionCopy.t(lang, "C'est reparti avec « $t » !", "Resuming \"$t\"!", "نستكمل التشغيل مع «$t»!"),
+                            CompanionCopy.t(lang, "Lecture", "Playing", "تشغيل"),
+                            CompanionMood.HAPPY,
+                        )
                     }
                     MusicControlAction.NEXT -> {
                         musicPlayer.next()
-                        val t = musicPlayer.state.value.currentTrack?.title ?: "piste suivante"
-                        Triple("On passe à « $t » !", "Suivant", CompanionMood.HAPPY)
+                        val t = musicPlayer.state.value.currentTrack?.title ?: ""
+                        Triple(
+                            CompanionCopy.t(lang, "On passe à « $t » !", "Skipping to \"$t\"!", "انتقال إلى «$t»!"),
+                            CompanionCopy.t(lang, "Suivant", "Next", "التالي"),
+                            CompanionMood.HAPPY,
+                        )
                     }
                     MusicControlAction.PREVIOUS -> {
                         musicPlayer.previous()
-                        val t = musicPlayer.state.value.currentTrack?.title ?: "piste précédente"
-                        Triple("Retour sur « $t ».", "Précédent", CompanionMood.HAPPY)
+                        val t = musicPlayer.state.value.currentTrack?.title ?: ""
+                        Triple(
+                            CompanionCopy.t(lang, "Retour sur « $t ».", "Back to \"$t\".", "العودة إلى «$t»."),
+                            CompanionCopy.t(lang, "Précédent", "Previous", "السابق"),
+                            CompanionMood.HAPPY,
+                        )
                     }
                     MusicControlAction.SHUFFLE -> {
                         musicPlayer.toggleShuffle()
                         val active = musicPlayer.state.value.shuffle
-                        Triple(
-                            if (active) "Mode aléatoire activé !" else "Mode aléatoire désactivé.",
-                            "Aléatoire",
-                            CompanionMood.HAPPY,
-                        )
+                        val msg = if (active) {
+                            CompanionCopy.t(lang, "Mode aléatoire activé !", "Shuffle enabled!", "تم تفعيل التشغيل العشوائي!")
+                        } else {
+                            CompanionCopy.t(lang, "Mode aléatoire désactivé.", "Shuffle disabled.", "تم تعطيل التشغيل العشوائي.")
+                        }
+                        Triple(msg, CompanionCopy.t(lang, "Aléatoire", "Shuffle", "عشوائي"), CompanionMood.HAPPY)
                     }
                 }
             }
@@ -684,13 +851,13 @@ class CompanionEngine(
                 val q = intent.query?.lowercase().orEmpty()
                 val queue = musicPlayer.state.value.queue
                 val matched = when {
-                    q.contains("pluie") || q.contains("rain") ->
+                    q.contains("pluie") || q.contains("rain") || q.contains("مطر") ->
                         queue.firstOrNull { it.ambientPresetName == AmbientSoundPreset.RAIN_SOFT.name }
-                    q.contains("lofi") || q.contains("lo-fi") || q.contains("focus") || q.contains("travail") ->
+                    q.contains("lofi") || q.contains("lo-fi") || q.contains("focus") || q.contains("travail") || q.contains("تركيز") ->
                         queue.firstOrNull { it.ambientPresetName == AmbientSoundPreset.LOFI_FOCUS.name }
-                    q.contains("zen") || q.contains("calme") || q.contains("medit") ->
+                    q.contains("zen") || q.contains("calme") || q.contains("medit") || q.contains("هادئ") ->
                         queue.firstOrNull { it.ambientPresetName == AmbientSoundPreset.WARM_DRONE.name }
-                    q.contains("nuit") || q.contains("dors") || q.contains("etoile") ->
+                    q.contains("nuit") || q.contains("dors") || q.contains("etoile") || q.contains("night") || q.contains("ليل") ->
                         queue.firstOrNull { it.ambientPresetName == AmbientSoundPreset.NIGHT_CHIMES.name }
                     q.isNotBlank() ->
                         queue.firstOrNull { it.title.lowercase().contains(q) || it.artist.lowercase().contains(q) }
@@ -698,11 +865,29 @@ class CompanionEngine(
                 }
                 if (matched != null) {
                     musicPlayer.playTrack(matched)
-                    Triple("Je lance « ${matched.title} » dans le lecteur intégré !", "Musique : ${matched.title}", CompanionMood.CHILL)
+                    Triple(
+                        CompanionCopy.t(
+                            lang,
+                            "Je lance « ${matched.title} » dans le lecteur intégré !",
+                            "Playing \"${matched.title}\" in the built-in player!",
+                            "تم تشغيل «${matched.title}» في المشغل المدمج!",
+                        ),
+                        matched.title,
+                        CompanionMood.CHILL,
+                    )
                 } else {
                     musicPlayer.playDefaultOrResume()
-                    val t = musicPlayer.state.value.currentTrack?.title ?: "Ambiance"
-                    Triple("Musique lancée : « $t » ! Tu peux aussi importer tes MP3 depuis l'onglet Lecteur.", "Musique : $t", CompanionMood.CHILL)
+                    val t = musicPlayer.state.value.currentTrack?.title ?: ""
+                    Triple(
+                        CompanionCopy.t(
+                            lang,
+                            "Musique lancée : « $t » ! Tu peux aussi importer tes MP3 depuis l'onglet Lecteur.",
+                            "Music started: \"$t\"! You can also import MP3/FLAC files in the Music tab.",
+                            "تم تشغيل الموسيقى: «$t»! يمكنك أيضاً استيراد ملفاتك الصوتية من تبويب الموسيقى.",
+                        ),
+                        t,
+                        CompanionMood.CHILL,
+                    )
                 }
             }
             is CompanionIntent.OpenApp -> {
@@ -715,14 +900,32 @@ class CompanionEngine(
                 if (match != null) {
                     val ok = launchInstalledApp(match.packageName, match.label)
                     if (ok) {
-                        Triple("C'est parti, j'ouvre ${match.label} !", "App : ${match.label}", CompanionMood.EXCITED)
+                        Triple(
+                            CompanionCopy.t(lang, "C'est parti, j'ouvre ${match.label} !", "Opening ${match.label}!", "تم، سأفتح ${match.label}!"),
+                            match.label,
+                            CompanionMood.EXCITED,
+                        )
                     } else {
-                        Triple("J'ai trouvé ${match.label}, mais Android a bloqué son ouverture directe.", "Échec ouverture", CompanionMood.ALERT)
+                        Triple(
+                            CompanionCopy.t(
+                                lang,
+                                "J'ai trouvé ${match.label}, mais Android a bloqué son ouverture directe.",
+                                "Found ${match.label}, but Android blocked direct launch.",
+                                "تم العثور على ${match.label}، لكن النظام منع فتحه مباشرة.",
+                            ),
+                            null,
+                            CompanionMood.ALERT,
+                        )
                     }
                 } else {
                     Triple(
-                        "Je n'ai pas trouvé d'application nommée « ${intent.query} ». Tu peux la lancer depuis l'onglet Applications ci-contre !",
-                        "Introuvable",
+                        CompanionCopy.t(
+                            lang,
+                            "Je n'ai pas trouvé d'application nommée « ${intent.query} ». Tu peux la lancer depuis l'onglet Apps ci-contre !",
+                            "I couldn't find an app named \"${intent.query}\". Try picking it in the Apps & Web tab!",
+                            "لم أجد تطبيقاً باسم «${intent.query}». يمكنك فتحه من تبويب التطبيقات!",
+                        ),
+                        null,
                         CompanionMood.CURIOUS,
                     )
                 }
@@ -730,29 +933,60 @@ class CompanionEngine(
             is CompanionIntent.OpenUrl -> {
                 val ok = AppWindowHelper.openUrlInBrowser(appContext, intent.urlOrQuery)
                 if (ok) {
-                    logActivity("Site ouvert", intent.urlOrQuery, "Web")
-                    Triple("J'ai ouvert ${intent.urlOrQuery} dans ton navigateur !", "Web", CompanionMood.HAPPY)
+                    logActivity("Web", intent.urlOrQuery, "Web")
+                    Triple(
+                        CompanionCopy.t(
+                            lang,
+                            "J'ai ouvert ${intent.urlOrQuery} dans ton navigateur !",
+                            "Opened ${intent.urlOrQuery} in your browser!",
+                            "تم فتح ${intent.urlOrQuery} في المتصفح!",
+                        ),
+                        "Web",
+                        CompanionMood.HAPPY,
+                    )
                 } else {
-                    Triple("Impossible d'ouvrir ce lien (${intent.urlOrQuery}).", "Erreur web", CompanionMood.ALERT)
+                    Triple(
+                        CompanionCopy.t(lang, "Impossible d'ouvrir ce lien (${intent.urlOrQuery}).", "Could not open ${intent.urlOrQuery}.", "تعذر فتح الرابط (${intent.urlOrQuery})."),
+                        null,
+                        CompanionMood.ALERT,
+                    )
                 }
             }
             is CompanionIntent.Navigate -> {
+                val destLabel = intent.label(lang)
                 _navigationEvents.tryEmit(intent.route)
-                logActivity("Navigation", intent.labelFr, "Module")
-                Triple("Je t'emmène vers ${intent.labelFr} !", intent.labelFr, CompanionMood.HAPPY)
+                logActivity("Navigation", destLabel, "Module")
+                Triple(
+                    CompanionCopy.t(lang, "Je t'emmène vers $destLabel !", "Taking you to $destLabel!", "ننتقل الآن إلى $destLabel!"),
+                    destLabel,
+                    CompanionMood.HAPPY,
+                )
             }
             is CompanionIntent.SetTheme -> {
                 intent.mode?.let { prefs.setThemeMode(it) }
                 intent.palette?.let { prefs.setThemePalette(it) }
-                val label = intent.palette?.labelFr ?: intent.mode?.labelFr ?: "Thème"
-                logActivity("Thème modifié", label, "Apparence")
-                Triple("Et voilà ! J'ai activé le style « $label ».", label, CompanionMood.HAPPY)
+                val label = intent.palette?.label(lang) ?: intent.mode?.label(lang) ?: "Theme"
+                logActivity("Theme", label, "Theme")
+                Triple(
+                    CompanionCopy.t(lang, "Et voilà ! J'ai activé le style « $label ».", "Done! Switched to \"$label\".", "تم! فعّلتُ مظهر «$label»."),
+                    label,
+                    CompanionMood.HAPPY,
+                )
             }
             is CompanionIntent.CreateNoteBlock -> {
                 val targetId = curPrefs.lastProjectId
                     ?: plannerRepository.projectSummaries.first().firstOrNull { !it.project.isArchived }?.project?.id
                 if (targetId == null) {
-                    Triple("Tu n'as pas encore de projet actif pour enregistrer ce bloc ! Crée d'abord un projet à l'accueil.", null, CompanionMood.CURIOUS)
+                    Triple(
+                        CompanionCopy.t(
+                            lang,
+                            "Tu n'as pas encore de projet actif pour enregistrer ce bloc ! Crée d'abord un projet à l'accueil.",
+                            "No active project yet to save this note! Create a project on Home first.",
+                            "لا يوجد مشروع نشط بعد لحفظ هذه الملاحظة! أنشئ مشروعاً أولاً من الرئيسية.",
+                        ),
+                        null,
+                        CompanionMood.CURIOUS,
+                    )
                 } else {
                     plannerRepository.createBlock(
                         projectId = targetId,
@@ -761,27 +995,52 @@ class CompanionEngine(
                         content = intent.content,
                         type = BlockType.NOTE,
                     )
-                    logActivity("Bloc créé", intent.content.take(80), "Projets")
-                    Triple("Noté ! J'ai créé un nouveau bloc dans ta Boîte de réception.", "Bloc créé", CompanionMood.FOCUSED)
+                    logActivity("Note", intent.content.take(80), "Projects")
+                    Triple(
+                        CompanionCopy.t(
+                            lang,
+                            "Noté ! J'ai créé un nouveau bloc dans ta Boîte de réception.",
+                            "Noted! Saved a new block in your project inbox.",
+                            "تم التدوين! حفظت بطاقة جديدة في صندوق الوارد لمشروعك.",
+                        ),
+                        CompanionCopy.t(lang, "Bloc créé", "Note saved", "تم الحفظ"),
+                        CompanionMood.FOCUSED,
+                    )
                 }
             }
             is CompanionIntent.ReadClipboard -> {
                 val clip = ClipboardHelper.readText(appContext)
                 if (clip.isNullOrBlank()) {
-                    Triple("Ton presse-papiers est actuellement vide.", "Presse-papiers", CompanionMood.CURIOUS)
+                    Triple(
+                        CompanionCopy.t(lang, "Ton presse-papiers est actuellement vide.", "Your clipboard is currently empty.", "الحافظة فارغة حالياً."),
+                        null,
+                        CompanionMood.CURIOUS,
+                    )
                 } else {
-                    Triple("Voici ce qui est copié actuellement : ${clip.take(260)}", "Presse-papiers", CompanionMood.FOCUSED)
+                    Triple(
+                        CompanionCopy.t(lang, "Voici ce qui est copié actuellement : ${clip.take(260)}", "Here is your clipboard text: ${clip.take(260)}", "محتوى الحافظة الحالي: ${clip.take(260)}"),
+                        CompanionCopy.t(lang, "Presse-papiers", "Clipboard", "الحافظة"),
+                        CompanionMood.FOCUSED,
+                    )
                 }
             }
             is CompanionIntent.CleanClipboard -> {
                 val clip = ClipboardHelper.readText(appContext)
                 if (clip.isNullOrBlank()) {
-                    Triple("Rien à nettoyer, ton presse-papiers est vide.", null, CompanionMood.CURIOUS)
+                    Triple(
+                        CompanionCopy.t(lang, "Rien à nettoyer, ton presse-papiers est vide.", "Nothing to clean—clipboard is empty.", "لا يوجد ما ينظف، الحافظة فارغة."),
+                        null,
+                        CompanionMood.CURIOUS,
+                    )
                 } else {
                     val cleaned = ClipboardHelper.cleanClipText(clip)
-                    ClipboardHelper.copyText(appContext, "Nettoyé par ${curPrefs.companionName}", cleaned, vibrate = curPrefs.vibrateOnCopy)
-                    logActivity("Presse-papiers nettoyé", "${cleaned.length} car.", "Outil")
-                    Triple("C'est tout propre ! J'ai nettoyé les espaces superflus dans ton presse-papiers.", "Nettoyé", CompanionMood.HAPPY)
+                    ClipboardHelper.copyText(appContext, curPrefs.companionName, cleaned, vibrate = curPrefs.vibrateOnCopy)
+                    logActivity("Clipboard", "${cleaned.length} chars", "Tool")
+                    Triple(
+                        CompanionCopy.t(lang, "C'est tout propre ! J'ai nettoyé les espaces superflus dans ton presse-papiers.", "All clean! Extra whitespace removed from your clipboard.", "أصبح النص نظيفاً! أزلت المسافات الزائدة في الحافظة."),
+                        CompanionCopy.t(lang, "Nettoyé", "Cleaned", "تم التنظيف"),
+                        CompanionMood.HAPPY,
+                    )
                 }
             }
             is CompanionIntent.PasteClipboardToProject -> {
@@ -789,62 +1048,96 @@ class CompanionEngine(
                 val targetId = curPrefs.lastProjectId
                     ?: plannerRepository.projectSummaries.first().firstOrNull { !it.project.isArchived }?.project?.id
                 when {
-                    clip.isNullOrBlank() -> Triple("Presse-papiers vide.", null, CompanionMood.CURIOUS)
-                    targetId == null -> Triple("Crée d'abord un projet pour y coller cet extrait.", null, CompanionMood.CURIOUS)
+                    clip.isNullOrBlank() -> Triple(
+                        CompanionCopy.t(lang, "Presse-papiers vide.", "Clipboard is empty.", "الحافظة فارغة."),
+                        null,
+                        CompanionMood.CURIOUS,
+                    )
+                    targetId == null -> Triple(
+                        CompanionCopy.t(lang, "Crée d'abord un projet pour y coller cet extrait.", "Create a project first to paste this snippet.", "أنشئ مشروعاً أولاً للصق المقتطف فيه."),
+                        null,
+                        CompanionMood.CURIOUS,
+                    )
                     else -> {
                         plannerRepository.createBlock(targetId, null, "", clip, BlockType.NOTE)
-                        logActivity("Extrait collé", clip.take(60), "Projets")
-                        Triple("Hop, ton presse-papiers est enregistré dans le projet !", "Collé", CompanionMood.HAPPY)
+                        logActivity("Paste", clip.take(60), "Projects")
+                        Triple(
+                            CompanionCopy.t(lang, "Hop, ton presse-papiers est enregistré dans le projet !", "Done! Clipboard saved into your project.", "تم! حُفظ محتوى الحافظة في مشروعك."),
+                            CompanionCopy.t(lang, "Collé", "Pasted", "تم اللصق"),
+                            CompanionMood.HAPPY,
+                        )
                     }
                 }
             }
             is CompanionIntent.SummarizeProjects -> {
                 val list = plannerRepository.projectSummaries.first().filter { !it.project.isArchived }
                 if (list.isEmpty()) {
-                    Triple("Tu n'as aucun projet actif pour le moment. On en lance un ?", "0 projet", CompanionMood.CURIOUS)
+                    Triple(
+                        CompanionCopy.t(lang, "Tu n'as aucun projet actif pour le moment. On en lance un ?", "You have no active projects right now. Ready to start one?", "لا توجد لديك مشاريع نشطة حالياً. هل نبدأ واحداً؟"),
+                        null,
+                        CompanionMood.CURIOUS,
+                    )
                 } else {
                     val total = list.sumOf { it.totalBlocks }
                     val done = list.sumOf { it.doneBlocks }
                     val toVerify = list.sumOf { it.toVerifyBlocks }
                     val topNames = list.take(3).joinToString(", ") { it.project.name }
-                    val msg = "Tu as ${list.size} projet(s) actif(s) ($topNames) avec $total bloc(s), dont $done terminé(s) et $toVerify à vérifier."
-                    Triple(msg, "Bilan projets", CompanionMood.FOCUSED)
+                    val msg = CompanionCopy.t(
+                        lang,
+                        "Tu as ${list.size} projet(s) actif(s) ($topNames) avec $total bloc(s), dont $done terminé(s) et $toVerify à vérifier.",
+                        "You have ${list.size} active project(s) ($topNames) with $total block(s): $done done and $toVerify to verify.",
+                        "لديك ${list.size} مشروع نشط ($topNames) بإجمالي $total بطاقة: $done مكتمل و $toVerify بحاجة للمراجعة.",
+                    )
+                    Triple(msg, CompanionCopy.t(lang, "Bilan projets", "Projects summary", "ملخص المشاريع"), CompanionMood.FOCUSED)
                 }
             }
             is CompanionIntent.TellTime -> {
-                val fmt = SimpleDateFormat("HH 'heures' mm", Locale.FRANCE)
-                Triple("Il est actuellement ${fmt.format(Date())}.", "Heure", CompanionMood.HAPPY)
+                Triple(CompanionCopy.formatTimeReply(lang), CompanionCopy.t(lang, "Heure", "Time", "الوقت"), CompanionMood.HAPPY)
             }
             is CompanionIntent.RunDiagnostic -> {
                 val report = DiagnosticRunner.runAll(appContext, (appContext as com.example.MfthApplication).container)
-                val okCount = report.checks.count { it.state.name == "PASS" }
-                val summary = report.checks.joinToString("\n") { "• ${it.name} : ${it.state.labelFr} (${it.detail})" }
-                logActivity("Auto-diagnostic exécuté", "$okCount/${report.checks.size} sains en ${report.totalMs} ms", "Diagnostic")
-                Triple("Diagnostic terminé en ${report.totalMs} ms ($okCount/${report.checks.size} OK) :\n$summary", "Diagnostic", CompanionMood.FOCUSED)
+                val msg = CompanionCopy.formatDiagnosticReply(lang, report)
+                logActivity("Diagnostic", "${report.totalMs} ms", "Diagnostic")
+                Triple(msg, CompanionCopy.t(lang, "Diagnostic", "Diagnostic", "التشخيص"), CompanionMood.FOCUSED)
             }
             is CompanionIntent.ConnectPrivateLm -> {
                 val status = privateLmAutoConnector.tryAutoConnect(force = true)
                 val msg = when (status) {
-                    is PrivateLmStatus.Connected -> "Connecté à ${status.label} avec ${status.modelCount} modèle(s) !"
-                    is PrivateLmStatus.NeedsApiKey -> "Serveur détecté sur ${status.baseUrl}, mais une clé API est requise."
-                    else -> "Aucun serveur PrivateLM détecté sur ${curPrefs.privateLmHost}:${curPrefs.privateLmPort}."
+                    is PrivateLmStatus.Connected -> CompanionCopy.t(
+                        lang,
+                        "Connecté à ${status.label} avec ${status.modelCount} modèle(s) !",
+                        "Connected to ${status.label} with ${status.modelCount} model(s)!",
+                        "تم الاتصال بـ ${status.label} مع ${status.modelCount} نموذج!",
+                    )
+                    is PrivateLmStatus.NeedsApiKey -> CompanionCopy.t(
+                        lang,
+                        "Serveur détecté sur ${status.baseUrl}, mais une clé API est requise.",
+                        "Server detected at ${status.baseUrl}, but an API key is required.",
+                        "تم العثور على الخادم ${status.baseUrl} لكنه يتطلب مفتاح API.",
+                    )
+                    else -> CompanionCopy.t(
+                        lang,
+                        "Aucun serveur PrivateLM détecté sur ${curPrefs.privateLmHost}:${curPrefs.privateLmPort}.",
+                        "No PrivateLM server detected at ${curPrefs.privateLmHost}:${curPrefs.privateLmPort}.",
+                        "لم يتم العثور على خادم PrivateLM على ${curPrefs.privateLmHost}:${curPrefs.privateLmPort}.",
+                    )
                 }
                 Triple(msg, "PrivateLM", if (status is PrivateLmStatus.Connected) CompanionMood.EXCITED else CompanionMood.CURIOUS)
             }
             is CompanionIntent.ToggleBubble -> {
+                prefs.setFloatingMenuEnabled(intent.enable)
                 if (intent.enable) {
-                    if (AppWindowHelper.hasOverlayPermission(appContext)) {
-                        prefs.setSystemOverlayEnabled(true)
-                        OverlayFloatingService.start(appContext)
-                        Triple("J'ai allumé la bulle flottante en arrière-plan !", "Bulle active", CompanionMood.HAPPY)
-                    } else {
-                        _navigationEvents.tryEmit(CompanionCommandNavigation.Settings)
-                        Triple("J'ai besoin de l'autorisation de superposition d'écran : je t'ouvre les Réglages.", "Permission", CompanionMood.CURIOUS)
-                    }
+                    Triple(
+                        CompanionCopy.t(lang, "J'ai affiché le bouton flottant interne !", "Turned on the in-app floating button!", "تم إظهار الزر العائم الداخلي!"),
+                        CompanionCopy.t(lang, "Bouton actif", "Button on", "الزر نشط"),
+                        CompanionMood.HAPPY,
+                    )
                 } else {
-                    prefs.setSystemOverlayEnabled(false)
-                    OverlayFloatingService.stop(appContext)
-                    Triple("Bulle flottante mise en pause.", "Bulle coupée", CompanionMood.CHILL)
+                    Triple(
+                        CompanionCopy.t(lang, "Bouton flottant interne masqué.", "In-app floating button hidden.", "تم إخفاء الزر العائم الداخلي."),
+                        CompanionCopy.t(lang, "Bouton masqué", "Button off", "الزر مخفي"),
+                        CompanionMood.CHILL,
+                    )
                 }
             }
             is CompanionIntent.Chat -> {
@@ -858,14 +1151,7 @@ class CompanionEngine(
         val projects = runCatching { plannerRepository.projectSummaries.first() }.getOrDefault(emptyList())
         val track = musicPlayer.state.value.currentTrack
         val playing = musicPlayer.state.value.isPlaying
-        val timeStr = SimpleDateFormat("HH:mm", Locale.FRANCE).format(Date())
-        val sysPrompt = buildString {
-            appendLine("Tu es ${curPrefs.companionName}, le compagnon fidèle, dynamique et chaleureux de l'utilisateur dans MFTH Planner.")
-            appendLine("Personnalité actuelle : ${curPrefs.companionPersonality.labelFr} (${curPrefs.companionPersonality.taglineFr}).")
-            appendLine("Réponds comme un véritable ami attentif en français naturel (2 à 4 phrases courtes, vivantes, pas de jargon technique lourd ni de liste à puces robotique sauf si utile).")
-            appendLine("Contexte temps réel : heure $timeStr, ${projects.size} projet(s), lecteur musique ${if (playing) "en lecture (${track?.title})" else "en pause"}.")
-            appendLine("Tu peux rappeler que tu sais ouvrir des apps (« ouvre Spotify »), jouer de la musique (« joue du lo-fi »), noter des idées (« note que… ») ou lire les notifications.")
-        }
+        val sysPrompt = CompanionCopy.systemPromptForChat(curPrefs, projects.size, playing, track?.title)
         val recentTurns = _chatMessages.value.takeLast(6).map {
             ChatTurn(role = if (it.isFromUser) "user" else "assistant", content = it.text)
         }
@@ -880,73 +1166,7 @@ class CompanionEngine(
             return AiOrchestrator.stripReasoningTags(aiResult.text)
         }
 
-        // Réponse amicale hors ligne si aucun modèle IA n'est joignable
-        val low = CompanionCommandParser.normalize(userText)
-        return when {
-            low.contains("bonjour") || low.contains("salut") || low.contains("coucou") || low.contains("hello") ->
-                buildPersonalizedGreeting(curPrefs, projects)
-            low.contains("ca va") || low.contains("comment vas") ->
-                styleReply(
-                    curPrefs.companionPersonality,
-                    "Je suis en pleine forme ! Je veille sur tes ${projects.size} projet(s) et je garde le lecteur prêt. Et toi, sur quoi tu avances ?",
-                    "Au top et prêt à foncer ! On lance un chrono focus ou une piste musicale ?",
-                    "Serein et attentif. Tout est calme et prêt ici pour t'accompagner.",
-                    "Tous mes systèmes sont au vert ! PrivateLM, TTS et presse-papiers sous contrôle.",
-                )
-            low.contains("merci") ->
-                "Avec plaisir ! Je suis toujours dans le coin si tu as besoin d'un coup de main ou d'un peu de musique."
-            low.contains("qui es tu") || low.contains("tu fais quoi") ->
-                "Je suis ${curPrefs.companionName}, ton compagnon intégré ! Je peux ouvrir tes apps, jouer tes MP3 ou des ambiances zen, lire tes notifications, noter tes idées à la volée et discuter avec toi même tout seul."
-            else ->
-                styleReply(
-                    curPrefs.companionPersonality,
-                    "Je t'écoute ! Tu peux me demander d'ouvrir une appli, de jouer du lo-fi, de noter une idée ou de brancher une IA locale/cloud dans Fournisseurs pour papoter sans limite.",
-                    "Bien reçu ! Dis-moi une action (« ouvre… », « joue… », « note… ») ou connecte un modèle IA pour des réponses sur mesure.",
-                    "Je garde ça en tête. N'hésite pas à me demander de la musique calme ou d'ouvrir un de tes projets.",
-                    "Commande libre reçue hors ligne ! Configure PrivateLM ou une clé Mode A dans Fournisseurs pour activer mon cerveau conversationnel complet.",
-                )
-        }
-    }
-
-    private fun buildPersonalizedGreeting(prefs: UserPrefs, projects: List<ProjectSummary>): String {
-        val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
-        val moment = when (hour) {
-            in 5..11 -> "Bonjour"
-            in 12..17 -> "Bon après-midi"
-            in 18..22 -> "Bonsoir"
-            else -> "Bonne nuit"
-        }
-        val activeCount = projects.count { !it.project.isArchived }
-        return styleReply(
-            prefs.companionPersonality,
-            "$moment ! C'est ${prefs.companionName}. Je suis ravi de te retrouver : tu as $activeCount projet(s) actif(s) et je suis prêt à lancer ta musique ou tes applis !",
-            "$moment ! ${prefs.companionName} au rapport : $activeCount projet(s) actif(s). On attaque ?",
-            "$moment. Je veille paisiblement sur tes $activeCount projet(s). Respire et avance à ton rythme.",
-            "$moment ! ${prefs.companionName} initialisé. $activeCount projet(s) en base, modules voix & audio opérationnels.",
-        )
-    }
-
-    private fun pickFriendlyCheckIn(prefs: UserPrefs, hour: Int): String = when {
-        hour in 12..14 -> "C'est le créneau de midi : pense à souffler deux minutes et à boire un verre d'eau !"
-        hour >= 22 || hour < 5 -> "Il commence à se faire tard. Prends soin de tes yeux, je peux baisser le thème en mode sombre si tu veux."
-        else -> styleReply(
-            prefs.companionPersonality,
-            "Tout roule ? Je garde un œil sur tes projets pendant que tu travailles.",
-            "Petit point dynamique : tu avances bien ! Besoin d'un coup de boost musical ?",
-            "Moment calme idéal pour relire une idée sans pression.",
-            "Système fluide et silencieux. Prêt si tu veux lancer une app ou une commande vocale.",
-        )
-    }
-
-    private fun pickFriendlyTip(prefs: UserPrefs, batteryPct: Int): String = when {
-        batteryPct in 1..30 -> "Batterie à $batteryPct % : pense au mode économie batterie si tu bouges."
-        else -> styleReply(
-            prefs.companionPersonality,
-            "Astuce d'ami : dis-moi « ouvre Chrome », « note que... » ou « joue de la pluie » quand tu veux !",
-            "Tu peux me piloter à la voix avec le micro — je réagis au quart de tour.",
-            "Tu peux importer tes morceaux MP3/FLAC dans mon lecteur et mettre un minuteur doux.",
-            "Mon auto-diagnostic vérifie Room, Keystore, PrivateLM et la voix en 1 toucher.",
-        )
+        return CompanionCopy.offlineReply(userText, curPrefs, projects)
     }
 
     private fun emitThought(
@@ -1027,19 +1247,6 @@ class CompanionEngine(
             val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
             if (level >= 0 && scale > 0) (level * 100) / scale else 100
         }.getOrDefault(100)
-    }
-
-    private fun styleReply(
-        personality: CompanionPersonality,
-        warm: String,
-        coach: String,
-        zen: String,
-        geek: String,
-    ): String = when (personality) {
-        CompanionPersonality.WARM_FRIEND -> warm
-        CompanionPersonality.COACH -> coach
-        CompanionPersonality.ZEN -> zen
-        CompanionPersonality.TECH_GEEK -> geek
     }
 
     fun shutdown() {

@@ -1,7 +1,10 @@
 package com.example
 
+import android.app.LocaleManager
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
+import android.os.LocaleList
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -103,10 +106,23 @@ class MainActivity : ComponentActivity() {
             var splashDone by rememberSaveable { mutableStateOf(false) }
             val scope = rememberCoroutineScope()
 
+            LaunchedEffect(loadedPrefs?.appLanguage) {
+                val chosen = loadedPrefs?.appLanguage ?: return@LaunchedEffect
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    val lm = getSystemService(LocaleManager::class.java)
+                    val targetTags = if (chosen.tag.isBlank()) "" else chosen.tag
+                    val currentTags = lm?.applicationLocales?.toLanguageTags().orEmpty()
+                    if (currentTags != targetTags) {
+                        lm?.applicationLocales = LocaleList.forLanguageTags(targetTags)
+                    }
+                }
+            }
+
             MfthTheme(
                 themeMode = activePrefs.themeMode,
                 themePalette = activePrefs.themePalette,
                 textScale = activePrefs.textScale,
+                appLanguage = activePrefs.appLanguage,
             ) {
                 Box(modifier = Modifier.fillMaxSize()) {
                     MfthNavHost(
@@ -121,6 +137,10 @@ class MainActivity : ComponentActivity() {
                         OnboardingTutorialDialog(
                             onComplete = {
                                 scope.launch { container.prefs.setHasSeenOnboarding(true) }
+                            },
+                            currentLanguage = activePrefs.appLanguage,
+                            onSelectLanguage = { lang ->
+                                scope.launch { container.prefs.setAppLanguage(lang) }
                             },
                         )
                     }
@@ -146,11 +166,6 @@ class MainActivity : ComponentActivity() {
             bypassAutoFlag = false,
             emitBanner = true,
         )
-        if (com.example.util.AppWindowHelper.hasOverlayPermission(this)) {
-            lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-                com.example.service.OverlayFloatingService.syncWithPrefs(this@MainActivity)
-            }
-        }
         lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             app.container.privateLmAutoConnector.tryAutoConnect(force = false)
         }
@@ -489,6 +504,9 @@ private fun MfthNavHost(
         if (activePrefs.floatingMenuEnabled && !isOnTypingScreen) {
             FloatingQuickMenu(
                 batterySaverMode = activePrefs.batterySaverMode,
+                bubbleSizeDp = activePrefs.bubbleSizeDp,
+                bubbleOpacity = activePrefs.bubbleOpacity,
+                edgeDockEnabled = activePrefs.bubbleEdgeDockEnabled,
                 onOpenHome = {
                     navController.navigate(HomeRoute) {
                         launchSingleTop = true
@@ -500,14 +518,11 @@ private fun MfthNavHost(
                 onOpenThemes = { showFloatingThemeSheet = true },
                 onOpenWiki = { navController.navigate(WikiRoute) { launchSingleTop = true } },
                 onOpenSettings = { navController.navigate(SettingsRoute) { launchSingleTop = true } },
-                onOpenBackgroundBubble = {
-                    if (com.example.util.AppWindowHelper.hasOverlayPermission(navController.context)) {
-                        com.example.service.OverlayFloatingService.start(navController.context, openPanelImmediately = true)
-                    } else {
-                        navController.navigate(SettingsRoute) { launchSingleTop = true }
-                    }
-                },
+                onOpenApps = { navController.navigate(CompanionRoute(2)) { launchSingleTop = true } },
                 onOpenCompanion = { navController.navigate(CompanionRoute(0)) { launchSingleTop = true } },
+                onOpenTemplates = { navController.navigate(TemplatesRoute) { launchSingleTop = true } },
+                onOpenAiActions = { navController.navigate(AiActionsRoute) { launchSingleTop = true } },
+                onOpenAbout = { navController.navigate(AboutRoute) { launchSingleTop = true } },
             )
         }
 
@@ -518,6 +533,8 @@ private fun MfthNavHost(
                 onSelectMode = settingsViewModel::setThemeMode,
                 onSelectPalette = settingsViewModel::setThemePalette,
                 onDismiss = { showFloatingThemeSheet = false },
+                currentLanguage = activePrefs.appLanguage,
+                onSelectLanguage = settingsViewModel::setAppLanguage,
             )
         }
     }

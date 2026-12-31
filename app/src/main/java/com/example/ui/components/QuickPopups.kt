@@ -54,6 +54,12 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import com.example.data.i18n.LocalAppLanguage
+import com.example.data.i18n.LocalStrings
+import com.example.data.i18n.displayLabel
+import com.example.data.i18n.label
+import com.example.data.i18n.subtitle
+import com.example.data.model.AppLanguage
 import com.example.data.model.BlockEntity
 import com.example.data.model.BlockType
 import com.example.data.model.ProgressStatus
@@ -73,10 +79,35 @@ fun AiStatusChip(
     modifier: Modifier = Modifier,
 ) {
     val colors = MfthThemeTokens.status
+    val lang = LocalAppLanguage.current
     val (label, icon, pair) = when {
-        !isOnline -> Triple("Hors ligne", Icons.Outlined.WifiOff, colors.toVerify)
-        activeModelCount == 0 -> Triple("IA à configurer", Icons.Outlined.Key, colors.neutral)
-        else -> Triple("IA · $activeModelCount modèle(s)", Icons.Outlined.AutoAwesome, colors.valid)
+        !isOnline -> Triple(
+            when (lang) {
+                AppLanguage.EN -> "Offline"
+                AppLanguage.AR -> "دون إنترنت"
+                else -> "Hors ligne"
+            },
+            Icons.Outlined.WifiOff,
+            colors.toVerify,
+        )
+        activeModelCount == 0 -> Triple(
+            when (lang) {
+                AppLanguage.EN -> "Setup AI"
+                AppLanguage.AR -> "إعداد الذكاء"
+                else -> "IA à configurer"
+            },
+            Icons.Outlined.Key,
+            colors.neutral,
+        )
+        else -> Triple(
+            when (lang) {
+                AppLanguage.EN -> "AI · $activeModelCount model(s)"
+                AppLanguage.AR -> "الذكاء · $activeModelCount نموذج"
+                else -> "IA · $activeModelCount modèle(s)"
+            },
+            Icons.Outlined.AutoAwesome,
+            colors.valid,
+        )
     }
     StatusPill(
         label = label,
@@ -97,7 +128,11 @@ fun QuickThemeSheet(
     onSelectMode: (ThemeMode) -> Unit,
     onSelectPalette: (ThemePalette) -> Unit,
     onDismiss: () -> Unit,
+    currentLanguage: AppLanguage? = null,
+    onSelectLanguage: ((AppLanguage) -> Unit)? = null,
 ) {
+    val s = LocalStrings.current
+    val uiLang = LocalAppLanguage.current
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -119,27 +154,41 @@ fun QuickThemeSheet(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Outlined.Palette, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Thème & couleurs", style = MaterialTheme.typography.titleLarge)
+                    Text(s.home.quickThemeTitle, style = MaterialTheme.typography.titleLarge)
                 }
                 TextButton(
                     onClick = onDismiss,
                     modifier = Modifier.testTag("theme_sheet_close_button"),
-                ) { Text("Fermer") }
+                ) { Text(s.common.close) }
             }
 
-            Text("Mode d'affichage", style = MaterialTheme.typography.labelLarge)
+            if (currentLanguage != null && onSelectLanguage != null) {
+                Text(s.home.quickLanguageLabel, style = MaterialTheme.typography.labelLarge)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AppLanguage.entries.forEach { option ->
+                        FilterChip(
+                            selected = option == currentLanguage,
+                            onClick = { onSelectLanguage(option) },
+                            label = { Text(option.displayLabel(uiLang)) },
+                            modifier = Modifier.testTag("quick_lang_${option.name.lowercase()}"),
+                        )
+                    }
+                }
+            }
+
+            Text(s.home.quickThemeModeLabel, style = MaterialTheme.typography.labelLarge)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ThemeMode.entries.forEach { mode ->
                     FilterChip(
                         selected = mode == currentMode,
                         onClick = { onSelectMode(mode) },
-                        label = { Text(mode.labelFr) },
+                        label = { Text(mode.label(uiLang)) },
                         modifier = Modifier.testTag("theme_mode_${mode.name.lowercase()}"),
                     )
                 }
             }
 
-            Text("Palette visuelle (${ThemePalette.entries.size})", style = MaterialTheme.typography.labelLarge)
+            Text("${s.home.quickPaletteLabel} (${ThemePalette.entries.size})", style = MaterialTheme.typography.labelLarge)
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 ThemePalette.entries.chunked(2).forEach { pair ->
                     Row(
@@ -169,9 +218,9 @@ fun QuickThemeSheet(
                                 ) {
                                     PaletteTriDotSwatch(palette = palette, selected = selected)
                                     Column(modifier = Modifier.weight(1f)) {
-                                        Text(palette.labelFr, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                                        Text(palette.label(uiLang), style = MaterialTheme.typography.labelLarge, maxLines = 1)
                                         Text(
-                                            palette.subtitleFr,
+                                            palette.subtitle(uiLang),
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             maxLines = 1,
@@ -312,26 +361,50 @@ fun QuickHelpDialog(
     onDismiss: () -> Unit,
     onOpenWiki: (() -> Unit)? = null,
 ) {
+    val s = LocalStrings.current
+    val lang = LocalAppLanguage.current
     AlertDialog(
         onDismissRequest = onDismiss,
         icon = { Icon(Icons.AutoMirrored.Outlined.HelpOutline, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
-        title = { Text("Guide & raccourcis") },
+        title = { Text(s.common.quickGuide) },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                HelpRow(Icons.Outlined.Bolt, "Popup intelligent", "Touchez l'éclair en haut pour analyser instantanément votre presse-papiers, voir vos alertes et lancer vos raccourcis.")
-                HelpRow(Icons.Outlined.ContentPaste, "Presse-papiers auto", "Récupère et classe automatiquement vos copies dès le retour sur l'app, hors ligne et sans permission sensible.")
-                HelpRow(Icons.Outlined.TouchApp, "Sélection multiple", "Appui long sur un bloc ou un extrait pour copier ensemble, fusionner, changer les statuts, déplacer ou lancer une action IA.")
-                HelpRow(Icons.Outlined.CheckCircle, "3 statuts indépendants", "Touchez chaque pastille (Envoi, Validité, Avancement) pour changer son état en un seul geste.")
-                HelpRow(Icons.Outlined.ContentCopy, "Après chaque copie", "Vibration légère et raccourci pour marquer « Envoyé » (ou mode auto dans Réglages).")
-                HelpRow(Icons.Outlined.AutoAwesome, "IA Mode A / Mode B & hors ligne", "Connectez une API perso (Mode A) ou un serveur local (Mode B : Ollama, LM Studio). Même sans IA, assemblez un prompt Markdown brut.")
-                HelpRow(Icons.Outlined.Palette, "${ThemePalette.entries.size} thèmes clair / sombre", "Changez de palette ou de taille de texte à tout moment.")
+                when (lang) {
+                    AppLanguage.EN -> {
+                        HelpRow(Icons.Outlined.Bolt, "Smart Popup", "Tap the lightning icon at the top to inspect your clipboard, view project alerts, and jump to shortcuts.")
+                        HelpRow(Icons.Outlined.ContentPaste, "Auto Clipboard", "Automatically captures and classifies copied snippets when you return to the app, offline and permission-free.")
+                        HelpRow(Icons.Outlined.TouchApp, "Multi-Selection", "Long-press a block or snippet to copy together, merge, update statuses, move, or run AI actions.")
+                        HelpRow(Icons.Outlined.CheckCircle, "3 Independent Statuses", "Tap any badge (Sent, Validity, Progress) to update its state in a single tap.")
+                        HelpRow(Icons.Outlined.ContentCopy, "After Copying", "Haptic feedback plus quick shortcut to mark \"Sent\" (or auto-mark in Settings).")
+                        HelpRow(Icons.Outlined.AutoAwesome, "AI Mode A / B & Offline", "Connect custom APIs (Mode A) or local servers (Mode B: Ollama, LM Studio, PrivateLM), or build Markdown offline.")
+                        HelpRow(Icons.Outlined.Palette, "${ThemePalette.entries.size} light / dark themes", "Switch palette, text size, or FR/EN/AR language anytime.")
+                    }
+                    AppLanguage.AR -> {
+                        HelpRow(Icons.Outlined.Bolt, "النافذة الذكية", "اضغط على أيقونة البرق في الأعلى لفحص الحافظة وعرض التنبيهات والاختصارات السريعة.")
+                        HelpRow(Icons.Outlined.ContentPaste, "الحافظة التلقائية", "يلتقط ويصنّف النصوص المنسوخة تلقائياً عند العودة للتطبيق دون إنترنت أو أذونات حساسة.")
+                        HelpRow(Icons.Outlined.TouchApp, "التحديد المتعدد", "اضغط مطولاً على أي بطاقة للنسخ المجمّع أو الدمج أو تغيير الحالات أو تشغيل الذكاء.")
+                        HelpRow(Icons.Outlined.CheckCircle, "3 حالات مستقلة", "اضغط على أي شارة (الإرسال، الصلاحية، التقدم) لتغيير حالتها بلمسة واحدة.")
+                        HelpRow(Icons.Outlined.ContentCopy, "بعد النسخ", "اهتزاز لطيف واختصار سريع لتحديد «مُرسل» تلقائياً أو يدوياً.")
+                        HelpRow(Icons.Outlined.AutoAwesome, "الذكاء A / B ودون إنترنت", "اربط واجهات API المخصصة أو خوادم PrivateLM / Ollama المحلية، أو جمّع الأمر دون اتصال.")
+                        HelpRow(Icons.Outlined.Palette, "${ThemePalette.entries.size} مظهراً فاتحاً وداكناً", "بدّل الألوان أو حجم الخط أو اللغة (العربية / الفرنسية / الإنجليزية) في أي وقت.")
+                    }
+                    else -> {
+                        HelpRow(Icons.Outlined.Bolt, "Popup intelligent", "Touchez l'éclair en haut pour analyser instantanément votre presse-papiers, voir vos alertes et lancer vos raccourcis.")
+                        HelpRow(Icons.Outlined.ContentPaste, "Presse-papiers auto", "Récupère et classe automatiquement vos copies dès le retour sur l'app, hors ligne et sans permission sensible.")
+                        HelpRow(Icons.Outlined.TouchApp, "Sélection multiple", "Appui long sur un bloc ou un extrait pour copier ensemble, fusionner, changer les statuts, déplacer ou lancer une action IA.")
+                        HelpRow(Icons.Outlined.CheckCircle, "3 statuts indépendants", "Touchez chaque pastille (Envoi, Validité, Avancement) pour changer son état en un seul geste.")
+                        HelpRow(Icons.Outlined.ContentCopy, "Après chaque copie", "Vibration légère et raccourci pour marquer « Envoyé » (ou mode auto dans Réglages).")
+                        HelpRow(Icons.Outlined.AutoAwesome, "IA Mode A / Mode B & hors ligne", "Connectez une API perso (Mode A) ou un serveur local (Mode B : Ollama, LM Studio). Même sans IA, assemblez un prompt Markdown brut.")
+                        HelpRow(Icons.Outlined.Palette, "${ThemePalette.entries.size} thèmes clair / sombre", "Changez de palette, de langue (FR/EN/AR) ou de taille de texte à tout moment.")
+                    }
+                }
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) { Text("Compris") }
+            TextButton(onClick = onDismiss) { Text(s.common.ok) }
         },
         dismissButton = onOpenWiki?.let { openWiki ->
             {
@@ -339,7 +412,7 @@ fun QuickHelpDialog(
                     onDismiss()
                     openWiki()
                 }) {
-                    Text("Ouvrir le Wiki")
+                    Text(s.wiki.openModuleBtn)
                 }
             }
         },
@@ -377,10 +450,20 @@ fun ProjectStatsDialog(
     val inProgCount = blocks.count { it.progressStatus == ProgressStatus.IN_PROGRESS }
     val modifiedCount = blocks.count { it.isModifiedSinceSent }
     val colors = MfthThemeTokens.status
+    val s = LocalStrings.current
+    val lang = LocalAppLanguage.current
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Statistiques — $projectName") },
+        title = {
+            Text(
+                when (lang) {
+                    AppLanguage.EN -> "Statistics — $projectName"
+                    AppLanguage.AR -> "الإحصائيات — $projectName"
+                    else -> "Statistiques — $projectName"
+                }
+            )
+        },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -397,34 +480,59 @@ fun ProjectStatsDialog(
                             .padding(12.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        StatMini("Blocs", "$total")
-                        StatMini("Mots", "$totalWords")
-                        StatMini("Car.", "$totalChars")
+                        StatMini(s.home.totalBlocks, "$total")
+                        StatMini(
+                            when (lang) {
+                                AppLanguage.EN -> "Words"
+                                AppLanguage.AR -> "كلمات"
+                                else -> "Mots"
+                            },
+                            "$totalWords",
+                        )
+                        StatMini(
+                            when (lang) {
+                                AppLanguage.EN -> "Chars"
+                                AppLanguage.AR -> "حروف"
+                                else -> "Car."
+                            },
+                            "$totalChars",
+                        )
                         StatMini("Tokens", "~$totalTokens")
                     }
                 }
 
-                StatBar("Envoyés", sentCount, total, colors.sent.content)
-                StatBar("Valides", validCount, total, colors.valid.content)
-                StatBar("À vérifier", toVerifyCount, total, colors.toVerify.content)
-                StatBar("Non valides", invalidCount, total, colors.invalid.content)
-                StatBar("Faits", doneCount, total, colors.valid.content)
-                StatBar("En cours", inProgCount, total, colors.inProgress.content)
+                StatBar(SendStatus.SENT.label(lang), sentCount, total, colors.sent.content)
+                StatBar(ValidityStatus.VALID.label(lang), validCount, total, colors.valid.content)
+                StatBar(ValidityStatus.TO_VERIFY.label(lang), toVerifyCount, total, colors.toVerify.content)
+                StatBar(ValidityStatus.INVALID.label(lang), invalidCount, total, colors.invalid.content)
+                StatBar(ProgressStatus.DONE.label(lang), doneCount, total, colors.valid.content)
+                StatBar(ProgressStatus.IN_PROGRESS.label(lang), inProgCount, total, colors.inProgress.content)
                 if (modifiedCount > 0) {
                     Text(
-                        text = "$modifiedCount bloc(s) modifié(s) depuis leur dernier envoi.",
+                        text = when (lang) {
+                            AppLanguage.EN -> "$modifiedCount block(s) edited since last send."
+                            AppLanguage.AR -> "$modifiedCount بطاقة عُدّلت منذ آخر إرسال."
+                            else -> "$modifiedCount bloc(s) modifié(s) depuis leur dernier envoi."
+                        },
                         style = MaterialTheme.typography.labelSmall,
                         color = colors.toVerify.content,
                     )
                 }
 
                 HorizontalDivider()
-                Text("Répartition par type", style = MaterialTheme.typography.labelLarge)
+                Text(
+                    when (lang) {
+                        AppLanguage.EN -> "Breakdown by type"
+                        AppLanguage.AR -> "التوزيع حسب النوع"
+                        else -> "Répartition par type"
+                    },
+                    style = MaterialTheme.typography.labelLarge,
+                )
                 BlockType.entries.forEach { t ->
                     val c = blocks.count { it.type == t }
                     if (c > 0) {
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text(t.labelFr, style = MaterialTheme.typography.bodySmall)
+                            Text(t.label(lang), style = MaterialTheme.typography.bodySmall)
                             Text("$c", style = MaterialTheme.typography.labelSmall, fontFamily = MonoFontFamily)
                         }
                     }
@@ -432,7 +540,7 @@ fun ProjectStatsDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) { Text("Fermer") }
+            TextButton(onClick = onDismiss) { Text(s.common.close) }
         },
     )
 }

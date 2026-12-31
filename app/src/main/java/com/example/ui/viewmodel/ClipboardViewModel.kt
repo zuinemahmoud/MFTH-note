@@ -3,8 +3,11 @@ package com.example.ui.viewmodel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.AppContainer
+import com.example.companion.CompanionCopy
+import com.example.data.i18n.label
 import com.example.data.model.AiActionSlot
 import com.example.data.model.AiRoutingMode
+import com.example.data.model.AppLanguage
 import com.example.data.model.ClipboardCategory
 import com.example.data.model.ClipboardEntryEntity
 import com.example.data.model.ProjectSummary
@@ -109,11 +112,12 @@ class ClipboardViewModel(private val container: AppContainer) : ViewModel() {
                 ClipboardFilterMode.ARCHIVED -> entry.isArchived
             }
             val catOk = filter.category == null || entry.category == filter.category
+            val lang = meta.prefs.appLanguage.resolve()
             val queryOk = trimmed.isEmpty() ||
                 entry.title.lowercase().contains(trimmed) ||
                 entry.content.lowercase().contains(trimmed) ||
                 entry.autoTagsCsv.lowercase().contains(trimmed) ||
-                entry.category.labelFr.lowercase().contains(trimmed)
+                entry.category.label(lang).lowercase().contains(trimmed)
             modeOk && catOk && queryOk
         }
 
@@ -199,24 +203,53 @@ class ClipboardViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
+    private fun curLang(): AppLanguage = uiState.value.prefs.appLanguage.resolve()
+
     fun captureNow() {
+        val lang = curLang()
         container.clipboardMonitor.checkClipboardNow(bypassAutoFlag = true, emitBanner = false) { outcome ->
             statusMessage.value = when (outcome) {
-                is CaptureOutcome.Added -> "Capturé & classé dans « ${outcome.entry.category.labelFr} »."
-                is CaptureOutcome.UpdatedDuplicate -> "Déjà présent : compteur ×${outcome.entry.copyCount} mis à jour."
-                CaptureOutcome.SkippedSensitive -> "Contenu sensible détecté et ignoré (réglage confidentialité)."
-                CaptureOutcome.SkippedDisabled -> "Capture automatique désactivée."
-                CaptureOutcome.SkippedEmpty -> "Presse-papiers vide ou aucun texte."
+                is CaptureOutcome.Added -> CompanionCopy.t(
+                    lang,
+                    "Capturé & classé dans « ${outcome.entry.category.label(lang)} ».",
+                    "Captured & filed under \"${outcome.entry.category.label(lang)}\".",
+                    "تم الالتقاط والتصنيف في « ${outcome.entry.category.label(lang)} ».",
+                )
+                is CaptureOutcome.UpdatedDuplicate -> CompanionCopy.t(
+                    lang,
+                    "Déjà présent : compteur ×${outcome.entry.copyCount} mis à jour.",
+                    "Already saved: counter updated (×${outcome.entry.copyCount}).",
+                    "موجود مسبقاً: تم تحديث العداد (×${outcome.entry.copyCount}).",
+                )
+                CaptureOutcome.SkippedSensitive -> CompanionCopy.t(
+                    lang,
+                    "Contenu sensible détecté et ignoré (réglage confidentialité).",
+                    "Sensitive content detected and skipped (privacy setting).",
+                    "تم اكتشاف محتوى حساس وتجاهله (إعداد الخصوصية).",
+                )
+                CaptureOutcome.SkippedDisabled -> CompanionCopy.t(
+                    lang,
+                    "Capture automatique désactivée.",
+                    "Auto capture is disabled.",
+                    "الالتقاط التلقائي معطّل.",
+                )
+                CaptureOutcome.SkippedEmpty -> CompanionCopy.t(
+                    lang,
+                    "Presse-papiers vide ou aucun texte.",
+                    "Clipboard is empty or has no text.",
+                    "الحافظة فارغة أو لا تحتوي نصاً.",
+                )
             }
         }
     }
 
     fun addManualEntry(rawText: String, title: String = "", category: ClipboardCategory? = null) {
         if (rawText.isBlank()) return
+        val lang = curLang()
         viewModelScope.launch {
             val outcome = container.clipboardRepository.captureText(
                 rawText = rawText,
-                sourceLabel = "Ajout manuel",
+                sourceLabel = CompanionCopy.t(lang, "Ajout manuel", "Manual entry", "إضافة يدوية"),
                 bypassAutoFlag = true,
                 respectSensitiveFlag = false,
             )
@@ -229,10 +262,20 @@ class ClipboardViewModel(private val container: AppContainer) : ViewModel() {
                     if (patched != outcome.entry) {
                         container.clipboardRepository.updateEntry(patched)
                     }
-                    statusMessage.value = "Ajouté dans « ${patched.category.labelFr} »."
+                    statusMessage.value = CompanionCopy.t(
+                        lang,
+                        "Ajouté dans « ${patched.category.label(lang)} ».",
+                        "Added to \"${patched.category.label(lang)}\".",
+                        "تمت الإضافة إلى « ${patched.category.label(lang)} ».",
+                    )
                 }
                 is CaptureOutcome.UpdatedDuplicate -> {
-                    statusMessage.value = "Déjà présent : remonté en haut (×${outcome.entry.copyCount})."
+                    statusMessage.value = CompanionCopy.t(
+                        lang,
+                        "Déjà présent : remonté en haut (×${outcome.entry.copyCount}).",
+                        "Already saved: moved to top (×${outcome.entry.copyCount}).",
+                        "موجود مسبقاً: تم رفعه للأعلى (×${outcome.entry.copyCount}).",
+                    )
                 }
                 else -> Unit
             }
@@ -240,6 +283,7 @@ class ClipboardViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     fun updateEntry(entry: ClipboardEntryEntity, title: String, content: String, category: ClipboardCategory, tagsCsv: String) {
+        val lang = curLang()
         viewModelScope.launch {
             container.clipboardRepository.updateEntry(
                 entry.copy(
@@ -250,7 +294,7 @@ class ClipboardViewModel(private val container: AppContainer) : ViewModel() {
                 ),
                 reclassifyIfContentChanged = false,
             )
-            statusMessage.value = "Élément mis à jour."
+            statusMessage.value = CompanionCopy.t(lang, "Élément mis à jour.", "Item updated.", "تم تحديث العنصر.")
         }
     }
 
@@ -267,46 +311,64 @@ class ClipboardViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     fun setCategory(ids: Set<String>, category: ClipboardCategory) {
+        val lang = curLang()
         viewModelScope.launch {
             container.clipboardRepository.setCategory(ids, category)
             selectedIds.value = emptySet()
-            statusMessage.value = "${ids.size} élément(s) classé(s) dans « ${category.labelFr} »."
+            statusMessage.value = CompanionCopy.t(
+                lang,
+                "${ids.size} élément(s) classé(s) dans « ${category.label(lang)} ».",
+                "${ids.size} item(s) moved to \"${category.label(lang)}\".",
+                "تم تصنيف ${ids.size} عنصر في « ${category.label(lang)} ».",
+            )
         }
     }
 
     fun reorganizeLocally() {
+        val lang = curLang()
         viewModelScope.launch {
             val changed = container.clipboardRepository.reorganizeAll()
             statusMessage.value = if (changed > 0) {
-                "Réorganisation terminée : $changed élément(s) reclassé(s)."
+                CompanionCopy.t(
+                    lang,
+                    "Réorganisation terminée : $changed élément(s) reclassé(s).",
+                    "Reorganization complete: $changed item(s) recategorized.",
+                    "اكتمل التنظيم: تمت إعادة تصنيف $changed عنصر.",
+                )
             } else {
-                "Tout est déjà parfaitement classé."
+                CompanionCopy.t(lang, "Tout est déjà parfaitement classé.", "Everything is already neatly organized.", "كل شيء مصنّف بالفعل بدقة.")
             }
         }
     }
 
     fun organizeWithAi() {
         if (isOrganizingWithAi.value) return
+        val lang = curLang()
         val targets = uiState.value.entries.take(20)
         if (targets.isEmpty()) {
-            statusMessage.value = "Aucun élément à organiser."
+            statusMessage.value = CompanionCopy.t(lang, "Aucun élément à organiser.", "No items to organize.", "لا توجد عناصر لتنظيمها.")
             return
         }
         isOrganizingWithAi.value = true
         viewModelScope.launch {
             try {
                 val payload = targets.joinToString("\n\n") { e ->
-                    "ID: ${e.id}\nTitre actuel: ${e.title}\nCatégorie actuelle: ${e.category.name}\nContenu: ${e.content.take(360)}"
+                    "ID: ${e.id}\nTitle: ${e.title}\nCategory: ${e.category.name}\nContent: ${e.content.take(360)}"
+                }
+                val targetLangHint = when (lang) {
+                    AppLanguage.EN -> "in concise English"
+                    AppLanguage.AR -> "in clear Arabic"
+                    else -> "en français clair"
                 }
                 val sys = """
-                    Tu es un assistant d'organisation de presse-papiers. Réponds UNIQUEMENT avec un objet JSON valide, sans markdown ni commentaire.
-                    Format exact :
-                    {"items":[{"id":"...","title":"titre court clair en français (max 48 car.)","category":"LINK|CODE|PROMPT|CONTACT|TASK|DATA|NOTE","tags":["tag1","tag2"]}]}
+                    You are a clipboard organization assistant. Reply ONLY with a valid JSON object, no markdown or commentary.
+                    Exact format:
+                    {"items":[{"id":"...","title":"short clear title $targetLangHint (max 48 chars)","category":"LINK|CODE|PROMPT|CONTACT|TASK|DATA|NOTE","tags":["tag1","tag2"]}]}
                 """.trimIndent()
                 val res = container.aiOrchestrator.runWithFallback(
                     slot = AiActionSlot.FAST,
                     systemPrompt = sys,
-                    userPrompt = "Classe et donne des titres propres aux éléments suivants :\n\n$payload",
+                    userPrompt = "Classify and give clean titles to these items:\n\n$payload",
                     maxTokens = 2048,
                 )
                 if (res.errorFr != null) {
@@ -315,12 +377,22 @@ class ClipboardViewModel(private val container: AppContainer) : ViewModel() {
                 }
                 val rawJson = extractJsonObject(res.text)
                 if (rawJson == null) {
-                    statusMessage.value = "Réponse IA illisible. Réessayez ou utilisez la réorganisation locale."
+                    statusMessage.value = CompanionCopy.t(
+                        lang,
+                        "Réponse IA illisible. Réessayez ou utilisez la réorganisation locale.",
+                        "Unreadable AI reply. Retry or use local sorting.",
+                        "تعذرت قراءة رد الذكاء. أعد المحاولة أو استخدم التنظيم المحلي.",
+                    )
                     return@launch
                 }
                 val parsed = runCatching { json.decodeFromString<AiClipResponse>(rawJson) }.getOrNull()
                 if (parsed == null || parsed.items.isEmpty()) {
-                    statusMessage.value = "Aucune amélioration renvoyée par l'IA."
+                    statusMessage.value = CompanionCopy.t(
+                        lang,
+                        "Aucune amélioration renvoyée par l'IA.",
+                        "No improvements returned by AI.",
+                        "لم يُرجع الذكاء أي تحسينات.",
+                    )
                     return@launch
                 }
                 val byId = targets.associateBy { it.id }
@@ -342,7 +414,12 @@ class ClipboardViewModel(private val container: AppContainer) : ViewModel() {
                     updatedCount++
                 }
                 val notice = res.fallbackNotice?.let { " ($it)" }.orEmpty()
-                statusMessage.value = "IA (${res.modelUsedLabel}) : $updatedCount élément(s) organisé(s)$notice."
+                statusMessage.value = CompanionCopy.t(
+                    lang,
+                    "IA (${res.modelUsedLabel}) : $updatedCount élément(s) organisé(s)$notice.",
+                    "AI (${res.modelUsedLabel}): $updatedCount item(s) organized$notice.",
+                    "الذكاء (${res.modelUsedLabel}): تم تنظيم $updatedCount عنصر$notice.",
+                )
             } finally {
                 isOrganizingWithAi.value = false
             }
@@ -353,18 +430,25 @@ class ClipboardViewModel(private val container: AppContainer) : ViewModel() {
         val ids = selectedIds.value
         val ordered = uiState.value.allEntries.filter { it.id in ids }
         if (ordered.size < 2) return
+        val lang = curLang()
         viewModelScope.launch {
             container.clipboardRepository.mergeEntries(ordered)
             selectedIds.value = emptySet()
-            statusMessage.value = "${ordered.size} éléments fusionnés en un seul."
+            statusMessage.value = CompanionCopy.t(
+                lang,
+                "${ordered.size} éléments fusionnés en un seul.",
+                "${ordered.size} items merged into one.",
+                "تم دمج ${ordered.size} عناصر في عنصر واحد.",
+            )
         }
     }
 
     fun deleteEntry(id: String, emitStatus: Boolean = true) {
+        val lang = curLang()
         viewModelScope.launch {
             container.clipboardRepository.deleteById(id)
             selectedIds.value = selectedIds.value - id
-            if (emitStatus) statusMessage.value = "Supprimé de l'historique."
+            if (emitStatus) statusMessage.value = CompanionCopy.t(lang, "Supprimé de l'historique.", "Removed from history.", "تمت الإزالة من السجل.")
         }
     }
 
@@ -386,12 +470,18 @@ class ClipboardViewModel(private val container: AppContainer) : ViewModel() {
     ) {
         val ids = selectedIds.value
         if (ids.isEmpty()) return
+        val lang = curLang()
         val snapshot = uiState.value.allEntries.filter { it.id in ids }
         viewModelScope.launch {
             container.clipboardRepository.deleteByIds(ids)
             selectedIds.value = emptySet()
             onSnapshotReady(snapshot)
-            if (emitStatus) statusMessage.value = "${ids.size} élément(s) supprimé(s)."
+            if (emitStatus) statusMessage.value = CompanionCopy.t(
+                lang,
+                "${ids.size} élément(s) supprimé(s).",
+                "${ids.size} item(s) deleted.",
+                "تم حذف ${ids.size} عنصر.",
+            )
         }
     }
 
@@ -399,12 +489,18 @@ class ClipboardViewModel(private val container: AppContainer) : ViewModel() {
         emitStatus: Boolean = true,
         onSnapshotReady: (List<ClipboardEntryEntity>) -> Unit = {},
     ) {
+        val lang = curLang()
         val snapshot = uiState.value.allEntries.filter { !it.isPinned && !it.isFavorite }
         viewModelScope.launch {
             container.clipboardRepository.clearUnpinned()
             selectedIds.value = emptySet()
             onSnapshotReady(snapshot)
-            if (emitStatus) statusMessage.value = "Historique non épinglé effacé."
+            if (emitStatus) statusMessage.value = CompanionCopy.t(
+                lang,
+                "Historique non épinglé effacé.",
+                "Unpinned history cleared.",
+                "تم مسح السجل غير المثبت.",
+            )
         }
     }
 
@@ -422,6 +518,7 @@ class ClipboardViewModel(private val container: AppContainer) : ViewModel() {
         onDone: (Int) -> Unit = {},
     ) {
         if (entries.isEmpty()) return
+        val lang = curLang()
         viewModelScope.launch {
             val created = container.clipboardRepository.sendEntriesToProject(
                 entries = entries,
@@ -430,7 +527,12 @@ class ClipboardViewModel(private val container: AppContainer) : ViewModel() {
                 plannerRepository = container.plannerRepository,
             )
             selectedIds.value = emptySet()
-            statusMessage.value = "${created.size} bloc(s) envoyé(s) dans le projet."
+            statusMessage.value = CompanionCopy.t(
+                lang,
+                "${created.size} bloc(s) envoyé(s) dans le projet.",
+                "${created.size} block(s) sent to project.",
+                "تم إرسال ${created.size} بطاقة إلى المشروع.",
+            )
             onDone(created.size)
         }
     }

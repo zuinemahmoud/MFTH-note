@@ -4,6 +4,7 @@ import com.example.data.model.AiActionSlot
 import com.example.data.model.AiModelEntity
 import com.example.data.model.AiProviderEntity
 import com.example.data.model.AiRoutingMode
+import com.example.data.model.AppLanguage
 import com.example.data.model.AssistantActionProposal
 import com.example.data.model.AssistantStructuredReply
 import com.example.data.model.AttemptLogEntry
@@ -99,12 +100,25 @@ class AiOrchestrator(
         onResetPartial: () -> Unit = {},
     ): FallbackRunResult {
         val userPrefs = prefs.prefsFlow.first()
+        val lang = userPrefs.appLanguage.resolve()
         val candidates = buildOrderedCandidates(slot, userPrefs, skipModelIds)
         if (candidates.isEmpty()) {
-            val hint = when (userPrefs.aiRoutingMode) {
-                AiRoutingMode.LOCAL_ONLY -> "Aucun modèle local (Mode B) actif. Scannez un serveur local dans Réglages > Fournisseurs IA ou passez en mode Auto."
-                AiRoutingMode.CLOUD_ONLY -> "Aucune API personnalisée (Mode A) active. Configurez un fournisseur ou passez en mode Auto."
-                else -> "Aucun modèle IA actif configuré. Ajoutez un fournisseur et un modèle dans Réglages > Fournisseurs IA."
+            val hint = when (lang) {
+                AppLanguage.EN -> when (userPrefs.aiRoutingMode) {
+                    AiRoutingMode.LOCAL_ONLY -> "No local model (Mode B) enabled. Scan a local server in Settings > AI Providers or switch to Auto."
+                    AiRoutingMode.CLOUD_ONLY -> "No custom API (Mode A) enabled. Configure a provider or switch to Auto."
+                    else -> "No active AI model configured. Add a provider and model in Settings > AI Providers."
+                }
+                AppLanguage.AR -> when (userPrefs.aiRoutingMode) {
+                    AiRoutingMode.LOCAL_ONLY -> "لا يوجد نموذج محلي (الوضع B) مفعّل. افحص الخوادم المحلية في إعدادات الذكاء أو فعّل التوجيه التلقائي."
+                    AiRoutingMode.CLOUD_ONLY -> "لا توجد واجهة API مخصصة (الوضع A) مفعّلة. أضف مزوداً أو فعّل التوجيه التلقائي."
+                    else -> "لا يوجد نموذج ذكاء نشط. أضف مزوداً ونموذجاً في إعدادات مزودي الذكاء."
+                }
+                else -> when (userPrefs.aiRoutingMode) {
+                    AiRoutingMode.LOCAL_ONLY -> "Aucun modèle local (Mode B) actif. Scannez un serveur local dans Réglages > Fournisseurs IA ou passez en mode Auto."
+                    AiRoutingMode.CLOUD_ONLY -> "Aucune API personnalisée (Mode A) active. Configurez un fournisseur ou passez en mode Auto."
+                    else -> "Aucun modèle IA actif configuré. Ajoutez un fournisseur et un modèle dans Réglages > Fournisseurs IA."
+                }
             }
             return FallbackRunResult(
                 text = "",
@@ -116,21 +130,32 @@ class AiOrchestrator(
         }
         val anyReachable = candidates.any { (p, _) -> aiClient.isNetworkAvailable(p.baseUrl) }
         if (!anyReachable) {
+            val offlineMsg = when (lang) {
+                AppLanguage.EN -> "Device is offline. Local servers (Mode B) and offline features remain usable."
+                AppLanguage.AR -> "الجهاز غير متصل بالإنترنت. الخوادم المحلية (الوضع B) والميزات دون اتصال لا تزال متاحة."
+                else -> "Appareil hors ligne (mode avion ou sans réseau). Les serveurs locaux (Mode B) et fonctions hors ligne restent utilisables."
+            }
             return FallbackRunResult(
                 text = "",
                 modelUsedLabel = "",
                 modelEntityId = "",
                 attemptLog = emptyList(),
-                errorFr = "Appareil hors ligne (mode avion ou sans réseau). Les serveurs locaux (Mode B) et fonctions hors ligne restent utilisables.",
+                errorFr = offlineMsg,
             )
         }
+        val langInstruction = when (lang) {
+            AppLanguage.EN -> "\n\nIMPORTANT: Respond strictly in clear, natural English (including generated titles, explanations, and messages unless the user asks for another language)."
+            AppLanguage.AR -> "\n\nمهم جداً: أجب دائماً باللغة العربية الفصحى الواضحة والطبيعية (بما في ذلك العناوين والشروحات والرسائل ما لم يطلب المستخدم لغة أخرى)."
+            else -> "\n\nIMPORTANT : Réponds toujours en français clair et naturel (y compris pour les titres, explications et messages générés sauf demande contraire)."
+        }
+        val effectiveSystemPrompt = systemPrompt + langInstruction
 
         val timeoutSec = userPrefs.defaultTimeoutSec
         val configuredTemp = userPrefs.aiTemperature
         val effectiveMaxTokens = if (maxTokens >= 8192) {
-            maxOf(maxTokens, userPrefs.aiMaxTokens)
+            maxOf(maxTokens, userPrefs.aiMaxTokens.coerceIn(256, 32768))
         } else {
-            minOf(maxTokens, userPrefs.aiMaxTokens.coerceIn(512, 16384))
+            minOf(maxTokens, userPrefs.aiMaxTokens.coerceIn(256, 32768))
         }
         val logs = mutableListOf<AttemptLogEntry>()
         val firstIsLocal = UrlUtils.isLocalEndpoint(candidates.first().first.baseUrl)
@@ -141,11 +166,11 @@ class AiOrchestrator(
                 return FallbackRunResult("", "", "", logs, cancelled = true)
             }
             val isLocal = UrlUtils.isLocalEndpoint(provider.baseUrl)
-            // Respecte la mémoire du téléphone pour les petits modèles locaux (Mode B)
-            val candidateMaxTokens = if (isLocal) minOf(effectiveMaxTokens, 2048) else effectiveMaxTokens
+            // Respecte la configuration de l'utilisateur sans brider artificiellement les serveurs locaux/LAN
+            val candidateMaxTokens = effectiveMaxTokens
             val candidateHistory = trimHistoryToBudget(
                 turns = historyTurns,
-                maxChars = if (isLocal) 3500 else 8000,
+                maxChars = if (isLocal) 8000 else 16000,
             )
 
             val modeTag = if (isLocal) "Mode B" else "Mode A"
@@ -159,7 +184,7 @@ class AiOrchestrator(
                     val result = aiClient.streamCompletion(
                         provider = provider,
                         modelId = model.modelId,
-                        systemPrompt = systemPrompt,
+                        systemPrompt = effectiveSystemPrompt,
                         userPrompt = userPrompt,
                         timeoutSec = timeoutSec,
                         maxTokens = candidateMaxTokens,
@@ -180,8 +205,11 @@ class AiOrchestrator(
                     )
                     val switchedModes = index > 0 && isLocal != firstIsLocal
                     val notice = if (switchedModes) {
-                        if (isLocal) "Bascule auto Mode A → Mode B (${model.displayName})"
-                        else "Bascule auto Mode B → Mode A (${model.displayName})"
+                        when (lang) {
+                            AppLanguage.EN -> if (isLocal) "Auto switch Mode A → Mode B (${model.displayName})" else "Auto switch Mode B → Mode A (${model.displayName})"
+                            AppLanguage.AR -> if (isLocal) "تبديل تلقائي للوضع B (${model.displayName})" else "تبديل تلقائي للوضع A (${model.displayName})"
+                            else -> if (isLocal) "Bascule auto Mode A → Mode B (${model.displayName})" else "Bascule auto Mode B → Mode A (${model.displayName})"
+                        }
                     } else null
                     return FallbackRunResult(
                         text = result,
@@ -218,7 +246,12 @@ class AiOrchestrator(
                     if (isRetryable && !retriedTransient && handle?.cancelled != true) {
                         retriedTransient = true
                         onResetPartial()
-                        onAttemptChanged("$label (nouvel essai auto…)", logs.toList())
+                        val retrySuffix = when (lang) {
+                            AppLanguage.EN -> "auto retry…"
+                            AppLanguage.AR -> "إعادة محاولة تلقائية…"
+                            else -> "nouvel essai auto…"
+                        }
+                        onAttemptChanged("$label ($retrySuffix)", logs.toList())
                         delay(if (e.httpCode == 429) 1500L else 900L)
                         continue
                     }
@@ -240,14 +273,19 @@ class AiOrchestrator(
         }
 
         val summary = logs.joinToString("\n") { entry ->
-            "• ${entry.modelLabel} (${entry.providerName}) : ${entry.errorFr ?: "échec"}"
+            "• ${entry.modelLabel} (${entry.providerName}) : ${entry.errorFr ?: "error"}"
+        }
+        val allFailedMsg = when (lang) {
+            AppLanguage.EN -> "All models failed:\n$summary"
+            AppLanguage.AR -> "فشلت جميع النماذج:\n$summary"
+            else -> "Tous les modèles ont échoué :\n$summary"
         }
         return FallbackRunResult(
             text = "",
             modelUsedLabel = "",
             modelEntityId = "",
             attemptLog = logs,
-            errorFr = "Tous les modèles ont échoué :\n$summary",
+            errorFr = allFailedMsg,
         )
     }
 
@@ -264,13 +302,19 @@ class AiOrchestrator(
         onToken: (String) -> Unit,
         onResetPartial: () -> Unit,
     ): FallbackRunResult {
+        val lang = prefs.prefsFlow.first().appLanguage.resolve()
+        val guidanceHeader = when (lang) {
+            AppLanguage.EN -> "## Decisions & extra guidance"
+            AppLanguage.AR -> "## القرارات والتوجيهات الإضافية"
+            else -> "## Arbitrages et consignes complémentaires"
+        }
         val maxSinglePassChars = 28_000
         if (sourceText.length <= maxSinglePassChars) {
             val fullUser = buildString {
                 append(sourceText)
                 if (extraGuidance.isNotBlank()) {
                     appendLine()
-                    appendLine("## Arbitrages et consignes complémentaires")
+                    appendLine(guidanceHeader)
                     append(extraGuidance)
                 }
             }
@@ -293,26 +337,47 @@ class AiOrchestrator(
             if (handle?.cancelled == true) {
                 return FallbackRunResult("", "", "", emptyList(), cancelled = true)
             }
-            onStatus("Analyse du morceau ${index + 1}/${chunks.size}…")
+            val chunkStatus = when (lang) {
+                AppLanguage.EN -> "Analyzing chunk ${index + 1}/${chunks.size}…"
+                AppLanguage.AR -> "تحليل الجزء ${index + 1}/${chunks.size}…"
+                else -> "Analyse du morceau ${index + 1}/${chunks.size}…"
+            }
+            onStatus(chunkStatus)
+            val chunkPrefix = when (lang) {
+                AppLanguage.EN -> "CHUNK"
+                AppLanguage.AR -> "جزء"
+                else -> "MORCEAU"
+            }
             val digestRes = runWithFallback(
                 slot = AiActionSlot.FAST,
-                systemPrompt = AiPrompts.buildChunkDigestSystem(),
-                userPrompt = "MORCEAU ${index + 1}/${chunks.size} :\n\n$chunk",
+                systemPrompt = AiPrompts.buildChunkDigestSystem(lang),
+                userPrompt = "$chunkPrefix ${index + 1}/${chunks.size} :\n\n$chunk",
                 maxTokens = 3072,
                 handle = handle,
                 onAttemptChanged = onAttemptChanged,
             )
             if (digestRes.cancelled) return digestRes
             if (digestRes.errorFr != null && digestRes.text.isBlank()) return digestRes
-            digests.add("### Synthèse partie ${index + 1}\n${digestRes.text}")
+            val partTitle = when (lang) {
+                AppLanguage.EN -> "### Part ${index + 1} summary"
+                AppLanguage.AR -> "### ملخص الجزء ${index + 1}"
+                else -> "### Synthèse partie ${index + 1}"
+            }
+            digests.add("$partTitle\n${digestRes.text}")
         }
 
         // Reduce phase : assemblage final en streaming
-        onStatus("Assemblage du prompt final…")
+        onStatus(
+            when (lang) {
+                AppLanguage.EN -> "Assembling final prompt…"
+                AppLanguage.AR -> "تجميع الأمر النهائي…"
+                else -> "Assemblage du prompt final…"
+            }
+        )
         val reducedUser = buildString {
             append(digests.joinToString("\n\n"))
             if (extraGuidance.isNotBlank()) {
-                appendLine("\n\n## Arbitrages et consignes complémentaires")
+                appendLine("\n\n$guidanceHeader")
                 append(extraGuidance)
             }
         }
@@ -330,9 +395,10 @@ class AiOrchestrator(
 
     suspend fun detectContradictions(sourceText: String): Pair<List<ContradictionItem>, String?> {
         if (sourceText.isBlank()) return emptyList<ContradictionItem>() to null
+        val lang = prefs.prefsFlow.first().appLanguage.resolve()
         val res = runWithFallback(
             slot = AiActionSlot.FAST,
-            systemPrompt = AiPrompts.buildContradictionCheckSystem(),
+            systemPrompt = AiPrompts.buildContradictionCheckSystem(lang),
             userPrompt = sourceText.take(24_000),
             maxTokens = 1024,
         )
@@ -347,7 +413,12 @@ class AiOrchestrator(
         return if (arrParsed != null) {
             arrParsed to null
         } else {
-            emptyList<ContradictionItem>() to "Réponse IA illisible lors de l'analyse des contradictions. Réessayez avec un autre modèle."
+            val msg = when (lang) {
+                AppLanguage.EN -> "Unreadable AI response during contradiction check. Retry with another model."
+                AppLanguage.AR -> "استجابة الذكاء غير مقروءة أثناء فحص التناقضات. جرّب نموذجاً آخر."
+                else -> "Réponse IA illisible lors de l'analyse des contradictions. Réessayez avec un autre modèle."
+            }
+            emptyList<ContradictionItem>() to msg
         }
     }
 
@@ -355,11 +426,23 @@ class AiOrchestrator(
         rawText: String,
         existingSections: List<String>,
     ): Pair<List<SplitBlockProposal>, String?> {
-        val customSplit = prefs.prefsFlow.first().customSystemSplit
+        val userPrefs = prefs.prefsFlow.first()
+        val lang = userPrefs.appLanguage.resolve()
+        val customSplit = userPrefs.customSystemSplit
+        val inboxLabel = when (lang) {
+            AppLanguage.EN -> "Inbox"
+            AppLanguage.AR -> "صندوق الوارد"
+            else -> "Boîte de réception"
+        }
+        val sectionsLabel = when (lang) {
+            AppLanguage.EN -> "Existing sections:"
+            AppLanguage.AR -> "الأقسام الحالية:"
+            else -> "Rubriques existantes :"
+        }
         val systemPrompt = if (customSplit.isNotBlank()) {
-            "$customSplit\n\nRubriques existantes : ${existingSections.joinToString(", ").ifBlank { "Boîte de réception" }}"
+            "$customSplit\n\n$sectionsLabel ${existingSections.joinToString(", ").ifBlank { inboxLabel }}"
         } else {
-            AiPrompts.buildSplitTextSystem(existingSections)
+            AiPrompts.buildSplitTextSystem(existingSections, lang)
         }
         val res = runWithFallback(
             slot = AiActionSlot.SPLIT,
@@ -376,7 +459,12 @@ class AiOrchestrator(
         return if (parsed != null && parsed.isNotEmpty()) {
             parsed to null
         } else {
-            emptyList<SplitBlockProposal>() to "Impossible de lire le JSON renvoyé par l'IA. Réessayez ou changez de modèle."
+            val msg = when (lang) {
+                AppLanguage.EN -> "Could not parse the JSON returned by the AI. Retry or switch models."
+                AppLanguage.AR -> "تعذر قراءة صيغة JSON من الذكاء. أعد المحاولة أو غيّر النموذج."
+                else -> "Impossible de lire le JSON renvoyé par l'IA. Réessayez ou changez de modèle."
+            }
+            emptyList<SplitBlockProposal>() to msg
         }
     }
 
@@ -417,38 +505,44 @@ class AiOrchestrator(
     }
 
     private fun extractJsonObject(raw: String): String {
-        val trimmed = stripReasoningTags(raw)
+        val trimmed = stripReasoningTags(raw).trimStart('\uFEFF')
         val fenceRegex = Regex("```(?:json)?\\s*(\\{[\\s\\S]*\\})\\s*```", RegexOption.IGNORE_CASE)
-        fenceRegex.find(trimmed)?.groupValues?.getOrNull(1)?.let { return it.trim() }
+        fenceRegex.find(trimmed)?.groupValues?.getOrNull(1)?.let { return sanitizeJsonCandidate(it) }
         val start = trimmed.indexOf('{')
         val end = trimmed.lastIndexOf('}')
         if (start >= 0 && end > start) {
-            return trimmed.substring(start, end + 1)
+            return sanitizeJsonCandidate(trimmed.substring(start, end + 1))
         }
-        return trimmed
+        return sanitizeJsonCandidate(trimmed)
     }
 
     private fun extractJsonArray(raw: String): String? {
-        val trimmed = stripReasoningTags(raw)
+        val trimmed = stripReasoningTags(raw).trimStart('\uFEFF')
         val fenceRegex = Regex("```(?:json)?\\s*(\\[[\\s\\S]*\\])\\s*```", RegexOption.IGNORE_CASE)
-        fenceRegex.find(trimmed)?.groupValues?.getOrNull(1)?.let { return it.trim() }
+        fenceRegex.find(trimmed)?.groupValues?.getOrNull(1)?.let { return sanitizeJsonCandidate(it) }
         val start = trimmed.indexOf('[')
         val end = trimmed.lastIndexOf(']')
         if (start >= 0 && end > start) {
-            return trimmed.substring(start, end + 1)
+            return sanitizeJsonCandidate(trimmed.substring(start, end + 1))
         }
         return null
     }
 
     companion object {
         private val CLOSED_THINK_REGEX = Regex("<(?:think|thought)>[\\s\\S]*?</(?:think|thought)>", RegexOption.IGNORE_CASE)
-        private val UNCLOSED_THINK_REGEX = Regex("^\\s*<(?:think|thought)>[\\s\\S]*$", RegexOption.IGNORE_CASE)
+        private val UNCLOSED_THINK_TAG_REGEX = Regex("<(?:think|thought)>[\\s\\S]*$", RegexOption.IGNORE_CASE)
+        private val TRAILING_COMMA_REGEX = Regex(",\\s*([}\\]])")
+
+        /** Clean UTF-8 BOM and trailing commas emitted by smaller local LLMs before JSON decoding. */
+        fun sanitizeJsonCandidate(raw: String): String =
+            TRAILING_COMMA_REGEX.replace(raw.trimStart('\uFEFF').trim(), "$1")
 
         /** Supprime les balises internes <think>/<thought> émises par certains modèles locaux (DeepSeek/Qwen/PrivateLM). */
         fun stripReasoningTags(raw: String): String {
             val withoutClosed = CLOSED_THINK_REGEX.replace(raw, "").trim()
             if (withoutClosed.isEmpty()) return raw.trim()
-            return UNCLOSED_THINK_REGEX.replace(withoutClosed, "").trim().ifEmpty { withoutClosed }
+            val withoutUnclosed = UNCLOSED_THINK_TAG_REGEX.replace(withoutClosed, "").trim()
+            return withoutUnclosed.ifEmpty { withoutClosed }
         }
         /** Garde les échanges les plus récents dans une limite de caractères pour respecter la fenêtre de contexte. */
         fun trimHistoryToBudget(turns: List<ChatTurn>, maxChars: Int = 6000, maxTurns: Int = 10): List<ChatTurn> {

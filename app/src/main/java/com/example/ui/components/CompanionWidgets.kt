@@ -47,11 +47,16 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.ui.unit.dp
 import com.example.companion.CompanionActionKind
+import com.example.companion.CompanionCopy
 import com.example.companion.CompanionMood
 import com.example.companion.CompanionThought
 import com.example.companion.MusicPlayerState
+import com.example.data.i18n.LocalAppLanguage
+import com.example.data.i18n.LocalStrings
+import com.example.data.i18n.label
 
 @Composable
 fun CompanionLivingOrb(
@@ -167,6 +172,8 @@ fun CompanionHomeCard(
     onActionClick: (CompanionActionKind) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val lang = LocalAppLanguage.current
+    val s = LocalStrings.current
     Surface(
         shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.32f),
@@ -204,7 +211,7 @@ fun CompanionHomeCard(
                             color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.8f),
                         ) {
                             Text(
-                                text = mood.labelFr,
+                                text = mood.label(lang),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSecondaryContainer,
                                 modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
@@ -225,7 +232,7 @@ fun CompanionHomeCard(
                 ) {
                     Icon(
                         imageVector = if (isSpeaking) Icons.Outlined.StopCircle else Icons.AutoMirrored.Outlined.VolumeUp,
-                        contentDescription = if (isSpeaking) "Couper la voix" else "Écouter le compagnon",
+                        contentDescription = if (isSpeaking) s.voice.stopReadingBtn else s.voice.readAloudBtn,
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(20.dp),
                     )
@@ -236,7 +243,7 @@ fun CompanionHomeCard(
                 ) {
                     Icon(
                         imageVector = if (isListening) Icons.Outlined.StopCircle else Icons.Outlined.Mic,
-                        contentDescription = "Parler au compagnon",
+                        contentDescription = s.voice.dictateBtn,
                         tint = if (isListening) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSecondaryContainer,
                         modifier = Modifier.size(20.dp),
                     )
@@ -253,6 +260,7 @@ fun CompanionHomeCard(
                     color = MaterialTheme.colorScheme.surface,
                     border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant),
                     modifier = Modifier
+                        .minimumInteractiveComponentSize()
                         .clickable(onClick = onSurprise)
                         .testTag("home_companion_surprise_chip"),
                 ) {
@@ -262,7 +270,7 @@ fun CompanionHomeCard(
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         Icon(Icons.Outlined.Bolt, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary, modifier = Modifier.size(14.dp))
-                        Text("Réagir ⚡", style = MaterialTheme.typography.labelSmall)
+                        Text(s.companion.surpriseBtn, style = MaterialTheme.typography.labelSmall)
                     }
                 }
                 val actionLabel = thought.actionLabel
@@ -270,7 +278,9 @@ fun CompanionHomeCard(
                     Surface(
                         shape = RoundedCornerShape(999.dp),
                         color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
-                        modifier = Modifier.clickable { onActionClick(thought.actionKind) },
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .clickable { onActionClick(thought.actionKind) },
                     ) {
                         Text(
                             text = actionLabel,
@@ -284,7 +294,7 @@ fun CompanionHomeCard(
                 }
                 Spacer(modifier = Modifier.weight(1f))
                 Text(
-                    text = "Ouvrir →",
+                    text = s.common.open,
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.primary,
                 )
@@ -304,7 +314,8 @@ fun CompanionHomeCard(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = musicState.currentTrack?.let { "${it.title} · ${it.artist}" } ?: "Lecteur prêt",
+                        text = musicState.currentTrack?.let { "${it.title} · ${it.artist}" }
+                            ?: CompanionCopy.t(lang, "Lecteur prêt", "Player ready", "المشغل جاهز"),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -317,7 +328,7 @@ fun CompanionHomeCard(
                     ) {
                         Icon(
                             if (musicState.isPlaying) Icons.Outlined.Pause else Icons.Outlined.PlayArrow,
-                            contentDescription = if (musicState.isPlaying) "Pause musique" else "Lire musique",
+                            contentDescription = CompanionCopy.t(lang, "Lecture / Pause", "Play / Pause", "تشغيل / إيقاف"),
                             modifier = Modifier.size(18.dp),
                         )
                     }
@@ -327,7 +338,7 @@ fun CompanionHomeCard(
                     ) {
                         Icon(
                             Icons.Outlined.SkipNext,
-                            contentDescription = "Piste suivante",
+                            contentDescription = s.common.next,
                             modifier = Modifier.size(18.dp),
                         )
                     }

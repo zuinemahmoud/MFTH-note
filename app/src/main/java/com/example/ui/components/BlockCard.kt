@@ -52,6 +52,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.companion.CompanionCopy
+import com.example.data.i18n.LocalAppLanguage
+import com.example.data.i18n.LocalStrings
+import com.example.data.i18n.label
 import com.example.data.model.BlockEntity
 import com.example.data.model.BlockType
 import com.example.ui.theme.MonoFontFamily
@@ -84,6 +88,8 @@ fun BlockCard(
     reduceAnimations: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
+    val lang = LocalAppLanguage.current
+    val s = LocalStrings.current
     val borderColor = when {
         isSelected -> MaterialTheme.colorScheme.primary
         block.isPinned -> MaterialTheme.colorScheme.tertiary.copy(alpha = 0.65f)
@@ -126,7 +132,7 @@ fun BlockCard(
                     if (isSelectionMode && isSelected) {
                         Icon(
                             imageVector = Icons.Outlined.CheckCircle,
-                            contentDescription = "Sélectionné",
+                            contentDescription = CompanionCopy.t(lang, "Sélectionné", "Selected", "محدد"),
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier
                                 .size(20.dp)
@@ -136,7 +142,7 @@ fun BlockCard(
                     if (block.isPinned) {
                         Icon(
                             imageVector = Icons.Rounded.PushPin,
-                            contentDescription = "Épinglé",
+                            contentDescription = CompanionCopy.t(lang, "Épinglé", "Pinned", "مثبت"),
                             tint = MaterialTheme.colorScheme.tertiary,
                             modifier = Modifier
                                 .size(16.dp)
@@ -156,7 +162,7 @@ fun BlockCard(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             Text(
-                                text = block.type.labelFr,
+                                text = block.type.label(lang),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = accentColor,
                             )
@@ -183,7 +189,7 @@ fun BlockCard(
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.ContentCopy,
-                            contentDescription = "Copier le bloc",
+                            contentDescription = s.common.copy,
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(20.dp),
                         )
@@ -194,7 +200,11 @@ fun BlockCard(
                     ) {
                         Icon(
                             imageVector = if (block.isCollapsed) Icons.Outlined.ExpandMore else Icons.Outlined.ExpandLess,
-                            contentDescription = if (block.isCollapsed) "Agrandir" else "Réduire",
+                            contentDescription = if (block.isCollapsed) {
+                                CompanionCopy.t(lang, "Agrandir", "Expand", "توسيع")
+                            } else {
+                                CompanionCopy.t(lang, "Réduire", "Collapse", "طي")
+                            },
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(22.dp),
                         )
@@ -204,7 +214,7 @@ fun BlockCard(
                 // Aperçu réduit (2 lignes)
                 if (block.isCollapsed) {
                     Text(
-                        text = block.content.ifBlank { "(Bloc vide)" },
+                        text = block.content.ifBlank { CompanionCopy.t(lang, "(Bloc vide)", "(Empty block)", "(بطاقة فارغة)") },
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 2,
@@ -310,12 +320,14 @@ private fun BlockExpandedContent(
     canMoveDown: Boolean,
     onDelete: () -> Unit,
 ) {
+                        val lang = LocalAppLanguage.current
+                        val s = LocalStrings.current
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                         Spacer(modifier = Modifier.height(10.dp))
 
                         SelectionContainer {
                             Text(
-                                text = block.content.ifBlank { "(Bloc vide)" },
+                                text = block.content.ifBlank { CompanionCopy.t(lang, "(Bloc vide)", "(Empty block)", "(بطاقة فارغة)") },
                                 style = MaterialTheme.typography.bodyLarge.copy(
                                     fontFamily = if (block.type == BlockType.CODE) MonoFontFamily
                                     else MaterialTheme.typography.bodyLarge.fontFamily,
@@ -349,7 +361,12 @@ private fun BlockExpandedContent(
 
                         if (block.usedBlockIds.isNotEmpty()) {
                             Text(
-                                text = "Sources utilisées : ${block.usedBlockIds.size} bloc(s)",
+                                text = CompanionCopy.t(
+                                    lang,
+                                    "Sources utilisées : ${block.usedBlockIds.size} bloc(s)",
+                                    "Used sources: ${block.usedBlockIds.size} block(s)",
+                                    "المصادر المستخدمة: ${block.usedBlockIds.size} بطاقة",
+                                ),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.secondary,
                                 modifier = Modifier.padding(top = 6.dp),
@@ -366,47 +383,47 @@ private fun BlockExpandedContent(
                             verticalArrangement = Arrangement.spacedBy(0.dp),
                         ) {
                             IconButton(onClick = onEdit, modifier = Modifier.testTag("edit_block_button")) {
-                                Icon(Icons.Outlined.Edit, contentDescription = "Modifier", modifier = Modifier.size(20.dp))
+                                Icon(Icons.Outlined.Edit, contentDescription = s.common.edit, modifier = Modifier.size(20.dp))
                             }
                             IconButton(onClick = onAi, modifier = Modifier.testTag("ai_block_button")) {
                                 Icon(
                                     Icons.Outlined.AutoAwesome,
-                                    contentDescription = "Action IA",
+                                    contentDescription = CompanionCopy.t(lang, "Action IA", "AI Action", "إجراء ذكي"),
                                     tint = MaterialTheme.colorScheme.secondary,
                                     modifier = Modifier.size(20.dp),
                                 )
                             }
                             IconButton(onClick = onDuplicate) {
-                                Icon(Icons.Outlined.FileCopy, contentDescription = "Dupliquer", modifier = Modifier.size(19.dp))
+                                Icon(Icons.Outlined.FileCopy, contentDescription = s.common.duplicate, modifier = Modifier.size(19.dp))
                             }
                             IconButton(onClick = onMove) {
-                                Icon(Icons.AutoMirrored.Outlined.DriveFileMove, contentDescription = "Déplacer", modifier = Modifier.size(20.dp))
+                                Icon(Icons.AutoMirrored.Outlined.DriveFileMove, contentDescription = s.project.moveBlocks, modifier = Modifier.size(20.dp))
                             }
                             IconButton(onClick = onShare) {
-                                Icon(Icons.Outlined.Share, contentDescription = "Partager", modifier = Modifier.size(19.dp))
+                                Icon(Icons.Outlined.Share, contentDescription = s.common.share, modifier = Modifier.size(19.dp))
                             }
                             IconButton(onClick = onTogglePin) {
                                 Icon(
                                     imageVector = if (block.isPinned) Icons.Rounded.PushPin else Icons.Outlined.PushPin,
-                                    contentDescription = if (block.isPinned) "Désépingler" else "Épingler",
+                                    contentDescription = if (block.isPinned) s.home.unpinProject else s.home.pinProject,
                                     tint = if (block.isPinned) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.size(19.dp),
                                 )
                             }
                             if (canMoveUp) {
                                 IconButton(onClick = onMoveUp) {
-                                    Icon(Icons.Outlined.ArrowUpward, contentDescription = "Monter", modifier = Modifier.size(18.dp))
+                                    Icon(Icons.Outlined.ArrowUpward, contentDescription = CompanionCopy.t(lang, "Monter", "Move up", "للأعلى"), modifier = Modifier.size(18.dp))
                                 }
                             }
                             if (canMoveDown) {
                                 IconButton(onClick = onMoveDown) {
-                                    Icon(Icons.Outlined.ArrowDownward, contentDescription = "Descendre", modifier = Modifier.size(18.dp))
+                                    Icon(Icons.Outlined.ArrowDownward, contentDescription = CompanionCopy.t(lang, "Descendre", "Move down", "للأسفل"), modifier = Modifier.size(18.dp))
                                 }
                             }
                             IconButton(onClick = onDelete, modifier = Modifier.testTag("delete_block_button")) {
                                 Icon(
                                     Icons.Outlined.DeleteOutline,
-                                    contentDescription = "Supprimer",
+                                    contentDescription = s.common.delete,
                                     tint = MaterialTheme.colorScheme.error,
                                     modifier = Modifier.size(20.dp),
                                 )

@@ -58,6 +58,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.companion.CompanionCopy
+import com.example.data.i18n.LocalAppLanguage
+import com.example.data.i18n.LocalStrings
+import com.example.data.i18n.label
+import com.example.data.model.AppLanguage
 import com.example.data.wiki.WikiArticle
 import com.example.data.wiki.WikiCategory
 import com.example.data.wiki.WikiTargetRoute
@@ -79,15 +84,33 @@ fun WikiScreen(
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+    val lang = LocalAppLanguage.current
+    val s = LocalStrings.current
 
-    val quickQuestions = remember {
-        listOf(
-            "Comment connecter Ollama (Mode B) ?",
-            "Comment fonctionnent les 3 statuts ?",
-            "Comment exporter mes projets sans clé API ?",
-            "Comment utiliser le presse-papiers auto ?",
-            "Comment personnaliser les thèmes ?",
-        )
+    val quickQuestions = remember(lang) {
+        when (lang.resolve()) {
+            AppLanguage.EN -> listOf(
+                "How do I connect Ollama (Mode B)?",
+                "How do the 3 statuses work?",
+                "How do I export projects without an API key?",
+                "How do I use auto clipboard?",
+                "How do I customize themes?",
+            )
+            AppLanguage.AR -> listOf(
+                "كيف أربط Ollama (الوضع B)؟",
+                "كيف تعمل الحالات الثلاث؟",
+                "كيف أصدّر مشاريعي بدون مفتاح API؟",
+                "كيف أستخدم الحافظة التلقائية؟",
+                "كيف أخصّص المظاهر؟",
+            )
+            else -> listOf(
+                "Comment connecter Ollama (Mode B) ?",
+                "Comment fonctionnent les 3 statuts ?",
+                "Comment exporter mes projets sans clé API ?",
+                "Comment utiliser le presse-papiers auto ?",
+                "Comment personnaliser les thèmes ?",
+            )
+        }
     }
 
     val allExpanded = state.articles.isNotEmpty() && state.articles.all { it.id in expandedIds }
@@ -98,14 +121,14 @@ fun WikiScreen(
             TopAppBar(
                 navigationIcon = {
                     IconButton(onClick = onBack, modifier = Modifier.testTag("wiki_back_button")) {
-                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Retour")
+                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = s.common.back)
                     }
                 },
                 title = {
                     Column {
-                        Text("Wiki & aide interactive", style = MaterialTheme.typography.titleLarge)
+                        Text(s.wiki.title, style = MaterialTheme.typography.titleLarge)
                         Text(
-                            text = "${state.articles.size} fiche(s) · ${state.routingLabel}",
+                            text = "${state.articles.size} ${CompanionCopy.t(lang, "fiche(s)", "guide(s)", "دليل")} · ${state.routingLabel}",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -122,7 +145,8 @@ fun WikiScreen(
                         ) {
                             Icon(
                                 imageVector = if (allExpanded) Icons.Outlined.UnfoldLess else Icons.Outlined.UnfoldMore,
-                                contentDescription = if (allExpanded) "Tout replier" else "Tout déplier",
+                                contentDescription = if (allExpanded) CompanionCopy.t(lang, "Tout replier", "Collapse all", "طي الكل")
+                                else CompanionCopy.t(lang, "Tout déplier", "Expand all", "توسيع الكل"),
                             )
                         }
                     }
@@ -141,12 +165,12 @@ fun WikiScreen(
             OutlinedTextField(
                 value = state.searchQuery,
                 onValueChange = viewModel::onSearchChange,
-                placeholder = { Text("Rechercher dans le Wiki hors ligne…") },
+                placeholder = { Text(s.wiki.searchHint) },
                 leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
                 trailingIcon = {
                     if (state.searchQuery.isNotEmpty()) {
                         IconButton(onClick = { viewModel.onSearchChange("") }) {
-                            Icon(Icons.Outlined.Close, contentDescription = "Effacer la recherche")
+                            Icon(Icons.Outlined.Close, contentDescription = s.common.clear)
                         }
                     }
                 },
@@ -162,7 +186,7 @@ fun WikiScreen(
                     FilterChip(
                         selected = state.selectedCategory == cat,
                         onClick = { viewModel.onSelectCategory(cat) },
-                        label = { Text(cat.labelFr) },
+                        label = { Text(cat.label(lang)) },
                     )
                 }
             }
@@ -187,12 +211,23 @@ fun WikiScreen(
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Icon(Icons.Outlined.AutoAwesome, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text("Demander à l'assistant du Wiki", style = MaterialTheme.typography.titleSmall)
+                                    Text(s.wiki.offlineAssistantTitle, style = MaterialTheme.typography.titleSmall)
                                     Text(
-                                        text = if (state.activeModelCount > 0)
-                                            "Utilise ${state.routingLabel} (${state.activeModelCount} modèle(s)) · secours hors ligne auto"
-                                        else
-                                            "Aucun modèle configuré : recherche intelligente 100 % hors ligne active",
+                                        text = if (state.activeModelCount > 0) {
+                                            CompanionCopy.t(
+                                                lang,
+                                                "Utilise ${state.routingLabel} (${state.activeModelCount} modèle(s)) · secours hors ligne auto",
+                                                "Uses ${state.routingLabel} (${state.activeModelCount} model(s)) · auto offline fallback",
+                                                "يستخدم ${state.routingLabel} (${state.activeModelCount} نموذج) · احتياط تلقائي دون إنترنت",
+                                            )
+                                        } else {
+                                            CompanionCopy.t(
+                                                lang,
+                                                "Aucun modèle configuré : recherche intelligente 100 % hors ligne active",
+                                                "No model configured: 100% offline smart search active",
+                                                "لا يوجد نموذج مهيّأ: البحث الذكي دون إنترنت يعمل بالكامل",
+                                            )
+                                        },
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
@@ -217,7 +252,7 @@ fun WikiScreen(
                                 OutlinedTextField(
                                     value = state.question,
                                     onValueChange = viewModel::onQuestionChange,
-                                    placeholder = { Text("Posez une question sur l'appli…") },
+                                    placeholder = { Text(s.wiki.offlineAssistantHint) },
                                     singleLine = true,
                                     shape = RoundedCornerShape(12.dp),
                                     modifier = Modifier
@@ -229,7 +264,7 @@ fun WikiScreen(
                                         onClick = viewModel::stopAsk,
                                         modifier = Modifier.testTag("wiki_ai_stop"),
                                     ) {
-                                        Icon(Icons.Outlined.Stop, contentDescription = "Arrêter", modifier = Modifier.size(18.dp))
+                                        Icon(Icons.Outlined.Stop, contentDescription = s.common.stop, modifier = Modifier.size(18.dp))
                                     }
                                 } else {
                                     Button(
@@ -237,7 +272,7 @@ fun WikiScreen(
                                         enabled = state.question.isNotBlank(),
                                         modifier = Modifier.testTag("wiki_ai_send"),
                                     ) {
-                                        Icon(Icons.AutoMirrored.Outlined.Send, contentDescription = "Envoyer", modifier = Modifier.size(18.dp))
+                                        Icon(Icons.AutoMirrored.Outlined.Send, contentDescription = s.wiki.askBtn, modifier = Modifier.size(18.dp))
                                     }
                                 }
                             }
@@ -246,7 +281,7 @@ fun WikiScreen(
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
                                     Text(
-                                        text = state.aiModelLabel.ifBlank { "Recherche de la réponse…" },
+                                        text = state.aiModelLabel.ifBlank { s.common.loading },
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.primary,
                                     )
@@ -275,7 +310,11 @@ fun WikiScreen(
                                             verticalAlignment = Alignment.CenterVertically,
                                         ) {
                                             Text(
-                                                text = if (state.isUsedOfflineFallback) "Réponse hors ligne" else "Réponse IA · ${state.aiModelLabel}",
+                                                text = if (state.isUsedOfflineFallback) {
+                                                    CompanionCopy.t(lang, "Réponse hors ligne", "Offline reply", "إجابة دون إنترنت")
+                                                } else {
+                                                    "${CompanionCopy.t(lang, "Réponse IA", "AI reply", "رد الذكاء")} · ${state.aiModelLabel}"
+                                                },
                                                 style = MaterialTheme.typography.labelMedium,
                                                 color = MaterialTheme.colorScheme.primary,
                                                 modifier = Modifier.weight(1f),
@@ -290,12 +329,12 @@ fun WikiScreen(
                                                             vibrate = state.vibrateOnCopy,
                                                             playSound = state.soundFeedbackEnabled,
                                                         )
-                                                        scope.launch { snackbarHostState.showSnackbar("Réponse copiée.") }
+                                                        scope.launch { snackbarHostState.showSnackbar(s.common.copiedToast) }
                                                     },
                                                 ) {
-                                                    Icon(Icons.Outlined.ContentCopy, contentDescription = "Copier la réponse", modifier = Modifier.size(18.dp))
+                                                    Icon(Icons.Outlined.ContentCopy, contentDescription = s.common.copy, modifier = Modifier.size(18.dp))
                                                 }
-                                                TextButton(onClick = viewModel::clearAnswer) { Text("Effacer") }
+                                                TextButton(onClick = viewModel::clearAnswer) { Text(s.common.clear) }
                                             }
                                         }
                                         Text(state.aiAnswer, style = MaterialTheme.typography.bodySmall)
@@ -310,9 +349,14 @@ fun WikiScreen(
                     item {
                         EmptyStateCard(
                             icon = Icons.Outlined.Search,
-                            title = "Aucune fiche trouvée",
-                            description = "Essayez un autre mot-clé ou sélectionnez la catégorie « Tout ».",
-                            actionLabel = "Tout afficher",
+                            title = s.wiki.noResults,
+                            description = CompanionCopy.t(
+                                lang,
+                                "Essayez un autre mot-clé ou sélectionnez la catégorie « Tout ».",
+                                "Try another keyword or select the \"All\" category.",
+                                "جرّب كلمة مفتاحية أخرى أو اختر فئة « الكل ».",
+                            ),
+                            actionLabel = s.common.all,
                             onAction = {
                                 viewModel.onSearchChange("")
                                 viewModel.onSelectCategory(WikiCategory.ALL)
@@ -324,6 +368,7 @@ fun WikiScreen(
                         val expanded = article.id in expandedIds
                         WikiArticleCard(
                             article = article,
+                            lang = lang,
                             expanded = expanded,
                             onToggle = {
                                 expandedIds = if (expanded) expandedIds - article.id else expandedIds + article.id
@@ -340,6 +385,7 @@ fun WikiScreen(
 @Composable
 private fun WikiArticleCard(
     article: WikiArticle,
+    lang: AppLanguage,
     expanded: Boolean,
     onToggle: () -> Unit,
     onNavigateTarget: (WikiTargetRoute) -> Unit,
@@ -357,7 +403,7 @@ private fun WikiArticleCard(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
-                        text = article.category.labelFr,
+                        text = article.category.label(lang),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.primary,
                     )
@@ -370,7 +416,8 @@ private fun WikiArticleCard(
                 }
                 Icon(
                     imageVector = if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
-                    contentDescription = if (expanded) "Replier" else "Déplier",
+                    contentDescription = if (expanded) CompanionCopy.t(lang, "Replier", "Collapse", "طي")
+                    else CompanionCopy.t(lang, "Déplier", "Expand", "توسيع"),
                 )
             }
 

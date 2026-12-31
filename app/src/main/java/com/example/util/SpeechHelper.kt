@@ -8,6 +8,7 @@ import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import com.example.data.model.AppLanguage
 import com.example.data.prefs.UserPrefs
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -20,7 +21,7 @@ import java.util.UUID
  */
 object SpeechTextUtils {
     val SUPPORTED_LANGUAGES: List<Pair<String, String>> = listOf(
-        "" to "Système",
+        "" to "Auto",
         "fr-FR" to "Français",
         "en-US" to "English (US)",
         "en-GB" to "English (UK)",
@@ -38,10 +39,25 @@ object SpeechTextUtils {
     private val MULTI_SPACE_REGEX = Regex("[ \\t]{2,}")
     private val MULTI_NEWLINE_REGEX = Regex("\\n{3,}")
 
-    fun stripMarkdownForSpeech(raw: String): String {
+    fun resolveVoiceTag(explicitTag: String, appLanguage: AppLanguage): String {
+        val clean = explicitTag.trim()
+        if (clean.isNotEmpty()) return clean
+        return when (appLanguage.resolve()) {
+            AppLanguage.EN -> "en-US"
+            AppLanguage.AR -> "ar-SA"
+            else -> "fr-FR"
+        }
+    }
+
+    fun stripMarkdownForSpeech(raw: String, lang: AppLanguage = AppLanguage.FR): String {
         if (raw.isBlank()) return ""
+        val codeLabel = when (lang.resolve()) {
+            AppLanguage.EN -> " Code block. "
+            AppLanguage.AR -> " كتلة كود. "
+            else -> " Bloc de code. "
+        }
         var text = raw.replace("\r\n", "\n")
-        text = FENCED_CODE_REGEX.replace(text, " Bloc de code. ")
+        text = FENCED_CODE_REGEX.replace(text, codeLabel)
         text = MD_LINK_REGEX.replace(text, "$1")
         text = INLINE_CODE_REGEX.replace(text, "$1")
         text = MD_HEADING_REGEX.replace(text, "")
@@ -73,6 +89,7 @@ object SpeechTextUtils {
                 window.lastIndexOf(". "),
                 window.lastIndexOf("! "),
                 window.lastIndexOf("? "),
+                window.lastIndexOf("؟ "),
                 window.lastIndexOf("\n"),
                 window.lastIndexOf(" "),
             )
@@ -84,22 +101,57 @@ object SpeechTextUtils {
         return chunks.filter { it.isNotEmpty() }
     }
 
-    fun resolveSpeechErrorMessage(errorCode: Int): String = when (errorCode) {
-        SpeechRecognizer.ERROR_AUDIO -> "Erreur audio : vérifiez le microphone."
-        SpeechRecognizer.ERROR_CLIENT -> "Dictée interrompue."
-        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Permission micro requise pour la dictée."
-        SpeechRecognizer.ERROR_NETWORK -> "Erreur réseau lors de la reconnaissance vocale."
-        SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "Délai réseau dépassé pour la dictée."
-        SpeechRecognizer.ERROR_NO_MATCH -> "Aucune parole reconnue. Réessayez plus près du micro."
-        SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "Service vocal occupé. Réessayez dans un instant."
-        SpeechRecognizer.ERROR_SERVER -> "Erreur du service vocal Android."
-        SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "Aucune voix détectée."
-        else -> "Dictée vocale indisponible (code $errorCode)."
+    fun resolveSpeechErrorMessage(errorCode: Int, appLanguage: AppLanguage = AppLanguage.FR): String {
+        return when (appLanguage.resolve()) {
+            AppLanguage.EN -> when (errorCode) {
+                SpeechRecognizer.ERROR_AUDIO -> "Audio error: check your microphone."
+                SpeechRecognizer.ERROR_CLIENT -> "Dictation interrupted."
+                SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Microphone permission required for dictation."
+                SpeechRecognizer.ERROR_NETWORK -> "Network error during speech recognition."
+                SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "Network timeout for dictation."
+                SpeechRecognizer.ERROR_NO_MATCH -> "No speech recognized. Speak closer to the mic."
+                SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "Speech service busy. Try again shortly."
+                SpeechRecognizer.ERROR_SERVER -> "Android speech service error."
+                SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "No voice detected."
+                else -> "Voice dictation unavailable (code $errorCode)."
+            }
+            AppLanguage.AR -> when (errorCode) {
+                SpeechRecognizer.ERROR_AUDIO -> "خطأ في الصوت: تحقق من الميكروفون."
+                SpeechRecognizer.ERROR_CLIENT -> "توقف الإملاء الصوتي."
+                SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "مطلوب إذن الميكروفون للإملاء الصوتي."
+                SpeechRecognizer.ERROR_NETWORK -> "خطأ في الشبكة أثناء التعرف على الصوت."
+                SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "انتهت مهلة الشبكة للإملاء الصوتي."
+                SpeechRecognizer.ERROR_NO_MATCH -> "لم يتم التعرف على كلام. حاول الاقتراب من الميكروفون."
+                SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "خدمة الصوت مشغولة. حاول بعد لحظة."
+                SpeechRecognizer.ERROR_SERVER -> "خطأ في خدمة الصوت من أندرويد."
+                SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "لم يتم التقاط أي صوت."
+                else -> "الإملاء الصوتي غير متاح (الرمز $errorCode)."
+            }
+            else -> when (errorCode) {
+                SpeechRecognizer.ERROR_AUDIO -> "Erreur audio : vérifiez le microphone."
+                SpeechRecognizer.ERROR_CLIENT -> "Dictée interrompue."
+                SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Permission micro requise pour la dictée."
+                SpeechRecognizer.ERROR_NETWORK -> "Erreur réseau lors de la reconnaissance vocale."
+                SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "Délai réseau dépassé pour la dictée."
+                SpeechRecognizer.ERROR_NO_MATCH -> "Aucune parole reconnue. Réessayez plus près du micro."
+                SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "Service vocal occupé. Réessayez dans un instant."
+                SpeechRecognizer.ERROR_SERVER -> "Erreur du service vocal Android."
+                SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "Aucune voix détectée."
+                else -> "Dictée vocale indisponible (code $errorCode)."
+            }
+        }
     }
 
-    fun languageLabelFor(tag: String): String =
-        SUPPORTED_LANGUAGES.firstOrNull { it.first == tag }?.second
-            ?: tag.ifBlank { "Système" }
+    fun languageLabelFor(tag: String, appLanguage: AppLanguage = AppLanguage.FR): String {
+        if (tag.isBlank()) {
+            return when (appLanguage.resolve()) {
+                AppLanguage.EN -> "Auto (app language)"
+                AppLanguage.AR -> "تلقائي (لغة التطبيق)"
+                else -> "Auto (langue de l'app)"
+            }
+        }
+        return SUPPORTED_LANGUAGES.firstOrNull { it.first == tag }?.second ?: tag
+    }
 }
 
 /**
@@ -111,6 +163,7 @@ class NativeTtsController(context: Context) {
     @Volatile private var ready: Boolean = false
     @Volatile private var pendingRequest: Pair<String, UserPrefs>? = null
     @Volatile private var activeUtteranceCount: Int = 0
+    @Volatile private var lastLang: AppLanguage = AppLanguage.FR
 
     private val _isSpeaking = MutableStateFlow(false)
     val isSpeaking: StateFlow<Boolean> = _isSpeaking.asStateFlow()
@@ -123,17 +176,27 @@ class NativeTtsController(context: Context) {
     }
 
     fun speak(rawText: String, prefs: UserPrefs) {
+        val uiLang = prefs.appLanguage.resolve()
+        lastLang = uiLang
         if (!prefs.ttsEnabled) {
-            _statusMessage.value = "La synthèse vocale est désactivée dans Réglages."
+            _statusMessage.value = when (uiLang) {
+                AppLanguage.EN -> "Text-to-speech is disabled in Settings."
+                AppLanguage.AR -> "النطق الصوتي معطل في الإعدادات."
+                else -> "La synthèse vocale est désactivée dans Réglages."
+            }
             return
         }
         val prepared = if (prefs.ttsStripMarkdown) {
-            SpeechTextUtils.stripMarkdownForSpeech(rawText)
+            SpeechTextUtils.stripMarkdownForSpeech(rawText, uiLang)
         } else {
             rawText.trim()
         }
         if (prepared.isEmpty()) {
-            _statusMessage.value = "Aucun texte à lire."
+            _statusMessage.value = when (uiLang) {
+                AppLanguage.EN -> "Nothing to read aloud."
+                AppLanguage.AR -> "لا يوجد نص للقراءة."
+                else -> "Aucun texte à lire."
+            }
             return
         }
         val existing = tts
@@ -150,11 +213,12 @@ class NativeTtsController(context: Context) {
     }
 
     fun testVoice(prefs: UserPrefs) {
+        val effectiveTag = SpeechTextUtils.resolveVoiceTag(prefs.ttsLanguageTag, prefs.appLanguage)
         val sample = when {
-            prefs.ttsLanguageTag.startsWith("en") -> "Hello, native Android text to speech is ready in MFTH Planner."
-            prefs.ttsLanguageTag.startsWith("ar") -> "مرحباً، تحويل النص إلى كلام جاهز الآن."
-            prefs.ttsLanguageTag.startsWith("es") -> "Hola, la síntesis de voz nativa de Android está lista."
-            prefs.ttsLanguageTag.startsWith("de") -> "Hallo, die native Android-Sprachausgabe ist bereit."
+            effectiveTag.startsWith("en") -> "Hello, native Android text to speech is ready in MFTH Planner."
+            effectiveTag.startsWith("ar") -> "مرحباً، تحويل النص إلى كلام جاهز الآن في التطبيق."
+            effectiveTag.startsWith("es") -> "Hola, la síntesis de voz nativa de Android está lista."
+            effectiveTag.startsWith("de") -> "Hallo, die native Android-Sprachausgabe ist bereit."
             else -> "Bonjour, la synthèse vocale native Android est prête dans MFTH Planner."
         }
         speak(sample, prefs.copy(ttsEnabled = true))
@@ -206,7 +270,11 @@ class NativeTtsController(context: Context) {
                         override fun onError(utteranceId: String?, errorCode: Int) {
                             activeUtteranceCount = 0
                             _isSpeaking.value = false
-                            _statusMessage.value = "Erreur de lecture vocale (code $errorCode)."
+                            _statusMessage.value = when (lastLang) {
+                                AppLanguage.EN -> "Speech playback error (code $errorCode)."
+                                AppLanguage.AR -> "خطأ في القراءة الصوتية (رمز $errorCode)."
+                                else -> "Erreur de lecture vocale (code $errorCode)."
+                            }
                         }
                     })
                     pendingRequest?.let { (text, prefs) ->
@@ -217,28 +285,38 @@ class NativeTtsController(context: Context) {
                     ready = false
                     pendingRequest = null
                     _isSpeaking.value = false
-                    _statusMessage.value = "Moteur TTS Android indisponible sur cet appareil."
+                    _statusMessage.value = when (lastLang) {
+                        AppLanguage.EN -> "Android TTS engine unavailable on this device."
+                        AppLanguage.AR -> "محرك النطق الصوتي غير متوفر على هذا الجهاز."
+                        else -> "Moteur TTS Android indisponible sur cet appareil."
+                    }
                 }
             }
         }.onFailure {
             ready = false
             pendingRequest = null
             _isSpeaking.value = false
-            _statusMessage.value = "Impossible d'initialiser la synthèse vocale Android."
+            _statusMessage.value = when (lastLang) {
+                AppLanguage.EN -> "Unable to initialize Android speech engine."
+                AppLanguage.AR -> "تعذر تشغيل محرك النطق الصوتي."
+                else -> "Impossible d'initialiser la synthèse vocale Android."
+            }
         }
     }
 
     private fun dispatchSpeech(engine: TextToSpeech, text: String, prefs: UserPrefs) {
-        val targetLocale = if (prefs.ttsLanguageTag.isNotBlank()) {
-            Locale.forLanguageTag(prefs.ttsLanguageTag)
-        } else {
-            Locale.getDefault()
-        }
+        val uiLang = prefs.appLanguage.resolve()
+        val effectiveTag = SpeechTextUtils.resolveVoiceTag(prefs.ttsLanguageTag, uiLang)
+        val targetLocale = Locale.forLanguageTag(effectiveTag)
         val langResult = runCatching { engine.setLanguage(targetLocale) }.getOrDefault(TextToSpeech.LANG_NOT_SUPPORTED)
         if (langResult == TextToSpeech.LANG_MISSING_DATA || langResult == TextToSpeech.LANG_NOT_SUPPORTED) {
             runCatching { engine.setLanguage(Locale.getDefault()) }
             if (prefs.ttsLanguageTag.isNotBlank()) {
-                _statusMessage.value = "Langue « ${prefs.ttsLanguageTag} » absente — langue système utilisée."
+                _statusMessage.value = when (uiLang) {
+                    AppLanguage.EN -> "Voice \"$effectiveTag\" missing — using system voice."
+                    AppLanguage.AR -> "حزمة الصوت «$effectiveTag» غير مثبتة — تم استخدام صوت النظام."
+                    else -> "Langue « $effectiveTag » absente — langue système utilisée."
+                }
             }
         }
         engine.setSpeechRate(prefs.ttsSpeechRate.coerceIn(0.6f, 1.8f))
@@ -255,7 +333,11 @@ class NativeTtsController(context: Context) {
             if (code == TextToSpeech.ERROR) {
                 activeUtteranceCount = 0
                 _isSpeaking.value = false
-                _statusMessage.value = "Impossible de démarrer la lecture vocale."
+                _statusMessage.value = when (uiLang) {
+                    AppLanguage.EN -> "Unable to start speech playback."
+                    AppLanguage.AR -> "تعذر بدء القراءة الصوتية."
+                    else -> "Impossible de démarrer la lecture vocale."
+                }
                 return
             }
         }
@@ -279,8 +361,13 @@ class NativeSttController(context: Context) {
     private val _errorMessage = MutableStateFlow<String?>(null)
     val errorMessage: StateFlow<String?> = _errorMessage.asStateFlow()
 
-    fun isRecognitionAvailable(): Boolean =
-        runCatching { SpeechRecognizer.isRecognitionAvailable(appContext) }.getOrDefault(false)
+    fun isRecognitionAvailable(): Boolean {
+        val hasIntentActivity = runCatching {
+            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+            intent.resolveActivity(appContext.packageManager) != null
+        }.getOrDefault(false)
+        return hasIntentActivity || runCatching { SpeechRecognizer.isRecognitionAvailable(appContext) }.getOrDefault(false)
+    }
 
     fun clearError() {
         _errorMessage.value = null
@@ -289,6 +376,7 @@ class NativeSttController(context: Context) {
     fun startListening(
         languageTag: String,
         preferOffline: Boolean,
+        appLanguage: AppLanguage = AppLanguage.SYSTEM,
         onFinalResult: (String) -> Unit,
         onError: (String) -> Unit = {},
     ): Boolean {
@@ -296,7 +384,7 @@ class NativeSttController(context: Context) {
         if (!isRecognitionAvailable()) {
             return false
         }
-        val intent = buildRecognizerIntent(languageTag, preferOffline)
+        val intent = buildRecognizerIntent(languageTag, preferOffline, appLanguage)
         return runCatching {
             val sr = SpeechRecognizer.createSpeechRecognizer(appContext)
             sr.setRecognitionListener(object : RecognitionListener {
@@ -319,7 +407,7 @@ class NativeSttController(context: Context) {
                 }
 
                 override fun onError(error: Int) {
-                    val msg = SpeechTextUtils.resolveSpeechErrorMessage(error)
+                    val msg = SpeechTextUtils.resolveSpeechErrorMessage(error, appLanguage)
                     _isListening.value = false
                     _partialText.value = ""
                     _errorMessage.value = msg
@@ -382,12 +470,22 @@ class NativeSttController(context: Context) {
         runCatching { sr.destroy() }
     }
 
-    fun buildRecognizerIntent(languageTag: String, preferOffline: Boolean): Intent {
+    fun buildRecognizerIntent(
+        languageTag: String,
+        preferOffline: Boolean,
+        appLanguage: AppLanguage = AppLanguage.SYSTEM,
+    ): Intent {
         return Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
-            val resolvedTag = languageTag.ifBlank { Locale.getDefault().toLanguageTag() }
+            val resolvedTag = if (languageTag.isNotBlank()) {
+                languageTag
+            } else if (appLanguage != AppLanguage.SYSTEM) {
+                SpeechTextUtils.resolveVoiceTag("", appLanguage)
+            } else {
+                Locale.getDefault().toLanguageTag()
+            }
             if (resolvedTag.isNotBlank()) {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE, resolvedTag)
             }

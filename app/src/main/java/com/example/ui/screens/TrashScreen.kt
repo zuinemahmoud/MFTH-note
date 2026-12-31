@@ -45,6 +45,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.companion.CompanionCopy
+import com.example.data.i18n.LocalAppLanguage
+import com.example.data.i18n.LocalStrings
 import com.example.data.model.BlockEntity
 import com.example.ui.components.ConfirmDangerDialog
 import com.example.ui.components.EmptyStateCard
@@ -58,6 +61,8 @@ fun TrashScreen(
     onBack: () -> Unit,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val lang = LocalAppLanguage.current
+    val s = LocalStrings.current
     var confirmEmpty by remember { mutableStateOf(false) }
     var pendingDeleteBlock by remember { mutableStateOf<BlockEntity?>(null) }
     var previewBlock by remember { mutableStateOf<BlockEntity?>(null) }
@@ -74,17 +79,17 @@ fun TrashScreen(
             TopAppBar(
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Retour")
+                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = s.common.back)
                     }
                 },
-                title = { Text("Corbeille (${state.trashBlocks.size})") },
+                title = { Text("${s.providers.trashTitle} (${state.trashBlocks.size})") },
                 actions = {
                     if (state.trashBlocks.isNotEmpty()) {
                         TextButton(onClick = viewModel::restoreAllFromTrash) {
-                            Text("Tout restaurer")
+                            Text(s.providers.restoreAllBtn)
                         }
                         TextButton(onClick = { confirmEmpty = true }) {
-                            Text("Vider", color = MaterialTheme.colorScheme.error)
+                            Text(s.providers.emptyTrashBtn, color = MaterialTheme.colorScheme.error)
                         }
                     }
                 },
@@ -94,8 +99,13 @@ fun TrashScreen(
         if (state.trashBlocks.isEmpty()) {
             EmptyStateCard(
                 icon = Icons.Outlined.DeleteOutline,
-                title = "Corbeille vide",
-                description = "Les blocs supprimés sont conservés ici pour éviter toute perte accidentelle.",
+                title = s.providers.trashEmptyMsg,
+                description = CompanionCopy.t(
+                    lang,
+                    "Les blocs supprimés sont conservés ici pour éviter toute perte accidentelle.",
+                    "Deleted blocks are kept here to prevent accidental loss.",
+                    "تُحفظ البطاقات المحذوفة هنا لتجنب فقدانها عن طريق الخطأ.",
+                ),
                 modifier = Modifier.padding(padding),
             )
         } else {
@@ -110,7 +120,7 @@ fun TrashScreen(
                     OutlinedTextField(
                         value = query,
                         onValueChange = { query = it },
-                        placeholder = { Text("Rechercher dans la corbeille…") },
+                        placeholder = { Text(CompanionCopy.t(lang, "Rechercher dans la corbeille…", "Search trash…", "ابحث في المهملات…")) },
                         leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
                         singleLine = true,
                         shape = RoundedCornerShape(14.dp),
@@ -140,7 +150,14 @@ fun TrashScreen(
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     Text(
-                                        text = block.deletedAt?.let { "Supprimé ${DateFormatHelper.formatShort(it)}" }.orEmpty(),
+                                        text = block.deletedAt?.let {
+                                            CompanionCopy.t(
+                                                lang,
+                                                "Supprimé ${DateFormatHelper.formatShort(it, lang)}",
+                                                "Deleted ${DateFormatHelper.formatShort(it, lang)}",
+                                                "حُذف ${DateFormatHelper.formatShort(it, lang)}",
+                                            )
+                                        }.orEmpty(),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
@@ -148,10 +165,10 @@ fun TrashScreen(
                                         TextButton(onClick = { viewModel.restoreFromTrash(block.id) }) {
                                             Icon(Icons.Outlined.RestoreFromTrash, contentDescription = null)
                                             Spacer(modifier = Modifier.width(4.dp))
-                                            Text("Restaurer")
+                                            Text(CompanionCopy.t(lang, "Restaurer", "Restore", "استعادة"))
                                         }
                                         IconButton(onClick = { pendingDeleteBlock = block }) {
-                                            Icon(Icons.Outlined.DeleteForever, contentDescription = "Supprimer définitivement", tint = MaterialTheme.colorScheme.error)
+                                            Icon(Icons.Outlined.DeleteForever, contentDescription = s.common.delete, tint = MaterialTheme.colorScheme.error)
                                         }
                                     }
                                 }
@@ -180,19 +197,24 @@ fun TrashScreen(
                 Button(onClick = {
                     viewModel.restoreFromTrash(block.id)
                     previewBlock = null
-                }) { Text("Restaurer") }
+                }) { Text(CompanionCopy.t(lang, "Restaurer", "Restore", "استعادة")) }
             },
             dismissButton = {
-                TextButton(onClick = { previewBlock = null }) { Text("Fermer") }
+                TextButton(onClick = { previewBlock = null }) { Text(s.common.close) }
             },
         )
     }
 
     pendingDeleteBlock?.let { block ->
         ConfirmDangerDialog(
-            title = "Supprimer définitivement ?",
-            message = "Le bloc « ${block.title} » sera effacé de manière irréversible.",
-            confirmLabel = "Supprimer",
+            title = CompanionCopy.t(lang, "Supprimer définitivement ?", "Delete forever?", "حذف نهائي؟"),
+            message = CompanionCopy.t(
+                lang,
+                "Le bloc « ${block.title} » sera effacé de manière irréversible.",
+                "Block \"${block.title}\" will be permanently erased.",
+                "سيُمسح « ${block.title} » نهائياً دون إمكانية الاسترجاع.",
+            ),
+            confirmLabel = s.common.delete,
             onConfirm = {
                 viewModel.deleteForever(block.id)
                 pendingDeleteBlock = null
@@ -203,9 +225,14 @@ fun TrashScreen(
 
     if (confirmEmpty) {
         ConfirmDangerDialog(
-            title = "Vider définitivement la corbeille ?",
-            message = "Tous les blocs dans la corbeille seront supprimés de manière irréversible.",
-            confirmLabel = "Tout supprimer",
+            title = CompanionCopy.t(lang, "Vider définitivement la corbeille ?", "Permanently empty trash?", "إفراغ السلة نهائياً؟"),
+            message = CompanionCopy.t(
+                lang,
+                "Tous les blocs dans la corbeille seront supprimés de manière irréversible.",
+                "All blocks in Trash will be permanently deleted.",
+                "ستُحذف جميع البطاقات في السلة نهائياً.",
+            ),
+            confirmLabel = s.providers.emptyTrashBtn,
             onConfirm = { viewModel.emptyTrash(); confirmEmpty = false },
             onDismiss = { confirmEmpty = false },
         )

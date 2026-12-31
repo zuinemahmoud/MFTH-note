@@ -9,12 +9,6 @@
     <string name="shortcut_clipboard_long">Ouvrir le gestionnaire de presse-papiers</string>
     <string name="shortcut_wiki_short">Wiki &amp; aide</string>
     <string name="shortcut_wiki_long">Ouvrir le Wiki interactif hors ligne</string>
-    <string name="overlay_channel_name">Bulle flottante MFTH</string>
-    <string name="overlay_channel_desc">Maintient le bouton flottant copier-coller, sites et fenêtres au-dessus des autres apps.</string>
-    <string name="overlay_notif_title">Bulle flottante MFTH active</string>
-    <string name="overlay_notif_text">Touchez la bulle pour gérer le presse-papiers, vos sites favoris et vos fenêtres.</string>
-    <string name="overlay_notif_open">Ouvrir</string>
-    <string name="overlay_notif_stop">Arrêter</string>
-    <string name="accessibility_service_label">MFTH Hub &amp; Injection</string>
-    <string name="accessibility_service_description">Permet à la bulle flottante MFTH d\'injecter directement vos copier-coller dans les champs de texte actifs et d\'accéder à l\'aperçu des fenêtres récentes.</string>
+    <string name="companion_channel_name">Compagnon MFTH</string>
+    <string name="companion_channel_desc">Notifications et alertes intelligentes du compagnon MFTH Planner.</string>
 </resources>

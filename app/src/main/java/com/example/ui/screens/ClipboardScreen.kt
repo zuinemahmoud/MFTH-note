@@ -64,6 +64,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.companion.CompanionCopy
+import com.example.data.i18n.LocalAppLanguage
+import com.example.data.i18n.LocalStrings
+import com.example.data.i18n.label
+import com.example.data.model.AppLanguage
 import com.example.data.model.ClipboardCategory
 import com.example.data.model.ClipboardEntryEntity
 import com.example.ui.components.ClipboardCategoryPickerDialog
@@ -93,6 +98,8 @@ fun ClipboardScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
+    val lang = LocalAppLanguage.current
+    val s = LocalStrings.current
 
     var expandedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var showOptionsSheet by remember { mutableStateOf(false) }
@@ -135,7 +142,7 @@ fun ClipboardScreen(
                     vibrate = state.prefs.vibrateOnCopy,
                     playSound = state.prefs.soundFeedbackEnabled,
                 )
-                scope.launch { snackbarHostState.showSnackbar("Copié dans le presse-papiers.") }
+                scope.launch { snackbarHostState.showSnackbar(s.common.copiedToast) }
             },
             onSendToProject = { sendTargets = listOf(entry) },
             onChangeCategory = { categoryTargetIds = setOf(entry.id) },
@@ -153,8 +160,12 @@ fun ClipboardScreen(
                 triggerFeedback(SoundFeedbackHelper.SoundKind.UNDO)
                 scope.launch {
                     val res = snackbarHostState.showSnackbar(
-                        message = if (wasArchived) "Extrait désarchivé." else "Extrait archivé.",
-                        actionLabel = "Annuler",
+                        message = if (wasArchived) {
+                            CompanionCopy.t(lang, "Extrait désarchivé.", "Snippet unarchived.", "تمت إزالة الأرشفة.")
+                        } else {
+                            CompanionCopy.t(lang, "Extrait archivé.", "Snippet archived.", "تمت أرشفة المقتطف.")
+                        },
+                        actionLabel = s.common.undo,
                         duration = SnackbarDuration.Short,
                     )
                     if (res == SnackbarResult.ActionPerformed) {
@@ -166,7 +177,11 @@ fun ClipboardScreen(
             onShare = {
                 val shared = ClipboardHelper.shareText(context, entry.title, entry.content)
                 if (!shared) {
-                    scope.launch { snackbarHostState.showSnackbar("Aucune application de partage trouvée.") }
+                    scope.launch {
+                        snackbarHostState.showSnackbar(
+                            CompanionCopy.t(lang, "Aucune application de partage trouvée.", "No sharing app found.", "لم يتم العثور على تطبيق للمشاركة.")
+                        )
+                    }
                 }
             },
             onDelete = { entryToDelete = entry },
@@ -187,13 +202,25 @@ fun ClipboardScreen(
                 TopAppBar(
                     navigationIcon = {
                         IconButton(onClick = viewModel::clearSelection) {
-                            Icon(Icons.Outlined.Close, contentDescription = "Annuler la sélection")
+                            Icon(Icons.Outlined.Close, contentDescription = s.common.cancel)
                         }
                     },
-                    title = { Text("${state.selectedIds.size} sélectionné(s)") },
+                    title = {
+                        Text(
+                            CompanionCopy.t(
+                                lang,
+                                "${state.selectedIds.size} sélectionné(s)",
+                                "${state.selectedIds.size} selected",
+                                "${state.selectedIds.size} محدد",
+                            )
+                        )
+                    },
                     actions = {
                         IconButton(onClick = viewModel::selectAllVisible) {
-                            Icon(Icons.Outlined.SelectAll, contentDescription = "Tout sélectionner")
+                            Icon(
+                                Icons.Outlined.SelectAll,
+                                contentDescription = CompanionCopy.t(lang, "Tout sélectionner", "Select all", "تحديد الكل"),
+                            )
                         }
                     },
                 )
@@ -201,15 +228,28 @@ fun ClipboardScreen(
                 TopAppBar(
                     navigationIcon = {
                         IconButton(onClick = onBack) {
-                            Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Retour")
+                            Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = s.common.back)
                         }
                     },
                     title = {
                         Column {
-                            Text("Presse-papiers", style = MaterialTheme.typography.titleLarge)
+                            Text(s.clipboard.title, style = MaterialTheme.typography.titleLarge)
                             Text(
-                                text = if (state.prefs.clipboardAutoCapture) "Capture auto active · ${state.allEntries.size} élément(s)"
-                                else "Capture auto en pause · ${state.allEntries.size} élément(s)",
+                                text = if (state.prefs.clipboardAutoCapture) {
+                                    CompanionCopy.t(
+                                        lang,
+                                        "Capture auto active · ${state.allEntries.size} élément(s)",
+                                        "Auto capture on · ${state.allEntries.size} item(s)",
+                                        "الالتقاط التلقائي نشط · ${state.allEntries.size} عنصر",
+                                    )
+                                } else {
+                                    CompanionCopy.t(
+                                        lang,
+                                        "Capture auto en pause · ${state.allEntries.size} élément(s)",
+                                        "Auto capture paused · ${state.allEntries.size} item(s)",
+                                        "الالتقاط التلقائي متوقف · ${state.allEntries.size} عنصر",
+                                    )
+                                },
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -220,7 +260,7 @@ fun ClipboardScreen(
                             onClick = viewModel::captureNow,
                             modifier = Modifier.testTag("clipboard_capture_now_button"),
                         ) {
-                            Icon(Icons.Outlined.ContentPasteGo, contentDescription = "Capturer maintenant", tint = MaterialTheme.colorScheme.primary)
+                            Icon(Icons.Outlined.ContentPasteGo, contentDescription = s.clipboard.pasteNow, tint = MaterialTheme.colorScheme.primary)
                         }
                         IconButton(
                             onClick = {
@@ -233,14 +273,14 @@ fun ClipboardScreen(
                             if (state.isOrganizingWithAi) {
                                 CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                             } else {
-                                Icon(Icons.Outlined.AutoFixHigh, contentDescription = "Organiser automatiquement", tint = MaterialTheme.colorScheme.tertiary)
+                                Icon(Icons.Outlined.AutoFixHigh, contentDescription = s.clipboard.smartSortAi, tint = MaterialTheme.colorScheme.tertiary)
                             }
                         }
                         IconButton(
                             onClick = { showOptionsSheet = true },
                             modifier = Modifier.testTag("clipboard_options_button"),
                         ) {
-                            Icon(Icons.Outlined.Tune, contentDescription = "Options du presse-papiers")
+                            Icon(Icons.Outlined.Tune, contentDescription = s.settings.title)
                         }
                     },
                 )
@@ -267,31 +307,40 @@ fun ClipboardScreen(
                                 val combined = viewModel.formatForCopy(selectedEntries)
                                 ClipboardHelper.copyText(
                                     context = context,
-                                    label = "Sélection presse-papiers",
+                                    label = s.clipboard.title,
                                     text = combined,
                                     vibrate = state.prefs.vibrateOnCopy,
                                     playSound = state.prefs.soundFeedbackEnabled,
                                 )
                                 viewModel.clearSelection()
-                                scope.launch { snackbarHostState.showSnackbar("${selectedEntries.size} éléments copiés ensemble.") }
+                                scope.launch {
+                                    snackbarHostState.showSnackbar(
+                                        CompanionCopy.t(
+                                            lang,
+                                            "${selectedEntries.size} éléments copiés ensemble.",
+                                            "${selectedEntries.size} items copied together.",
+                                            "تم نسخ ${selectedEntries.size} عناصر معاً.",
+                                        )
+                                    )
+                                }
                             },
                         ) {
-                            Icon(Icons.Outlined.ContentCopy, contentDescription = "Copier la sélection")
+                            Icon(Icons.Outlined.ContentCopy, contentDescription = s.project.copySelected)
                         }
                         IconButton(onClick = { sendTargets = selectedEntries }) {
-                            Icon(Icons.AutoMirrored.Outlined.DriveFileMove, contentDescription = "Envoyer vers un projet", tint = MaterialTheme.colorScheme.primary)
+                            Icon(Icons.AutoMirrored.Outlined.DriveFileMove, contentDescription = s.clipboard.sendToProject, tint = MaterialTheme.colorScheme.primary)
                         }
                         IconButton(onClick = { categoryTargetIds = state.selectedIds }) {
-                            Icon(Icons.Outlined.Category, contentDescription = "Changer de catégorie")
+                            Icon(Icons.Outlined.Category, contentDescription = s.clipboard.categoryLabel)
                         }
                         IconButton(
                             onClick = viewModel::mergeSelected,
                             enabled = state.selectedIds.size >= 2,
                         ) {
-                            Icon(Icons.Outlined.Merge, contentDescription = "Fusionner")
+                            Icon(Icons.Outlined.Merge, contentDescription = s.project.mergeBlocks)
                         }
                         IconButton(onClick = { showBulkDeleteConfirm = true }) {
-                            Icon(Icons.Outlined.DeleteOutline, contentDescription = "Supprimer", tint = MaterialTheme.colorScheme.error)
+                            Icon(Icons.Outlined.DeleteOutline, contentDescription = s.common.delete, tint = MaterialTheme.colorScheme.error)
                         }
                     }
                 }
@@ -305,7 +354,7 @@ fun ClipboardScreen(
                         showAddDialog = true
                     },
                     icon = { Icon(Icons.Outlined.Add, contentDescription = null) },
-                    text = { Text("Ajouter / Coller") },
+                    text = { Text(s.clipboard.createNoteHere) },
                     modifier = Modifier.testTag("clipboard_add_fab"),
                 )
             }
@@ -334,11 +383,20 @@ fun ClipboardScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = if (state.prefs.clipboardAutoCapture) "Récupération auto active" else "Récupération auto désactivée",
+                            text = if (state.prefs.clipboardAutoCapture) {
+                                CompanionCopy.t(lang, "Récupération auto active", "Auto-capture active", "الالتقاط التلقائي نشط")
+                            } else {
+                                CompanionCopy.t(lang, "Récupération auto désactivée", "Auto-capture disabled", "الالتقاط التلقائي معطّل")
+                            },
                             style = MaterialTheme.typography.titleSmall,
                         )
                         Text(
-                            text = "Capte au retour sur l'appli et en direct (règle Android 10+).",
+                            text = CompanionCopy.t(
+                                lang,
+                                "Capte au retour sur l'appli et en direct (règle Android 10+).",
+                                "Captures on app return and live (Android 10+ rule).",
+                                "يلتقط عند العودة للتطبيق ومباشرة (وفق قاعدة أندرويد 10+).",
+                            ),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -355,12 +413,12 @@ fun ClipboardScreen(
             OutlinedTextField(
                 value = state.searchQuery,
                 onValueChange = viewModel::onSearchChange,
-                placeholder = { Text("Rechercher dans le presse-papiers…") },
+                placeholder = { Text(s.clipboard.searchHint) },
                 leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
                 trailingIcon = {
                     if (state.searchQuery.isNotEmpty()) {
                         IconButton(onClick = { viewModel.onSearchChange("") }) {
-                            Icon(Icons.Outlined.Close, contentDescription = "Effacer")
+                            Icon(Icons.Outlined.Close, contentDescription = s.common.clear)
                         }
                     }
                 },
@@ -380,7 +438,12 @@ fun ClipboardScreen(
                     FilterChip(
                         selected = state.prefs.clipboardGroupByCategory,
                         onClick = viewModel::toggleGroupByCategory,
-                        label = { Text(if (state.prefs.clipboardGroupByCategory) "Par catégorie" else "Chrono") },
+                        label = {
+                            Text(
+                                if (state.prefs.clipboardGroupByCategory) s.clipboard.groupByCategory
+                                else CompanionCopy.t(lang, "Chrono", "Timeline", "زمني")
+                            )
+                        },
                         leadingIcon = {
                             Icon(
                                 if (state.prefs.clipboardGroupByCategory) Icons.Outlined.Category else Icons.Outlined.Schedule,
@@ -398,7 +461,7 @@ fun ClipboardScreen(
                             viewModel.setFilterMode(mode)
                             if (state.selectedCategory != null) viewModel.selectCategory(null)
                         },
-                        label = { Text(mode.labelFr) },
+                        label = { Text(mode.label(lang)) },
                     )
                 }
                 items(ClipboardCategory.entries) { cat ->
@@ -407,7 +470,7 @@ fun ClipboardScreen(
                         FilterChip(
                             selected = state.selectedCategory == cat,
                             onClick = { viewModel.selectCategory(cat) },
-                            label = { Text("${cat.labelFr} ($count)") },
+                            label = { Text("${cat.label(lang)} ($count)") },
                             leadingIcon = {
                                 Icon(
                                     iconForClipboardCategory(cat),
@@ -437,7 +500,12 @@ fun ClipboardScreen(
                     ) {
                         Icon(Icons.Outlined.AutoAwesome, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary, modifier = Modifier.size(16.dp))
                         Text(
-                            text = "Classement hors ligne actif · Configurez l'IA pour nommer vos extraits encore plus finement.",
+                            text = CompanionCopy.t(
+                                lang,
+                                "Classement hors ligne actif · Configurez l'IA pour nommer vos extraits encore plus finement.",
+                                "Offline sorting active · Configure AI to name your snippets even better.",
+                                "التصنيف دون إنترنت نشط · أعدّ الذكاء لتسمية مقتطفاتك بدقة أكبر.",
+                            ),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onTertiaryContainer,
                             modifier = Modifier.weight(1f),
@@ -456,13 +524,18 @@ fun ClipboardScreen(
                     item {
                         EmptyStateCard(
                             icon = Icons.Outlined.ContentPasteGo,
-                            title = if (state.searchQuery.isBlank()) "Votre presse-papiers est vide" else "Aucun résultat",
+                            title = if (state.searchQuery.isBlank()) s.clipboard.emptyTitle else s.wiki.noResults,
                             description = if (state.searchQuery.isBlank()) {
-                                "Copiez un texte, un lien, du code ou un prompt n'importe où puis revenez dans MFTH Planner : il sera capturé et classé automatiquement."
+                                s.clipboard.emptyBody
                             } else {
-                                "Essayez un autre mot-clé ou changez le filtre de catégorie."
+                                CompanionCopy.t(
+                                    lang,
+                                    "Essayez un autre mot-clé ou changez le filtre de catégorie.",
+                                    "Try another keyword or change the category filter.",
+                                    "جرّب كلمة مفتاحية أخرى أو غيّر تصفية الفئة.",
+                                )
                             },
-                            actionLabel = if (state.searchQuery.isBlank()) "Capturer maintenant" else "Effacer la recherche",
+                            actionLabel = if (state.searchQuery.isBlank()) s.clipboard.pasteNow else s.common.clear,
                             onAction = {
                                 if (state.searchQuery.isBlank()) viewModel.captureNow()
                                 else viewModel.onSearchChange("")
@@ -476,7 +549,7 @@ fun ClipboardScreen(
                         if (itemsInCat.isNotEmpty()) {
                             item(key = "cat_hdr_${cat.name}") {
                                 SectionDotHeader(
-                                    title = cat.labelFr,
+                                    title = cat.label(lang),
                                     colorHex = cat.colorHex,
                                     count = itemsInCat.size,
                                 )
@@ -493,7 +566,7 @@ fun ClipboardScreen(
                     if (pinned.isNotEmpty()) {
                         item(key = "grp_pinned") {
                             SectionDotHeader(
-                                title = "Épinglés",
+                                title = s.clipboard.pinnedOnly,
                                 colorHex = 0xFF2B3A67L,
                                 count = pinned.size,
                             )
@@ -503,8 +576,13 @@ fun ClipboardScreen(
                         }
                     }
 
-                    val buckets = regular.groupBy { timeBucketLabel(it.lastCopiedAt) }
-                    val bucketOrder = listOf("Aujourd'hui", "Hier", "Cette semaine", "Plus ancien")
+                    val buckets = regular.groupBy { timeBucketLabel(it.lastCopiedAt, lang) }
+                    val bucketOrder = listOf(
+                        CompanionCopy.t(lang, "Aujourd'hui", "Today", "اليوم"),
+                        CompanionCopy.t(lang, "Hier", "Yesterday", "أمس"),
+                        CompanionCopy.t(lang, "Cette semaine", "This week", "هذا الأسبوع"),
+                        CompanionCopy.t(lang, "Plus ancien", "Older", "أقدم"),
+                    )
                     bucketOrder.forEach { bucket ->
                         val list = buckets[bucket].orEmpty()
                         if (list.isNotEmpty()) {
@@ -539,34 +617,55 @@ fun ClipboardScreen(
             onExportMarkdown = {
                 val md = viewModel.formatForMarkdownExport(state.entries)
                 if (md.isBlank()) {
-                    scope.launch { snackbarHostState.showSnackbar("Aucun extrait à exporter.") }
+                    scope.launch {
+                        snackbarHostState.showSnackbar(
+                            CompanionCopy.t(lang, "Aucun extrait à exporter.", "No snippet to export.", "لا توجد مقتطفات للتصدير.")
+                        )
+                    }
                 } else {
-                    val shared = ClipboardHelper.shareText(context, "Export presse-papiers MFTH Planner", md)
+                    val shared = ClipboardHelper.shareText(context, s.clipboard.exportMarkdown, md)
                     if (!shared) {
                         ClipboardHelper.copyText(
                             context = context,
-                            label = "Export presse-papiers",
+                            label = s.clipboard.exportMarkdown,
                             text = md,
                             vibrate = state.prefs.vibrateOnCopy,
                             playSound = state.prefs.soundFeedbackEnabled,
                         )
-                        scope.launch { snackbarHostState.showSnackbar("Markdown copié dans le presse-papiers.") }
+                        scope.launch {
+                            snackbarHostState.showSnackbar(
+                                CompanionCopy.t(lang, "Markdown copié dans le presse-papiers.", "Markdown copied to clipboard.", "تم نسخ Markdown إلى الحافظة.")
+                            )
+                        }
                     }
                 }
             },
             onExportJson = {
                 if (state.entries.isEmpty()) {
-                    scope.launch { snackbarHostState.showSnackbar("Aucun extrait à exporter.") }
+                    scope.launch {
+                        snackbarHostState.showSnackbar(
+                            CompanionCopy.t(lang, "Aucun extrait à exporter.", "No snippet to export.", "لا توجد مقتطفات للتصدير.")
+                        )
+                    }
                 } else {
                     val jsonOut = viewModel.exportEntriesJson(state.entries)
                     ClipboardHelper.copyText(
                         context = context,
-                        label = "Export JSON presse-papiers",
+                        label = s.clipboard.exportJson,
                         text = jsonOut,
                         vibrate = state.prefs.vibrateOnCopy,
                         playSound = state.prefs.soundFeedbackEnabled,
                     )
-                    scope.launch { snackbarHostState.showSnackbar("${state.entries.size} extrait(s) copiés en JSON.") }
+                    scope.launch {
+                        snackbarHostState.showSnackbar(
+                            CompanionCopy.t(
+                                lang,
+                                "${state.entries.size} extrait(s) copiés en JSON.",
+                                "${state.entries.size} snippet(s) copied as JSON.",
+                                "تم نسخ ${state.entries.size} مقتطف بصيغة JSON.",
+                            )
+                        )
+                    }
                 }
             },
             onRequestClearUnpinned = { showClearUnpinnedConfirm = true },
@@ -600,7 +699,7 @@ fun ClipboardScreen(
     categoryTargetIds?.let { ids ->
         val firstCat = state.allEntries.firstOrNull { it.id in ids }?.category
         ClipboardCategoryPickerDialog(
-            title = if (ids.size == 1) "Changer de catégorie" else "Classer ${ids.size} éléments",
+            title = if (ids.size == 1) s.clipboard.categoryLabel else CompanionCopy.t(lang, "Classer ${ids.size} éléments", "Categorize ${ids.size} items", "تصنيف ${ids.size} عناصر"),
             current = if (ids.size == 1) firstCat else null,
             onSelect = { cat ->
                 viewModel.setCategory(ids, cat)
@@ -626,16 +725,21 @@ fun ClipboardScreen(
 
     entryToDelete?.let { entry ->
         ConfirmDangerDialog(
-            title = "Supprimer cet extrait ?",
-            message = "« ${entry.title} » sera retiré de l'historique du presse-papiers (annulation possible).",
+            title = CompanionCopy.t(lang, "Supprimer cet extrait ?", "Delete this snippet?", "حذف هذا المقتطف؟"),
+            message = CompanionCopy.t(
+                lang,
+                "« ${entry.title} » sera retiré de l'historique du presse-papiers (annulation possible).",
+                "\"${entry.title}\" will be removed from clipboard history (undo available).",
+                "سيُزال « ${entry.title} » من سجل الحافظة (يمكن التراجع).",
+            ),
             onConfirm = {
                 viewModel.deleteEntry(entry.id, emitStatus = false)
                 entryToDelete = null
                 triggerFeedback(SoundFeedbackHelper.SoundKind.UNDO)
                 scope.launch {
                     val res = snackbarHostState.showSnackbar(
-                        message = "Extrait supprimé.",
-                        actionLabel = "Annuler",
+                        message = CompanionCopy.t(lang, "Extrait supprimé.", "Snippet deleted.", "تم حذف المقتطف."),
+                        actionLabel = s.common.undo,
                         duration = SnackbarDuration.Short,
                     )
                     if (res == SnackbarResult.ActionPerformed) {
@@ -649,16 +753,31 @@ fun ClipboardScreen(
 
     if (showBulkDeleteConfirm) {
         ConfirmDangerDialog(
-            title = "Supprimer ${state.selectedIds.size} élément(s) ?",
-            message = "Ces extraits seront retirés de l'historique (annulation possible).",
+            title = CompanionCopy.t(
+                lang,
+                "Supprimer ${state.selectedIds.size} élément(s) ?",
+                "Delete ${state.selectedIds.size} item(s)?",
+                "حذف ${state.selectedIds.size} عنصر؟",
+            ),
+            message = CompanionCopy.t(
+                lang,
+                "Ces extraits seront retirés de l'historique (annulation possible).",
+                "These snippets will be removed from history (undo available).",
+                "ستُزال هذه المقتطفات من السجل (يمكن التراجع).",
+            ),
             onConfirm = {
                 showBulkDeleteConfirm = false
                 viewModel.deleteSelected(emitStatus = false) { snapshot ->
                     triggerFeedback(SoundFeedbackHelper.SoundKind.UNDO)
                     scope.launch {
                         val res = snackbarHostState.showSnackbar(
-                            message = "${snapshot.size} élément(s) supprimé(s).",
-                            actionLabel = if (snapshot.isNotEmpty()) "Annuler" else null,
+                            message = CompanionCopy.t(
+                                lang,
+                                "${snapshot.size} élément(s) supprimé(s).",
+                                "${snapshot.size} item(s) deleted.",
+                                "تم حذف ${snapshot.size} عنصر.",
+                            ),
+                            actionLabel = if (snapshot.isNotEmpty()) s.common.undo else null,
                             duration = SnackbarDuration.Short,
                         )
                         if (res == SnackbarResult.ActionPerformed) {
@@ -673,17 +792,27 @@ fun ClipboardScreen(
 
     if (showClearUnpinnedConfirm) {
         ConfirmDangerDialog(
-            title = "Vider l'historique non épinglé ?",
-            message = "Tous les éléments non épinglés et non favoris seront supprimés. Vos épinglés et favoris seront conservés.",
-            confirmLabel = "Vider",
+            title = CompanionCopy.t(lang, "Vider l'historique non épinglé ?", "Clear unpinned history?", "مسح السجل غير المثبت؟"),
+            message = CompanionCopy.t(
+                lang,
+                "Tous les éléments non épinglés et non favoris seront supprimés. Vos épinglés et favoris seront conservés.",
+                "All unpinned and non-favorite items will be deleted. Pinned and favorite items will be kept.",
+                "سيُحذف كل ما هو غير مثبت وغير مفضل، مع الاحتفاظ بالمثبتات والمفضلة.",
+            ),
+            confirmLabel = CompanionCopy.t(lang, "Vider", "Clear", "مسح"),
             onConfirm = {
                 showClearUnpinnedConfirm = false
                 viewModel.clearUnpinned(emitStatus = false) { snapshot ->
                     triggerFeedback(SoundFeedbackHelper.SoundKind.UNDO)
                     scope.launch {
                         val res = snackbarHostState.showSnackbar(
-                            message = "${snapshot.size} extrait(s) non épinglé(s) effacé(s).",
-                            actionLabel = if (snapshot.isNotEmpty()) "Annuler" else null,
+                            message = CompanionCopy.t(
+                                lang,
+                                "${snapshot.size} extrait(s) non épinglé(s) effacé(s).",
+                                "${snapshot.size} unpinned snippet(s) cleared.",
+                                "تم مسح ${snapshot.size} مقتطف غير مثبت.",
+                            ),
+                            actionLabel = if (snapshot.isNotEmpty()) s.common.undo else null,
                             duration = SnackbarDuration.Short,
                         )
                         if (res == SnackbarResult.ActionPerformed) {
@@ -697,15 +826,15 @@ fun ClipboardScreen(
     }
 }
 
-private fun timeBucketLabel(timestamp: Long): String {
+private fun timeBucketLabel(timestamp: Long, lang: AppLanguage): String {
     val now = Calendar.getInstance()
     val cal = Calendar.getInstance().apply { timeInMillis = timestamp }
     val sameYear = now.get(Calendar.YEAR) == cal.get(Calendar.YEAR)
     val dayDiff = now.get(Calendar.DAY_OF_YEAR) - cal.get(Calendar.DAY_OF_YEAR)
     return when {
-        sameYear && dayDiff == 0 -> "Aujourd'hui"
-        sameYear && dayDiff == 1 -> "Hier"
-        sameYear && dayDiff in 2..7 -> "Cette semaine"
-        else -> "Plus ancien"
+        sameYear && dayDiff == 0 -> CompanionCopy.t(lang, "Aujourd'hui", "Today", "اليوم")
+        sameYear && dayDiff == 1 -> CompanionCopy.t(lang, "Hier", "Yesterday", "أمس")
+        sameYear && dayDiff in 2..7 -> CompanionCopy.t(lang, "Cette semaine", "This week", "هذا الأسبوع")
+        else -> CompanionCopy.t(lang, "Plus ancien", "Older", "أقدم")
     }
 }

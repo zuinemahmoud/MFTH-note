@@ -3,12 +3,16 @@ package com.example.ui.viewmodel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.AppContainer
+import com.example.companion.CompanionCopy
 import com.example.data.ai.ActiveStreamHandle
 import com.example.data.ai.AiContextBudgeter
 import com.example.data.ai.AiPrompts
 import com.example.data.ai.ContradictionItem
+import com.example.data.i18n.guidance
+import com.example.data.i18n.label
 import com.example.data.model.AiActionEntity
 import com.example.data.model.AiActionSlot
+import com.example.data.model.AppLanguage
 import com.example.data.model.AssistantActionProposal
 import com.example.data.model.BlockEntity
 import com.example.data.model.BlockFilter
@@ -261,6 +265,7 @@ class ProjectViewModel(
     fun clearFilters() { filter.value = BlockFilter() }
     fun setThemeMode(mode: ThemeMode) { viewModelScope.launch { container.prefs.setThemeMode(mode) } }
     fun setThemePalette(palette: ThemePalette) { viewModelScope.launch { container.prefs.setThemePalette(palette) } }
+    fun setAppLanguage(language: AppLanguage) { viewModelScope.launch { container.prefs.setAppLanguage(language) } }
     fun setAiRoutingMode(mode: com.example.data.model.AiRoutingMode) {
         viewModelScope.launch { container.prefs.setAiRoutingMode(mode) }
     }
@@ -447,7 +452,12 @@ class ProjectViewModel(
 
     fun formatProjectForCopy(): String {
         val state = uiState.value
-        return AiPrompts.formatBlocksForContext(state.sections, state.allBlocksUnfiltered, includeIds = false)
+        return AiPrompts.formatBlocksForContext(
+            state.sections,
+            state.allBlocksUnfiltered,
+            includeIds = false,
+            lang = state.prefs.appLanguage,
+        )
     }
 
     suspend fun exportProjectJson(): String = container.backupRepository.exportProjectJson(projectId)
@@ -479,14 +489,20 @@ class ProjectViewModel(
 
     fun runCustomAiInstruction(instruction: String, blocks: List<BlockEntity>) {
         if (blocks.isEmpty() || instruction.isBlank()) return
+        val lang = uiState.value.prefs.appLanguage
         val combinedText = if (blocks.size == 1) blocks.first().content else formatBlocksForCopy(blocks)
-        lastAiSystemPrompt = "${instruction.trim()}\nRéponds clairement en français."
+        lastAiSystemPrompt = "${instruction.trim()}\n" + CompanionCopy.t(
+            lang,
+            "Réponds clairement en français.",
+            "Reply clearly in English.",
+            "أجب بوضوح باللغة العربية.",
+        )
         lastAiUserPrompt = combinedText
         lastAiSlot = AiActionSlot.DEFAULT
         lastAiSourceTextForChunk = null
         lastAiUsedIds = blocks.map { it.id }
         startAiStream(
-            title = "Instruction rapide",
+            title = CompanionCopy.t(lang, "Instruction rapide", "Quick instruction", "تعليمة سريعة"),
             originalText = combinedText,
             targetBlockIds = blocks.map { it.id },
             isFinalPrompt = false,
@@ -509,14 +525,16 @@ class ProjectViewModel(
         streamJob?.cancel()
         val handle = ActiveStreamHandle()
         activeHandle = handle
-        val throttleMs = if (uiState.value.prefs.batterySaverMode) 110L else 45L
+        val prefsSnapshot = uiState.value.prefs
+        val lang = prefsSnapshot.appLanguage
+        val throttleMs = if (prefsSnapshot.batterySaverMode) 110L else 45L
 
         aiStream.value = AiStreamUiState(
             isVisible = true,
             title = title,
             originalText = originalText,
             streamedText = "",
-            statusLine = "Préparation de la requête…",
+            statusLine = CompanionCopy.t(lang, "Préparation de la requête…", "Preparing request…", "جارٍ تحضير الطلب…"),
             isStreaming = true,
             targetBlockIds = targetBlockIds,
             isFinalPrompt = isFinalPrompt,
@@ -554,7 +572,10 @@ class ProjectViewModel(
                         if (activeHandle === handle) aiStream.update { it.copy(statusLine = status) }
                     },
                     onAttemptChanged = { modelLabel, log ->
-                        if (activeHandle === handle) aiStream.update { it.copy(statusLine = "Appel : $modelLabel…", attemptLog = log) }
+                        if (activeHandle === handle) {
+                            val callText = CompanionCopy.t(lang, "Appel : $modelLabel…", "Calling: $modelLabel…", "اتصال: $modelLabel…")
+                            aiStream.update { it.copy(statusLine = callText, attemptLog = log) }
+                        }
                     },
                     onToken = ::emitToken,
                     onResetPartial = ::resetBuf,
@@ -568,7 +589,10 @@ class ProjectViewModel(
                     skipModelIds = skipModelIds,
                     handle = handle,
                     onAttemptChanged = { modelLabel, log ->
-                        if (activeHandle === handle) aiStream.update { it.copy(statusLine = "Appel : $modelLabel…", attemptLog = log) }
+                        if (activeHandle === handle) {
+                            val callText = CompanionCopy.t(lang, "Appel : $modelLabel…", "Calling: $modelLabel…", "اتصال: $modelLabel…")
+                            aiStream.update { it.copy(statusLine = callText, attemptLog = log) }
+                        }
                     },
                     onToken = ::emitToken,
                     onResetPartial = ::resetBuf,
@@ -586,7 +610,7 @@ class ProjectViewModel(
                     attemptLog = res.attemptLog,
                     isPartialCut = res.isPartialCut,
                     errorFr = res.errorFr,
-                    statusLine = if (res.cancelled) "Arrêté par l'utilisateur" else "",
+                    statusLine = if (res.cancelled) CompanionCopy.t(lang, "Arrêté par l'utilisateur", "Stopped by user", "تم الإيقاف بواسطة المستخدم") else "",
                     fallbackNotice = res.fallbackNotice,
                 )
             }
@@ -594,10 +618,16 @@ class ProjectViewModel(
     }
 
     fun stopAiStream() {
+        val lang = uiState.value.prefs.appLanguage
         activeHandle?.cancel()
         streamJob?.cancel()
         streamJob = null
-        aiStream.update { it.copy(isStreaming = false, statusLine = "Arrêté") }
+        aiStream.update {
+            it.copy(
+                isStreaming = false,
+                statusLine = CompanionCopy.t(lang, "Arrêté", "Stopped", "تم الإيقاف"),
+            )
+        }
     }
 
     fun retryAiStream(skipLastModel: Boolean) {
@@ -619,12 +649,18 @@ class ProjectViewModel(
         val id = cur.targetBlockIds.firstOrNull() ?: return
         val newText = (overrideText ?: cur.streamedText).trim()
         if (newText.isBlank()) return
+        val lang = uiState.value.prefs.appLanguage
         viewModelScope.launch {
             val block = container.plannerRepository.observeBlock(id).first() ?: return@launch
             container.plannerRepository.saveBlockWithVersion(
                 updated = block.copy(content = newText),
                 saveVersionSnapshot = true,
-                versionReason = "Avant IA : ${cur.title}",
+                versionReason = CompanionCopy.t(
+                    lang,
+                    "Avant IA : ${cur.title}",
+                    "Before AI: ${cur.title}",
+                    "قبل الذكاء: ${cur.title}",
+                ),
             )
             dismissAiStream()
         }
@@ -634,6 +670,7 @@ class ProjectViewModel(
         val cur = aiStream.value
         val newText = (overrideText ?: cur.streamedText).trim()
         if (newText.isBlank()) return
+        val lang = uiState.value.prefs.appLanguage
         viewModelScope.launch {
             if (cur.isFinalPrompt) {
                 val created = container.plannerRepository.saveFinalPrompt(
@@ -644,20 +681,21 @@ class ProjectViewModel(
                     lengthLabel = cur.finalPromptLengthLabel,
                 )
                 dismissAiStream()
-                onDone("Enregistré : ${created.title}")
+                onDone(CompanionCopy.t(lang, "Enregistré : ${created.title}", "Saved: ${created.title}", "تم الحفظ: ${created.title}"))
             } else {
                 val firstTarget = cur.targetBlockIds.firstOrNull()?.let { container.plannerRepository.observeBlock(it).first() }
+                val fallbackSel = CompanionCopy.t(lang, "Sélection", "Selection", "تحديد")
                 container.plannerRepository.createBlock(
                     projectId = projectId,
                     sectionId = firstTarget?.sectionId,
-                    title = "${cur.title} — ${firstTarget?.title ?: "Sélection"}".take(60),
+                    title = "${cur.title} — ${firstTarget?.title ?: fallbackSel}".take(60),
                     content = newText,
                     type = BlockType.AI_RESPONSE,
                     tags = listOf("ia"),
                     isCollapsed = false,
                 )
                 dismissAiStream()
-                onDone("Nouveau bloc créé")
+                onDone(CompanionCopy.t(lang, "Nouveau bloc créé", "New block created", "تم إنشاء بطاقة جديدة"))
             }
         }
     }
@@ -721,8 +759,9 @@ class ProjectViewModel(
     // --- Prompt Final ---
     fun checkContradictionsForFinalPrompt(blocks: List<BlockEntity>) {
         contradictionState.value = Triple(true, emptyList(), null)
+        val lang = uiState.value.prefs.appLanguage
         viewModelScope.launch {
-            val source = AiPrompts.formatBlocksForContext(uiState.value.sections, blocks, includeIds = false)
+            val source = AiPrompts.formatBlocksForContext(uiState.value.sections, blocks, includeIds = false, lang = lang)
             val (items, err) = container.aiOrchestrator.detectContradictions(source)
             contradictionState.value = Triple(false, items, err)
         }
@@ -740,10 +779,18 @@ class ProjectViewModel(
         extraGuidance: String,
     ) {
         if (blocks.isEmpty()) return
-        val source = AiPrompts.formatBlocksForContext(uiState.value.sections, blocks, includeIds = false)
+        val lang = uiState.value.prefs.appLanguage
+        val source = AiPrompts.formatBlocksForContext(uiState.value.sections, blocks, includeIds = false, lang = lang)
         val customFinal = uiState.value.prefs.customSystemFinalPrompt
+        val lengthLbl = length.label(lang)
+        val lengthGuide = length.guidance(lang)
         lastAiSystemPrompt = if (customFinal.isNotBlank()) {
-            "$customFinal\n\nNiveau : ${length.labelFr} (${length.guidance})"
+            "$customFinal\n\n" + CompanionCopy.t(
+                lang,
+                "Niveau : $lengthLbl ($lengthGuide)",
+                "Level: $lengthLbl ($lengthGuide)",
+                "المستوى: $lengthLbl ($lengthGuide)",
+            )
         } else {
             AiPrompts.buildFinalPromptSystem(length, destination, isUpdateMode)
         }
@@ -754,12 +801,16 @@ class ProjectViewModel(
         lastAiUsedIds = blocks.map { it.id }
 
         startAiStream(
-            title = if (isUpdateMode) "Prompt de mise à jour" else "Prompt final (${length.labelFr})",
+            title = if (isUpdateMode) {
+                CompanionCopy.t(lang, "Prompt de mise à jour", "Update prompt", "أمر التحديث")
+            } else {
+                CompanionCopy.t(lang, "Prompt final ($lengthLbl)", "Final prompt ($lengthLbl)", "الأمر النهائي ($lengthLbl)")
+            },
             originalText = "",
             targetBlockIds = lastAiUsedIds,
             isFinalPrompt = true,
             isUpdateMode = isUpdateMode,
-            finalLengthLabel = length.labelFr,
+            finalLengthLabel = lengthLbl,
             skipModelIds = emptySet(),
         )
     }
@@ -768,18 +819,24 @@ class ProjectViewModel(
     fun createBlockFromAssistant(title: String, content: String, onDone: (String) -> Unit) {
         val cleaned = content.trim()
         if (cleaned.isEmpty()) return
+        val lang = uiState.value.prefs.appLanguage
         viewModelScope.launch {
-            val sec = container.plannerRepository.findOrCreateSection(projectId, "Boîte de réception")
+            val sec = container.plannerRepository.findOrCreateSection(
+                projectId,
+                CompanionCopy.t(lang, "Boîte de réception", "Inbox", "صندوق الوارد"),
+            )
             val created = container.plannerRepository.createBlock(
                 projectId = projectId,
                 sectionId = sec.id,
-                title = title.trim().ifBlank { "Réponse Assistant IA" },
+                title = title.trim().ifBlank {
+                    CompanionCopy.t(lang, "Réponse Assistant IA", "AI Assistant Reply", "رد المساعد الذكي")
+                },
                 content = cleaned,
                 type = BlockType.AI_RESPONSE,
                 tags = listOf("ia", "assistant"),
                 isCollapsed = false,
             )
-            onDone("Bloc enregistré : ${created.title}")
+            onDone(CompanionCopy.t(lang, "Bloc enregistré : ${created.title}", "Block saved: ${created.title}", "تم حفظ البطاقة: ${created.title}"))
         }
     }
 
@@ -811,9 +868,10 @@ class ProjectViewModel(
         val handle = ActiveStreamHandle()
         assistantHandle = handle
 
+        val lang = state.prefs.appLanguage
         assistantBusy.value = true
         assistantError.value = null
-        assistantStatusLine.value = "Préparation du contexte…"
+        assistantStatusLine.value = CompanionCopy.t(lang, "Préparation du contexte…", "Preparing context…", "جارٍ تحضير السياق…")
         assistantFallbackNotice.value = null
 
         val previousTurns = state.chatMessages
@@ -829,7 +887,12 @@ class ProjectViewModel(
                     maxChars = budgetChars,
                 )
                 val contextText = budgeted.text
-                val contextSummary = "${state.sections.size} rubrique(s), ${budgeted.includedBlocks}/${budgeted.totalCandidateBlocks} bloc(s) envoyé(s)"
+                val contextSummary = CompanionCopy.t(
+                    lang,
+                    "${state.sections.size} rubrique(s), ${budgeted.includedBlocks}/${budgeted.totalCandidateBlocks} bloc(s) envoyé(s)",
+                    "${state.sections.size} section(s), ${budgeted.includedBlocks}/${budgeted.totalCandidateBlocks} block(s) sent",
+                    "${state.sections.size} قسم، تم إرسال ${budgeted.includedBlocks}/${budgeted.totalCandidateBlocks} بطاقة",
+                )
                 lastUsedContextPreview.value = contextText
 
                 val promptText = if (isPlanMode) AiPrompts.buildProjectPlanPrompt(cleaned) else cleaned
@@ -860,12 +923,12 @@ class ProjectViewModel(
                     historyTurns = previousTurns,
                     handle = handle,
                     onAttemptChanged = { modelLabel, _ ->
-                        assistantStatusLine.value = "Appel : $modelLabel…"
+                        assistantStatusLine.value = CompanionCopy.t(lang, "Appel : $modelLabel…", "Calling: $modelLabel…", "اتصال: $modelLabel…")
                     },
                 )
 
                 if (res.cancelled) {
-                    assistantStatusLine.value = "Requête annulée."
+                    assistantStatusLine.value = CompanionCopy.t(lang, "Requête annulée.", "Request cancelled.", "تم إلغاء الطلب.")
                     return@launch
                 }
 
@@ -985,15 +1048,22 @@ class ProjectViewModel(
                 }
             }
 
+            val lang = uiState.value.prefs.appLanguage
+            val appliedLbl = CompanionCopy.t(
+                lang,
+                "${proposals.size} action(s) appliquée(s)",
+                "${proposals.size} action(s) applied",
+                "تم تطبيق ${proposals.size} إجراء",
+            )
             container.aiSettingsRepository.markChatApplied(messageId, true)
             lastUndoSnapshot.value = UndoSnapshot(
-                label = "${proposals.size} action(s) appliquée(s)",
+                label = appliedLbl,
                 createdBlockIds = createdBlocks,
                 createdSectionIds = createdSections,
                 previousBlocks = prevBlocks,
                 previousSections = prevSections,
             )
-            onDone("${proposals.size} action(s) appliquée(s)")
+            onDone(appliedLbl)
         }
     }
 

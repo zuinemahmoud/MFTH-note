@@ -38,6 +38,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.companion.CompanionCopy
+import com.example.data.i18n.LocalAppLanguage
+import com.example.data.i18n.LocalStrings
+import com.example.data.i18n.label
+import com.example.data.model.BlockType
 import com.example.ui.viewmodel.ProjectViewModel
 import com.example.util.ClipboardHelper
 import com.example.util.TokenEstimator
@@ -50,6 +55,8 @@ fun SplitTextDialog(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val lang = LocalAppLanguage.current
+    val s = LocalStrings.current
     var rawText by remember { mutableStateOf(ClipboardHelper.readText(context).orEmpty()) }
 
     fun safeDismiss() {
@@ -59,7 +66,7 @@ fun SplitTextDialog(
 
     AlertDialog(
         onDismissRequest = ::safeDismiss,
-        title = { Text("Découper avec l'IA") },
+        title = { Text(s.project.splitTitle) },
         text = {
             Column(
                 modifier = Modifier
@@ -70,7 +77,7 @@ fun SplitTextDialog(
             ) {
                 if (state.splitProposals.isEmpty()) {
                     Text(
-                        "Collez un très long texte : l'IA va proposer plusieurs blocs classés par rubriques avant tout import.",
+                        s.project.splitSubtitle,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -80,27 +87,27 @@ fun SplitTextDialog(
                         }) {
                             Icon(Icons.Outlined.ContentPaste, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Coller")
+                            Text(s.common.paste)
                         }
                         if (rawText.isNotEmpty()) {
                             TextButton(onClick = { rawText = "" }) {
                                 Icon(Icons.Outlined.Clear, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text("Effacer")
+                                Text(s.common.clear)
                             }
                         }
                     }
                     OutlinedTextField(
                         value = rawText,
                         onValueChange = { rawText = it },
-                        label = { Text("Texte à découper") },
+                        label = { Text(s.project.splitInputHint) },
                         minLines = 6,
                         maxLines = 12,
                         modifier = Modifier.fillMaxWidth(),
                     )
                     if (rawText.isNotBlank()) {
                         Text(
-                            TokenEstimator.formatStats(rawText),
+                            TokenEstimator.formatStats(rawText, lang),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -109,7 +116,15 @@ fun SplitTextDialog(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("Analyse et classement en cours…", style = MaterialTheme.typography.bodySmall)
+                            Text(
+                                CompanionCopy.t(
+                                    lang,
+                                    "Analyse et classement en cours…",
+                                    "Analyzing and organizing…",
+                                    "جارٍ التحليل والتصنيف…",
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                            )
                         }
                     }
                     state.splitError?.let {
@@ -124,14 +139,23 @@ fun SplitTextDialog(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            "$selectedCount/${state.splitProposals.size} bloc(s) sélectionnés",
+                            CompanionCopy.t(
+                                lang,
+                                "$selectedCount/${state.splitProposals.size} bloc(s) sélectionnés",
+                                "$selectedCount/${state.splitProposals.size} block(s) selected",
+                                "$selectedCount/${state.splitProposals.size} بطاقة محددة",
+                            ),
                             style = MaterialTheme.typography.labelLarge,
                         )
                         TextButton(onClick = { viewModel.toggleAllSplitProposals(!allSelected) }) {
-                            Text(if (allSelected) "Aucun" else "Tout cocher")
+                            Text(
+                                if (allSelected) s.common.none
+                                else CompanionCopy.t(lang, "Tout cocher", "Select all", "تحديد الكل")
+                            )
                         }
                     }
                     state.splitProposals.forEachIndexed { idx, p ->
+                        val typeEnum = BlockType.entries.firstOrNull { it.name.equals(p.type, ignoreCase = true) } ?: BlockType.NOTE
                         Surface(
                             shape = RoundedCornerShape(10.dp),
                             color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -144,7 +168,7 @@ fun SplitTextDialog(
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(p.title, style = MaterialTheme.typography.titleSmall)
                                     Text(
-                                        "${p.sectionName} · ${p.type}",
+                                        "${p.sectionName} · ${typeEnum.label(lang)}",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.primary,
                                     )
@@ -166,21 +190,21 @@ fun SplitTextDialog(
                 Button(
                     onClick = { viewModel.runSplitText(rawText) },
                     enabled = rawText.isNotBlank() && !state.isSplitting,
-                ) { Text("Proposer") }
+                ) { Text(CompanionCopy.t(lang, "Proposer", "Propose", "اقتراح")) }
             } else {
                 Button(
                     onClick = { viewModel.importSplitProposals(onImported) },
                     enabled = state.splitProposals.any { it.selected },
-                ) { Text("Importer") }
+                ) { Text(s.common.importLabel) }
             }
         },
         dismissButton = {
             Row {
                 if (state.splitProposals.isNotEmpty()) {
-                    OutlinedButton(onClick = viewModel::clearSplitState) { Text("Modifier") }
+                    OutlinedButton(onClick = viewModel::clearSplitState) { Text(s.common.edit) }
                     Spacer(modifier = Modifier.width(4.dp))
                 }
-                TextButton(onClick = ::safeDismiss) { Text("Annuler") }
+                TextButton(onClick = ::safeDismiss) { Text(s.common.cancel) }
             }
         },
     )

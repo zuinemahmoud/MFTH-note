@@ -75,11 +75,17 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.companion.AmbientSoundPreset
 import com.example.companion.CompanionActivityEntry
+import com.example.companion.CompanionCopy
 import com.example.companion.CompanionNotificationRecord
 import com.example.companion.CompanionPersonality
 import com.example.companion.MusicPlayerController
 import com.example.companion.MusicPlayerState
 import com.example.companion.MusicRepeatMode
+import com.example.data.i18n.LocalAppLanguage
+import com.example.data.i18n.LocalStrings
+import com.example.data.i18n.label
+import com.example.data.i18n.subtitle
+import com.example.data.i18n.title
 import com.example.data.prefs.UserPrefs
 import com.example.ui.theme.MonoFontFamily
 import com.example.util.DateFormatHelper
@@ -93,6 +99,8 @@ fun CompanionMusicTab(
     musicPlayer: MusicPlayerController,
     onAddTracksCount: (Int) -> Unit,
 ) {
+    val lang = LocalAppLanguage.current
+    val s = LocalStrings.current
     val audioPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenMultipleDocuments(),
     ) { uris ->
@@ -129,13 +137,13 @@ fun CompanionMusicTab(
                         }
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = musicState.currentTrack?.title ?: "Aucune piste sélectionnée",
+                                text = musicState.currentTrack?.title ?: s.companion.noTrackSelected,
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Text(
-                                text = musicState.currentTrack?.artist ?: "Choisis une ambiance ou importe tes MP3",
+                                text = musicState.currentTrack?.artist ?: s.companion.emptyTracksHint,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
@@ -174,12 +182,12 @@ fun CompanionMusicTab(
                         IconButton(onClick = musicPlayer::toggleShuffle) {
                             Icon(
                                 Icons.Outlined.Shuffle,
-                                contentDescription = "Aléatoire",
+                                contentDescription = s.companion.shuffleLabel,
                                 tint = if (musicState.shuffle) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
                         IconButton(onClick = musicPlayer::previous) {
-                            Icon(Icons.Outlined.SkipPrevious, contentDescription = "Précédent")
+                            Icon(Icons.Outlined.SkipPrevious, contentDescription = s.common.previous)
                         }
                         FilledIconButton(
                             onClick = musicPlayer::togglePlayPause,
@@ -189,30 +197,34 @@ fun CompanionMusicTab(
                         ) {
                             Icon(
                                 if (musicState.isPlaying) Icons.Outlined.Pause else Icons.Outlined.PlayArrow,
-                                contentDescription = if (musicState.isPlaying) "Pause" else "Lecture",
+                                contentDescription = if (musicState.isPlaying) {
+                                    CompanionCopy.t(lang, "Pause", "Pause", "إيقاف مؤقت")
+                                } else {
+                                    CompanionCopy.t(lang, "Lecture", "Play", "تشغيل")
+                                },
                                 modifier = Modifier.size(28.dp),
                             )
                         }
                         IconButton(onClick = musicPlayer::next) {
-                            Icon(Icons.Outlined.SkipNext, contentDescription = "Suivant")
+                            Icon(Icons.Outlined.SkipNext, contentDescription = s.common.next)
                         }
                         IconButton(onClick = musicPlayer::cycleRepeatMode) {
                             Icon(
                                 if (musicState.repeatMode == MusicRepeatMode.ONE) Icons.Outlined.RepeatOne else Icons.Outlined.Repeat,
-                                contentDescription = musicState.repeatMode.labelFr,
+                                contentDescription = musicState.repeatMode.label(lang),
                                 tint = if (musicState.repeatMode == MusicRepeatMode.OFF) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary,
                             )
                         }
                     }
 
-                    Text("Volume (${(musicState.volume * 100).toInt()} %)", style = MaterialTheme.typography.labelSmall)
+                    Text("${s.companion.volumeLabel} (${(musicState.volume * 100).toInt()} %)", style = MaterialTheme.typography.labelSmall)
                     Slider(
                         value = musicState.volume,
                         onValueChange = musicPlayer::setVolume,
                         valueRange = 0f..1f,
                     )
 
-                    Text("Vitesse & minuterie", style = MaterialTheme.typography.labelSmall)
+                    Text("${s.companion.speedLabel} & ${s.companion.sleepTimerLabel}", style = MaterialTheme.typography.labelSmall)
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -235,7 +247,7 @@ fun CompanionMusicTab(
                                 } else null,
                                 label = {
                                     Text(
-                                        if (mins == 0) "Minuterie Off"
+                                        if (mins == 0) s.companion.sleepTimerOff
                                         else if (musicState.sleepTimerRemainingSec > 0 && selected) "${musicState.sleepTimerRemainingSec / 60 + 1}m"
                                         else "${mins}m"
                                     )
@@ -248,7 +260,7 @@ fun CompanionMusicTab(
         }
 
         item {
-            Text("Ambiances intégrées (hors ligne)", style = MaterialTheme.typography.titleSmall)
+            Text(s.companion.ambientTitle, style = MaterialTheme.typography.titleSmall)
         }
         item {
             FlowRow(
@@ -275,8 +287,8 @@ fun CompanionMusicTab(
                         ) {
                             Icon(Icons.Outlined.Spa, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
                             Column {
-                                Text(preset.titleFr, style = MaterialTheme.typography.labelLarge)
-                                Text(preset.subtitleFr, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(preset.title(lang), style = MaterialTheme.typography.labelLarge)
+                                Text(preset.subtitle(lang), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                     }
@@ -290,14 +302,14 @@ fun CompanionMusicTab(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("File d'attente (${musicState.queue.size})", style = MaterialTheme.typography.titleSmall)
+                Text("${s.companion.localTracksTitle} (${musicState.queue.size})", style = MaterialTheme.typography.titleSmall)
                 FilledTonalButton(
                     onClick = { audioPicker.launch(arrayOf("audio/*")) },
                     modifier = Modifier.testTag("music_add_files_button"),
                 ) {
                     Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Ajouter MP3 / Audio")
+                    Text(s.companion.importAudioBtn)
                 }
             }
         }
@@ -336,7 +348,7 @@ fun CompanionMusicTab(
                     }
                     if (!track.isAmbient) {
                         IconButton(onClick = { musicPlayer.removeUserTrack(track.id) }) {
-                            Icon(Icons.Outlined.DeleteOutline, contentDescription = "Retirer de la liste")
+                            Icon(Icons.Outlined.DeleteOutline, contentDescription = s.common.delete)
                         }
                     }
                 }
@@ -355,6 +367,8 @@ fun CompanionAppsTab(
     onToggleFavorite: (String) -> Unit,
     onNavigateModule: (String) -> Unit,
 ) {
+    val lang = LocalAppLanguage.current
+    val s = LocalStrings.current
     var search by remember { mutableStateOf("") }
     val filtered = remember(apps, search, favoritePackages, recentPackages) {
         val q = search.trim().lowercase()
@@ -372,20 +386,23 @@ fun CompanionAppsTab(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item {
-            Text("Modules MFTH Planner", style = MaterialTheme.typography.titleSmall)
+            Text(
+                CompanionCopy.t(lang, "Modules MFTH Planner", "MFTH Planner Modules", "وحدات MFTH Planner"),
+                style = MaterialTheme.typography.titleSmall,
+            )
             Spacer(modifier = Modifier.height(6.dp))
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 listOf(
-                    "home" to "Projets",
-                    "clipboard" to "Presse-papiers",
-                    "providers" to "IA Mode A/B",
-                    "templates" to "Modèles",
-                    "wiki" to "Wiki",
-                    "about" to "Diagnostic",
-                    "settings" to "Réglages",
+                    "home" to s.home.projectsTitle,
+                    "clipboard" to s.clipboard.title,
+                    "providers" to CompanionCopy.t(lang, "IA Mode A/B", "AI Mode A/B", "الذكاء A/B"),
+                    "templates" to s.providers.templatesTitle,
+                    "wiki" to CompanionCopy.t(lang, "Wiki", "Wiki", "الدليل"),
+                    "about" to CompanionCopy.t(lang, "Diagnostic", "Diagnostics", "التشخيص"),
+                    "settings" to s.settings.title,
                 ).forEach { (key, label) ->
                     FilterChip(
                         selected = false,
@@ -401,12 +418,12 @@ fun CompanionAppsTab(
             OutlinedTextField(
                 value = search,
                 onValueChange = { search = it },
-                placeholder = { Text("Chercher une appli installée (${apps.size})…") },
+                placeholder = { Text("${s.companion.searchAppsHint} (${apps.size})") },
                 leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
                 trailingIcon = {
                     if (search.isNotEmpty()) {
                         IconButton(onClick = { search = "" }) {
-                            Icon(Icons.Outlined.Close, contentDescription = "Effacer")
+                            Icon(Icons.Outlined.Close, contentDescription = s.common.clear)
                         }
                     }
                 },
@@ -439,11 +456,11 @@ fun CompanionAppsTab(
                     IconButton(onClick = { onToggleFavorite(app.packageName) }) {
                         Icon(
                             if (isFav) Icons.Outlined.Star else Icons.Outlined.StarBorder,
-                            contentDescription = "Favori",
+                            contentDescription = s.common.favorite,
                             tint = if (isFav) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = "Ouvrir", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                    Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = s.common.open, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
                 }
             }
         }
@@ -471,7 +488,8 @@ fun CompanionAutonomyTab(
     onTriggerNow: () -> Unit,
     onEmitSampleNotif: () -> Unit,
 ) {
-    val context = LocalContext.current
+    val lang = LocalAppLanguage.current
+    val s = LocalStrings.current
     var nameDraft by remember(prefs.companionName) { mutableStateOf(prefs.companionName) }
     val notifPermLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
@@ -484,7 +502,10 @@ fun CompanionAutonomyTab(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text("Identité & personnalité", style = MaterialTheme.typography.titleMedium)
+        Text(
+            CompanionCopy.t(lang, "Identité & personnalité", "Identity & personality", "الهوية والشخصية"),
+            style = MaterialTheme.typography.titleMedium,
+        )
 
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -494,11 +515,11 @@ fun CompanionAutonomyTab(
             OutlinedTextField(
                 value = nameDraft,
                 onValueChange = { nameDraft = it },
-                label = { Text("Prénom du compagnon") },
+                label = { Text(s.companion.companionNameLabel) },
                 singleLine = true,
                 modifier = Modifier.weight(1f),
             )
-            Button(onClick = { onNameChange(nameDraft) }) { Text("Valider") }
+            Button(onClick = { onNameChange(nameDraft) }) { Text(s.common.save) }
         }
 
         FlowRow(
@@ -509,7 +530,7 @@ fun CompanionAutonomyTab(
                 FilterChip(
                     selected = prefs.companionPersonality == p,
                     onClick = { onPersonalityChange(p) },
-                    label = { Text(p.labelFr) },
+                    label = { Text(p.label(lang)) },
                 )
             }
         }
@@ -521,12 +542,12 @@ fun CompanionAutonomyTab(
             Button(onClick = onTriggerNow, modifier = Modifier.weight(1f).testTag("companion_trigger_now")) {
                 Icon(Icons.Outlined.Bolt, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(6.dp))
-                Text("Agir tout seul ⚡")
+                Text(s.companion.triggerThoughtNow)
             }
             OutlinedButton(onClick = onEmitSampleNotif, modifier = Modifier.weight(1f).testTag("companion_notif_now")) {
                 Icon(Icons.Outlined.NotificationsActive, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(6.dp))
-                Text("Dire notif 🔔")
+                Text(s.companion.notifReadLatest)
             }
         }
 
@@ -535,37 +556,80 @@ fun CompanionAutonomyTab(
                 onClick = { notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) },
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Text("Autoriser les notifications Android")
+                Text(s.companion.notifAccessGrant)
             }
         }
 
         HorizontalDivider()
-        Text("Comportement autonome", style = MaterialTheme.typography.titleMedium)
+        Text(s.companion.lifeSettingsTitle, style = MaterialTheme.typography.titleMedium)
 
-        AutonomyToggle("Compagnon actif", "Veille sur tes modules et apparaît à l'accueil", prefs.companionEnabled, onEnabledChange)
-        AutonomyToggle("Réactions & initiatives tout seul", "Observe l'activité et propose des choses spontanément", prefs.companionProactiveEnabled, onProactiveChange)
-        AutonomyToggle("Parler tout seul (voix TTS)", "Lit ses réactions et notifications à voix haute automatiquement", prefs.companionAutoSpeakEnabled, onAutoSpeakChange)
-        AutonomyToggle("Exécuter des micro-actions auto", "Reconnecte PrivateLM et vérifie presse-papiers/projets sans commande", prefs.companionAutoExecuteEnabled, onAutoExecuteChange)
-        AutonomyToggle("Dire & poster les notifications", "Annonce et envoie des rappels intelligents MFTH", prefs.companionSpeakNotifications, onSpeakNotifsChange)
-        AutonomyToggle("Réagir au presse-papiers", "Commente les liens, codes et extraits capturés", prefs.companionNotifyClipboard, onNotifyClipChange)
-        AutonomyToggle("Réagir au réseau & batterie", "Alerte hors ligne, reconnexion et batterie faible", prefs.companionNotifySystem, onNotifySystemChange)
-        AutonomyToggle("Baisser la musique quand il parle", "Atténue le volume musical pendant les annonces vocales", prefs.musicAutoDuckOnSpeech, onAutoDuckChange)
+        AutonomyToggle(
+            s.companion.statusActive,
+            CompanionCopy.t(lang, "Veille sur tes modules et apparaît à l'accueil", "Watches your modules and appears on Home", "يراقب وحداتك ويظهر في الرئيسية"),
+            prefs.companionEnabled,
+            onEnabledChange,
+        )
+        AutonomyToggle(
+            s.companion.proactiveToggle,
+            CompanionCopy.t(lang, "Observe l'activité et propose des choses spontanément", "Observes activity and suggests things spontaneously", "يلاحظ نشاطك ويقترح أموراً عفوياً"),
+            prefs.companionProactiveEnabled,
+            onProactiveChange,
+        )
+        AutonomyToggle(
+            s.companion.autoSpeakToggle,
+            CompanionCopy.t(lang, "Lit ses réactions et notifications à voix haute automatiquement", "Speaks reactions and notifications aloud automatically", "ينطق ردوده وإشعاراته تلقائياً بصوت مسموع"),
+            prefs.companionAutoSpeakEnabled,
+            onAutoSpeakChange,
+        )
+        AutonomyToggle(
+            s.companion.autoExecuteToggle,
+            CompanionCopy.t(lang, "Reconnecte PrivateLM et vérifie presse-papiers/projets sans commande", "Reconnects PrivateLM and checks clipboard/projects automatically", "يعيد ربط PrivateLM ويتحقق من الحافظة والمشاريع تلقائياً"),
+            prefs.companionAutoExecuteEnabled,
+            onAutoExecuteChange,
+        )
+        AutonomyToggle(
+            s.companion.speakNotifsToggle,
+            CompanionCopy.t(lang, "Annonce et envoie des rappels intelligents MFTH", "Announces and posts smart MFTH reminders", "يعلن ويرسل تذكيرات ذكية"),
+            prefs.companionSpeakNotifications,
+            onSpeakNotifsChange,
+        )
+        AutonomyToggle(
+            s.companion.notifyClipboardToggle,
+            CompanionCopy.t(lang, "Commente les liens, codes et extraits capturés", "Comments on captured links, code, and snippets", "يعلّق على الروابط والأكواد والمقتطفات الملتقطة"),
+            prefs.companionNotifyClipboard,
+            onNotifyClipChange,
+        )
+        AutonomyToggle(
+            s.companion.notifySystemToggle,
+            CompanionCopy.t(lang, "Alerte hors ligne, reconnexion et batterie faible", "Alerts on offline state, reconnect, and low battery", "ينبّه عند الانقطاع أو إعادة الاتصال وانخفاض البطارية"),
+            prefs.companionNotifySystem,
+            onNotifySystemChange,
+        )
+        AutonomyToggle(
+            s.companion.duckingLabel,
+            CompanionCopy.t(lang, "Atténue le volume musical pendant les annonces vocales", "Lowers music volume during spoken announcements", "يخفض صوت الموسيقى أثناء الكلام"),
+            prefs.musicAutoDuckOnSpeech,
+            onAutoDuckChange,
+        )
 
-        Text("Rythme des initiatives spontanées", style = MaterialTheme.typography.labelLarge)
+        Text("${s.companion.intervalLabel} (${prefs.companionIntervalSec} s)", style = MaterialTheme.typography.labelLarge)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             listOf(25, 45, 90, 180).forEach { sec ->
                 FilterChip(
                     selected = prefs.companionIntervalSec == sec,
                     onClick = { onIntervalChange(sec) },
-                    label = { Text("${sec} s") },
+                    label = { Text("${sec}s") },
                 )
             }
         }
 
         HorizontalDivider()
-        Text("Dernières notifications (${notifications.size})", style = MaterialTheme.typography.titleSmall)
+        Text(
+            CompanionCopy.t(lang, "Dernières notifications (${notifications.size})", "Recent notifications (${notifications.size})", "آخر الإشعارات (${notifications.size})"),
+            style = MaterialTheme.typography.titleSmall,
+        )
         if (notifications.isEmpty()) {
-            Text("Aucune notification émise durant cette session.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(s.companion.notifEmpty, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         } else {
             notifications.take(8).forEach { n ->
                 Surface(
@@ -575,7 +639,7 @@ fun CompanionAutonomyTab(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text("${n.title} · ${DateFormatHelper.formatRelative(n.timestampMs)}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                        Text("${n.title} · ${DateFormatHelper.formatRelative(n.timestampMs, lang)}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                         Text(n.body, style = MaterialTheme.typography.bodySmall)
                     }
                 }
@@ -583,9 +647,13 @@ fun CompanionAutonomyTab(
         }
 
         HorizontalDivider()
-        Text("Journal autonome (${activityLog.size})", style = MaterialTheme.typography.titleSmall)
+        Text("${s.companion.lifeLogTitle} (${activityLog.size})", style = MaterialTheme.typography.titleSmall)
         if (activityLog.isEmpty()) {
-            Text("Ses actions automatiques apparaîtront ici en direct.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                CompanionCopy.t(lang, "Ses actions automatiques apparaîtront ici en direct.", "Autonomous actions will appear here live.", "ستظهر إجراءاته التلقائية هنا مباشرة."),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         } else {
             activityLog.take(15).forEach { act ->
                 Surface(
@@ -595,7 +663,7 @@ fun CompanionAutonomyTab(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text("[${act.category}] ${act.title} · ${DateFormatHelper.formatRelative(act.timestampMs)}", style = MaterialTheme.typography.labelMedium)
+                        Text("[${act.category}] ${act.title} · ${DateFormatHelper.formatRelative(act.timestampMs, lang)}", style = MaterialTheme.typography.labelMedium)
                         Text(act.detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
@@ -642,5 +710,5 @@ private fun formatMs(ms: Long): String {
     val totalSec = (ms / 1000L).coerceAtLeast(0L)
     val mins = totalSec / 60L
     val secs = totalSec % 60L
-    return String.format(Locale.FRANCE, "%d:%02d", mins, secs)
+    return String.format(Locale.US, "%d:%02d", mins, secs)
 }

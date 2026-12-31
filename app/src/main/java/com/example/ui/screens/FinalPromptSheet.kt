@@ -46,7 +46,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import com.example.companion.CompanionCopy
 import com.example.data.ai.AiPrompts
+import com.example.data.i18n.LocalAppLanguage
+import com.example.data.i18n.LocalStrings
+import com.example.data.i18n.label
 import com.example.data.model.FinalPromptDestination
 import com.example.data.model.FinalPromptLength
 import com.example.data.model.SendStatus
@@ -68,6 +72,8 @@ fun FinalPromptSheet(
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
+    val lang = LocalAppLanguage.current
+    val s = LocalStrings.current
     var sourceMode by remember { mutableStateOf("project") } // project | sections | selection
     var isUpdateMode by remember { mutableStateOf(false) }
     var length by remember { mutableStateOf(FinalPromptLength.DETAILED) }
@@ -108,7 +114,7 @@ fun FinalPromptSheet(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Outlined.AutoAwesome, contentDescription = null, tint = MaterialTheme.colorScheme.secondary)
                 Spacer(modifier = Modifier.width(8.dp))
-                Text("Générer le prompt final", style = MaterialTheme.typography.titleLarge)
+                Text(s.project.finalPromptTitle, style = MaterialTheme.typography.titleLarge)
             }
 
             if (!state.isOnline) OfflineBanner()
@@ -134,7 +140,12 @@ fun FinalPromptSheet(
                     ) {
                         Icon(Icons.Outlined.Key, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary, modifier = Modifier.size(18.dp))
                         Text(
-                            text = "Aucun modèle IA actif : utilisez « Copier brut (hors ligne) » ci-dessous ou touchez ici pour configurer un fournisseur.",
+                            text = CompanionCopy.t(
+                                lang,
+                                "Aucun modèle IA actif : utilisez « Copier brut (hors ligne) » ci-dessous ou touchez ici pour configurer un fournisseur.",
+                                "No active AI model: use \"Copy raw (offline)\" below or tap here to configure a provider.",
+                                "لا يوجد نموذج ذكاء نشط: استخدم «نسخ خام (دون إنترنت)» أدناه أو اضغط هنا لإعداد مزوّد.",
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onTertiaryContainer,
                         )
@@ -142,21 +153,52 @@ fun FinalPromptSheet(
                 }
             }
 
-            Text("Mode", style = MaterialTheme.typography.labelLarge)
+            Text(
+                CompanionCopy.t(lang, "Mode", "Mode", "الوضع"),
+                style = MaterialTheme.typography.labelLarge,
+            )
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(selected = !isUpdateMode, onClick = { isUpdateMode = false }, label = { Text("Prompt complet") })
-                FilterChip(selected = isUpdateMode, onClick = { isUpdateMode = true }, label = { Text("Mise à jour (nouveautés)") })
+                FilterChip(
+                    selected = !isUpdateMode,
+                    onClick = { isUpdateMode = false },
+                    label = { Text(CompanionCopy.t(lang, "Prompt complet", "Full prompt", "أمر كامل")) },
+                )
+                FilterChip(
+                    selected = isUpdateMode,
+                    onClick = { isUpdateMode = true },
+                    label = { Text(CompanionCopy.t(lang, "Mise à jour (nouveautés)", "Update (changes only)", "تحديث (المستجدات فقط)")) },
+                )
             }
 
-            Text("Sources (hors « Non valide »)", style = MaterialTheme.typography.labelLarge)
+            Text(
+                CompanionCopy.t(lang, "Sources (hors « Non valide »)", "Sources (excluding \"Invalid\")", "المصادر (باستثناء «غير صالح»)"),
+                style = MaterialTheme.typography.labelLarge,
+            )
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(selected = sourceMode == "project", onClick = { sourceMode = "project" }, label = { Text("Projet entier") })
-                FilterChip(selected = sourceMode == "sections", onClick = { sourceMode = "sections" }, label = { Text("Rubriques") })
+                FilterChip(
+                    selected = sourceMode == "project",
+                    onClick = { sourceMode = "project" },
+                    label = { Text(CompanionCopy.t(lang, "Projet entier", "Entire project", "المشروع بالكامل")) },
+                )
+                FilterChip(
+                    selected = sourceMode == "sections",
+                    onClick = { sourceMode = "sections" },
+                    label = { Text(s.project.sectionsTitle) },
+                )
                 FilterChip(
                     selected = sourceMode == "selection",
                     onClick = { sourceMode = "selection" },
                     enabled = state.selectedBlockIds.isNotEmpty(),
-                    label = { Text("Sélection (${state.selectedBlockIds.size})") },
+                    label = {
+                        Text(
+                            CompanionCopy.t(
+                                lang,
+                                "Sélection (${state.selectedBlockIds.size})",
+                                "Selection (${state.selectedBlockIds.size})",
+                                "التحديد (${state.selectedBlockIds.size})",
+                            )
+                        )
+                    },
                 )
             }
 
@@ -173,7 +215,13 @@ fun FinalPromptSheet(
                             else eligibleSections.map { it.id }.toSet()
                         },
                         label = {
-                            Text(if (selectedSectionIds.size == eligibleSections.size) "Aucune rubrique" else "Toutes les rubriques")
+                            Text(
+                                if (selectedSectionIds.size == eligibleSections.size) {
+                                    CompanionCopy.t(lang, "Aucune rubrique", "No sections", "لا أقسام")
+                                } else {
+                                    CompanionCopy.t(lang, "Toutes les rubriques", "All sections", "كل الأقسام")
+                                }
+                            )
                         },
                     )
                 }
@@ -191,17 +239,17 @@ fun FinalPromptSheet(
                 }
             }
 
-            Text("Longueur", style = MaterialTheme.typography.labelLarge)
+            Text(s.project.finalPromptLengthLabel, style = MaterialTheme.typography.labelLarge)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FinalPromptLength.entries.forEach { l ->
-                    FilterChip(selected = length == l, onClick = { length = l }, label = { Text(l.labelFr) })
+                    FilterChip(selected = length == l, onClick = { length = l }, label = { Text(l.label(lang)) })
                 }
             }
 
-            Text("Destination", style = MaterialTheme.typography.labelLarge)
+            Text(s.project.finalPromptDestLabel, style = MaterialTheme.typography.labelLarge)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FinalPromptDestination.entries.forEach { d ->
-                    FilterChip(selected = destination == d, onClick = { destination = d }, label = { Text(d.labelFr) })
+                    FilterChip(selected = destination == d, onClick = { destination = d }, label = { Text(d.label(lang)) })
                 }
             }
 
@@ -210,9 +258,22 @@ fun FinalPromptSheet(
                 color = MaterialTheme.colorScheme.surfaceContainer,
                 modifier = Modifier.fillMaxWidth(),
             ) {
+                val baseCountText = CompanionCopy.t(
+                    lang,
+                    "${sourceBlocks.size} bloc(s) retenu(s) · ~$totalTokens tokens",
+                    "${sourceBlocks.size} block(s) selected · ~$totalTokens tokens",
+                    "${sourceBlocks.size} بطاقة محددة · ~$totalTokens رمز",
+                )
+                val chunkNote = if (totalTokens > 7000) {
+                    CompanionCopy.t(
+                        lang,
+                        " (assemblage automatique par morceaux)",
+                        " (automatic chunked assembly)",
+                        " (تجميع تلقائي على أجزاء)",
+                    )
+                } else ""
                 Text(
-                    text = "${sourceBlocks.size} bloc(s) retenu(s) · ~$totalTokens tokens" +
-                        if (totalTokens > 7000) " (assemblage automatique par morceaux)" else "",
+                    text = baseCountText + chunkNote,
                     style = MaterialTheme.typography.labelMedium,
                     fontFamily = MonoFontFamily,
                     modifier = Modifier.padding(10.dp),
@@ -228,7 +289,15 @@ fun FinalPromptSheet(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Contradictions détectées — votre arbitrage :", style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            CompanionCopy.t(
+                                lang,
+                                "Contradictions détectées — votre arbitrage :",
+                                "Contradictions detected — your decision:",
+                                "تم رصد تعارضات — قرارك:",
+                            ),
+                            style = MaterialTheme.typography.titleSmall,
+                        )
                         state.contradictions.forEachIndexed { idx, item ->
                             Text("${idx + 1}. ${item.question}", style = MaterialTheme.typography.bodySmall)
                             if (item.options.isNotEmpty()) {
@@ -245,7 +314,9 @@ fun FinalPromptSheet(
                             OutlinedTextField(
                                 value = answers[idx].orEmpty(),
                                 onValueChange = { answers[idx] = it },
-                                placeholder = { Text("Votre choix…") },
+                                placeholder = {
+                                    Text(CompanionCopy.t(lang, "Votre choix…", "Your choice…", "اختيارك…"))
+                                },
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth(),
                             )
@@ -261,17 +332,19 @@ fun FinalPromptSheet(
             OutlinedButton(
                 onClick = {
                     val raw = AiPrompts.buildRawMarkdownPrompt(
-                        projectName = state.project?.name ?: "Projet",
+                        projectName = state.project?.name ?: CompanionCopy.t(lang, "Projet", "Project", "المشروع"),
                         objective = state.project?.objective.orEmpty(),
                         sections = state.sections,
                         blocks = sourceBlocks,
                         isUpdateMode = isUpdateMode,
+                        lang = lang,
                     )
                     ClipboardHelper.copyText(
                         context = context,
-                        label = "Prompt brut MFTH",
+                        label = CompanionCopy.t(lang, "Prompt brut MFTH", "Raw MFTH prompt", "أمر MFTH خام"),
                         text = raw,
                         vibrate = state.prefs.vibrateOnCopy,
+                        playSound = state.prefs.soundFeedbackEnabled,
                     )
                     onDismiss()
                     onCopiedRaw?.invoke(sourceBlocks.size)
@@ -283,7 +356,7 @@ fun FinalPromptSheet(
             ) {
                 Icon(Icons.Outlined.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(6.dp))
-                Text("Copier brut Markdown (hors ligne)")
+                Text(s.project.finalPromptLocalBuild)
             }
 
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -298,7 +371,7 @@ fun FinalPromptSheet(
                         Icon(Icons.Outlined.FindReplace, contentDescription = null, modifier = Modifier.size(18.dp))
                     }
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Vérifier")
+                    Text(CompanionCopy.t(lang, "Vérifier", "Check", "فحص"))
                 }
                 Button(
                     onClick = {
@@ -314,7 +387,13 @@ fun FinalPromptSheet(
                         .weight(1.3f)
                         .testTag("launch_final_prompt_button"),
                 ) {
-                    Text(if (isUpdateMode) "Générer mise à jour" else "Générer par IA")
+                    Text(
+                        if (isUpdateMode) {
+                            CompanionCopy.t(lang, "Générer mise à jour", "Generate update", "توليد التحديث")
+                        } else {
+                            s.project.finalPromptGenerateAi
+                        }
+                    )
                 }
             }
             Spacer(modifier = Modifier.height(6.dp))

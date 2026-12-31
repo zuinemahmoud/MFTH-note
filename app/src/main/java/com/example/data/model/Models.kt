@@ -67,6 +67,7 @@ data class SavedWebsite(
 
 @Serializable
 data class SettingsBackup(
+    val appLanguage: AppLanguage = AppLanguage.SYSTEM,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val themePalette: ThemePalette = ThemePalette.INDIGO,
     val textScale: TextScaleOption = TextScaleOption.NORMAL,
@@ -218,10 +219,38 @@ object ProviderPresets {
         ProviderPreset("Gemini (OpenAI)", ProviderType.OPENAI_COMPATIBLE, "https://generativelanguage.googleapis.com/v1beta/openai", "Clé AI Studio"),
         ProviderPreset("Anthropic", ProviderType.ANTHROPIC, "https://api.anthropic.com/v1", "Clé sk-ant-..."),
         ProviderPreset("PrivateLM (local)", ProviderType.OPENAI_COMPATIBLE, "http://127.0.0.1:8080/v1", "Serveur local PrivateLM (clé optionnelle)"),
+        ProviderPreset("llama.cpp (local)", ProviderType.OPENAI_COMPATIBLE, "http://127.0.0.1:8080/v1", "Serveur GGUF local"),
         ProviderPreset("Ollama (téléphone)", ProviderType.OPENAI_COMPATIBLE, "http://127.0.0.1:11434/v1", "Serveur local sur ce téléphone"),
-        ProviderPreset("LM Studio / llama.cpp (local)", ProviderType.OPENAI_COMPATIBLE, "http://127.0.0.1:1234/v1", "Serveur local port 1234/8080"),
+        ProviderPreset("LM Studio (local)", ProviderType.OPENAI_COMPATIBLE, "http://127.0.0.1:1234/v1", "Serveur local port 1234"),
+        ProviderPreset("KoboldCpp (local)", ProviderType.OPENAI_COMPATIBLE, "http://127.0.0.1:5001/v1", "Serveur local port 5001"),
+        ProviderPreset("vLLM / LocalAI", ProviderType.OPENAI_COMPATIBLE, "http://127.0.0.1:8000/v1", "Serveur local port 8000"),
         ProviderPreset("Ollama (réseau Wi-Fi)", ProviderType.OPENAI_COMPATIBLE, "http://192.168.1.10:11434/v1", "Serveur local sur PC/Mac"),
-        ProviderPreset("Personnalisé", ProviderType.OPENAI_COMPATIBLE, "https://", "Votre URL compatible OpenAI ou Anthropic"),
+        ProviderPreset("Personnalisé", ProviderType.OPENAI_COMPATIBLE, "http://", "Toute URL HTTP/HTTPS compatible OpenAI ou Anthropic"),
+    )
+}
+
+data class SmallModelPreset(
+    val modelId: String,
+    val displayName: String,
+    val sizeTag: String,
+)
+
+object SmallModelPresets {
+    val ALL = listOf(
+        SmallModelPreset("qwen2.5:0.5b", "Qwen 2.5 0.5B", "0.5B"),
+        SmallModelPreset("qwen2.5:1.5b", "Qwen 2.5 1.5B", "1.5B"),
+        SmallModelPreset("qwen2.5:3b", "Qwen 2.5 3B", "3B"),
+        SmallModelPreset("qwen3:1.7b", "Qwen 3 1.7B", "1.7B"),
+        SmallModelPreset("qwen3:4b", "Qwen 3 4B", "4B"),
+        SmallModelPreset("llama3.2:1b", "Llama 3.2 1B", "1B"),
+        SmallModelPreset("llama3.2:3b", "Llama 3.2 3B", "3B"),
+        SmallModelPreset("gemma3:1b", "Gemma 3 1B", "1B"),
+        SmallModelPreset("gemma3:4b", "Gemma 3 4B", "4B"),
+        SmallModelPreset("phi4-mini", "Phi-4 Mini", "3.8B"),
+        SmallModelPreset("deepseek-r1:1.5b", "DeepSeek R1 Distill 1.5B", "1.5B"),
+        SmallModelPreset("smollm2:1.7b", "SmolLM2 1.7B", "1.7B"),
+        SmallModelPreset("tinyllama", "TinyLlama 1.1B", "1.1B"),
+        SmallModelPreset("mistral:7b", "Mistral 7B", "7B"),
     )
 }
 

@@ -64,13 +64,13 @@ class AiClient(private val context: Context) {
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
 
     private val baseClient: OkHttpClient = OkHttpClient.Builder()
-        .retryOnConnectionFailure(false)
+        .retryOnConnectionFailure(true)
         .build()
 
     private fun buildClient(timeoutSec: Int): OkHttpClient {
-        val sec = timeoutSec.coerceIn(10, 300).toLong()
+        val sec = timeoutSec.coerceIn(10, 600).toLong()
         return baseClient.newBuilder()
-            .connectTimeout(minOf(sec, 25L), TimeUnit.SECONDS)
+            .connectTimeout(minOf(sec, 30L), TimeUnit.SECONDS)
             .readTimeout(sec, TimeUnit.SECONDS)
             .writeTimeout(sec, TimeUnit.SECONDS)
             .callTimeout(sec * 2, TimeUnit.SECONDS)
@@ -79,11 +79,31 @@ class AiClient(private val context: Context) {
 
     fun isNetworkAvailable(baseUrl: String? = null): Boolean {
         if (!baseUrl.isNullOrBlank() && UrlUtils.isLocalEndpoint(baseUrl)) return true
-        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
-            ?: return true
-        val network = cm.activeNetwork ?: return false
-        val caps = cm.getNetworkCapabilities(network) ?: return false
-        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        return runCatching {
+            val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+                ?: return true
+            val active = cm.activeNetwork
+            if (active != null) {
+                val caps = cm.getNetworkCapabilities(active)
+                if (caps != null && isUsableCaps(caps)) return true
+            }
+            @Suppress("DEPRECATION")
+            cm.allNetworks.any { net ->
+                val c = cm.getNetworkCapabilities(net) ?: return@any false
+                isUsableCaps(c)
+            }
+        }.getOrDefault(true)
+    }
+
+    private fun isUsableCaps(caps: NetworkCapabilities): Boolean {
+        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) ||
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) ||
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) ||
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) ||
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) ||
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_BLUETOOTH) ||
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_USB)
     }
 
     /**
@@ -98,10 +118,10 @@ class AiClient(private val context: Context) {
         val host = normalizeProbeHost(customHost)
 
         val probeClient = baseClient.newBuilder()
-            .connectTimeout(900, TimeUnit.MILLISECONDS)
-            .readTimeout(1800, TimeUnit.MILLISECONDS)
-            .writeTimeout(1500, TimeUnit.MILLISECONDS)
-            .callTimeout(2500, TimeUnit.MILLISECONDS)
+            .connectTimeout(1500, TimeUnit.MILLISECONDS)
+            .readTimeout(3000, TimeUnit.MILLISECONDS)
+            .writeTimeout(2000, TimeUnit.MILLISECONDS)
+            .callTimeout(4000, TimeUnit.MILLISECONDS)
             .build()
 
         val targets = buildList {
@@ -110,11 +130,14 @@ class AiClient(private val context: Context) {
             }
             add(8080 to "PrivateLM / llama.cpp")
             add(8081 to "PrivateLM (8081)")
+            add(8082 to "llama.cpp (8082)")
             add(11434 to "Ollama")
+            add(11435 to "Ollama (11435)")
             add(1234 to "LM Studio")
             add(8000 to "vLLM / OpenAI local")
             add(5000 to "Serveur local (5000)")
             add(5001 to "KoboldCpp")
+            add(7860 to "Serveur local (7860)")
             add(3000 to "Serveur local (3000)")
         }.distinctBy { it.first }
 
@@ -138,10 +161,10 @@ class AiClient(private val context: Context) {
     ): LocalServerDetection? = withContext(Dispatchers.IO) {
         val host = normalizeProbeHost(customHost)
         val probeClient = baseClient.newBuilder()
-            .connectTimeout(650, TimeUnit.MILLISECONDS)
-            .readTimeout(1200, TimeUnit.MILLISECONDS)
-            .writeTimeout(1000, TimeUnit.MILLISECONDS)
-            .callTimeout(1800, TimeUnit.MILLISECONDS)
+            .connectTimeout(1200, TimeUnit.MILLISECONDS)
+            .readTimeout(2500, TimeUnit.MILLISECONDS)
+            .writeTimeout(1500, TimeUnit.MILLISECONDS)
+            .callTimeout(3500, TimeUnit.MILLISECONDS)
             .build()
 
         val candidatePorts = buildList {
@@ -151,6 +174,7 @@ class AiClient(private val context: Context) {
             add(1234 to "PrivateLM / LM Studio")
             add(11434 to "Ollama")
             add(8000 to "PrivateLM / LocalAI")
+            add(5001 to "KoboldCpp")
             add(5000 to "PrivateLM")
         }.distinctBy { it.first }
 
@@ -175,10 +199,12 @@ class AiClient(private val context: Context) {
         label: String,
         apiKey: String = "",
     ): LocalServerDetection {
-        val baseV1 = "http://$host:$port/v1"
+        val rootUrl = "http://$host:$port"
+        val baseV1 = "$rootUrl/v1"
         val cleanKey = apiKey.trim()
-        val modelsV1 = runCatching {
-            val reqBuilder = Request.Builder().url("$baseV1/models").get()
+
+        fun fetchProbe(url: String): Triple<List<DiscoveredModel>, Boolean, Boolean>? = runCatching {
+            val reqBuilder = Request.Builder().url(url).get()
             if (cleanKey.isNotEmpty()) {
                 reqBuilder.header("Authorization", "Bearer $cleanKey")
             }
@@ -198,6 +224,7 @@ class AiClient(private val context: Context) {
             }
         }.getOrNull()
 
+        val modelsV1 = fetchProbe("$baseV1/models")
         if (modelsV1 != null && modelsV1.first.isNotEmpty()) {
             return LocalServerDetection(
                 label = label,
@@ -208,7 +235,6 @@ class AiClient(private val context: Context) {
                 statusDetail = "En marche · ${modelsV1.first.size} modèle(s) détecté(s)",
             )
         }
-
         if (modelsV1?.third == true) {
             return LocalServerDetection(
                 label = label,
@@ -220,28 +246,32 @@ class AiClient(private val context: Context) {
             )
         }
 
-        // Essai format Ollama natif (/api/tags) si /v1/models vide ou absent
-        if (port == 11434 || modelsV1?.second == true) {
-            val ollamaModels = runCatching {
-                val reqBuilder = Request.Builder().url("http://$host:$port/api/tags").get()
-                if (cleanKey.isNotEmpty()) {
-                    reqBuilder.header("Authorization", "Bearer $cleanKey")
+        // Si le port ne répond pas du tout, inutile d'enchaîner d'autres probes HTTP
+        val anyReply = modelsV1?.second == true
+        if (anyReply || port == 11434 || port == 11435 || port == 5001 || port == 8080 || port == 8081 || port == 8082) {
+            val fallbackProbes = listOf(
+                "$rootUrl/models" to (baseV1 to "/models"),
+                "$rootUrl/api/tags" to (baseV1 to "/api/tags"),
+                "$rootUrl/api/ps" to (baseV1 to "/api/ps"),
+                "$rootUrl/props" to (baseV1 to "/props"),
+                "$rootUrl/api/v1/model" to (baseV1 to "/api/v1/model"),
+            )
+            var sawServer = anyReply
+            for ((probeUrl, meta) in fallbackProbes) {
+                val res = fetchProbe(probeUrl) ?: continue
+                if (res.second) sawServer = true
+                if (res.first.isNotEmpty()) {
+                    return LocalServerDetection(
+                        label = label,
+                        port = port,
+                        baseUrl = meta.first,
+                        isRunning = true,
+                        models = res.first,
+                        statusDetail = "En marche · ${res.first.size} modèle(s) (${meta.second})",
+                    )
                 }
-                client.newCall(reqBuilder.build()).execute().use { resp ->
-                    if (resp.isSuccessful) parseModelsJson(resp.body?.string().orEmpty()) else emptyList()
-                }
-            }.getOrDefault(emptyList())
-            if (ollamaModels.isNotEmpty()) {
-                return LocalServerDetection(
-                    label = label,
-                    port = port,
-                    baseUrl = baseV1,
-                    isRunning = true,
-                    models = ollamaModels,
-                    statusDetail = "En marche · ${ollamaModels.size} modèle(s) (/api/tags)",
-                )
             }
-            if (modelsV1?.second == true) {
+            if (sawServer) {
                 return LocalServerDetection(
                     label = label,
                     port = port,
@@ -302,17 +332,17 @@ class AiClient(private val context: Context) {
         plainApiKeyOverride: String? = null,
         timeoutSec: Int = 30,
     ): DiscoverModelsResult = withContext(Dispatchers.IO) {
-        val cleanUrl = UrlUtils.cleanBaseUrl(provider.baseUrl)
-        if (!isNetworkAvailable(cleanUrl)) {
-            return@withContext DiscoverModelsResult(
-                models = emptyList(),
-                errorFr = "Aucune connexion Internet. Vérifiez le mode avion ou le Wi-Fi.",
-            )
-        }
+        val cleanUrl = UrlUtils.normalizeWithScheme(provider.baseUrl)
         if (!UrlUtils.isValidHttpUrl(cleanUrl)) {
             return@withContext DiscoverModelsResult(
                 models = emptyList(),
-                errorFr = "URL invalide. Elle doit commencer par http:// ou https://",
+                errorFr = "URL invalide. Exemple : http://192.168.1.10:11434/v1 ou https://api.openai.com/v1",
+            )
+        }
+        if (!isNetworkAvailable(cleanUrl)) {
+            return@withContext DiscoverModelsResult(
+                models = emptyList(),
+                errorFr = "Aucune connexion réseau détectée. Vérifiez le Wi-Fi, les données mobiles ou le mode avion.",
             )
         }
         val apiKey = plainApiKeyOverride ?: CryptoManager.decrypt(provider.encryptedApiKey)
@@ -331,59 +361,65 @@ class AiClient(private val context: Context) {
             val firstResult = fetch("$cleanUrl/models")
             if (firstResult.first in 200..299) {
                 val parsed = parseModelsJson(firstResult.second)
-                return@withContext if (parsed.isEmpty()) {
-                    DiscoverModelsResult(
-                        models = emptyList(),
-                        errorFr = "Le serveur a répondu mais aucun modèle n'a été retourné. Vous pouvez ajouter un identifiant manuellement.",
-                    )
-                } else {
-                    DiscoverModelsResult(models = parsed)
+                if (parsed.isNotEmpty()) {
+                    return@withContext DiscoverModelsResult(models = parsed)
                 }
             }
 
-            // Si 404 et URL sans /v1 -> tenter /v1/models et proposer la correction
-            if (firstResult.first == 404 && !UrlUtils.hasV1Segment(cleanUrl)) {
+            // Si 404 ou vide et URL sans /v1 -> tenter /v1/models et proposer la correction
+            if ((firstResult.first == 404 || firstResult.first in 200..299) && !UrlUtils.hasV1Segment(cleanUrl)) {
                 val fallbackUrl = "$cleanUrl/v1"
-                val secondResult = fetch("$fallbackUrl/models")
-                if (secondResult.first in 200..299) {
+                val secondResult = runCatching { fetch("$fallbackUrl/models") }.getOrNull()
+                if (secondResult != null && secondResult.first in 200..299) {
                     val parsed = parseModelsJson(secondResult.second)
-                    return@withContext DiscoverModelsResult(
-                        models = parsed,
-                        usedFallbackV1 = true,
-                        suggestedBaseUrl = fallbackUrl,
-                    )
+                    if (parsed.isNotEmpty()) {
+                        return@withContext DiscoverModelsResult(
+                            models = parsed,
+                            usedFallbackV1 = true,
+                            suggestedBaseUrl = fallbackUrl,
+                        )
+                    }
                 }
             }
 
-            DiscoverModelsResult(
-                models = emptyList(),
-                errorFr = explainHttpError(firstResult.first, firstResult.second),
-            )
+            // Fallbacks multi-serveurs (Ollama /api/tags & /api/ps, llama.cpp /props, KoboldCpp /api/v1/model)
+            val rootUrl = UrlUtils.stripVersionSegment(cleanUrl)
+            if (rootUrl.isNotBlank()) {
+                val altEndpoints = listOf(
+                    "$rootUrl/api/tags",
+                    "$rootUrl/api/ps",
+                    "$rootUrl/props",
+                    "$rootUrl/api/v1/model",
+                )
+                for (endpoint in altEndpoints) {
+                    val altRes = runCatching { fetch(endpoint) }.getOrNull() ?: continue
+                    if (altRes.first in 200..299) {
+                        val parsed = parseModelsJson(altRes.second)
+                        if (parsed.isNotEmpty()) {
+                            return@withContext DiscoverModelsResult(models = parsed)
+                        }
+                    }
+                }
+            }
+
+            if (firstResult.first in 200..299) {
+                DiscoverModelsResult(
+                    models = emptyList(),
+                    errorFr = "Le serveur a répondu mais aucun modèle n'a été retourné. Vous pouvez en importer ou sélectionner un petit modèle manuellement.",
+                )
+            } else {
+                DiscoverModelsResult(
+                    models = emptyList(),
+                    errorFr = explainHttpError(firstResult.first, firstResult.second),
+                )
+            }
         } catch (e: Exception) {
             DiscoverModelsResult(models = emptyList(), errorFr = explainNetworkError(e))
         }
     }
 
-    private fun parseModelsJson(body: String): List<DiscoveredModel> {
-        return runCatching {
-            val element = json.parseToJsonElement(body)
-            val arr = when (element) {
-                is JsonArray -> element
-                is JsonObject -> element["data"]?.jsonArray ?: element["models"]?.jsonArray ?: JsonArray(emptyList())
-                else -> JsonArray(emptyList())
-            }
-            arr.mapNotNull { el ->
-                val obj = el as? JsonObject ?: return@mapNotNull null
-                val id = obj["id"]?.jsonPrimitive?.contentOrNull
-                    ?: obj["name"]?.jsonPrimitive?.contentOrNull
-                    ?: return@mapNotNull null
-                val name = obj["display_name"]?.jsonPrimitive?.contentOrNull
-                    ?: obj["name"]?.jsonPrimitive?.contentOrNull
-                    ?: id
-                DiscoveredModel(modelId = id, displayName = name)
-            }.distinctBy { it.modelId }.sortedBy { it.modelId.lowercase() }
-        }.getOrDefault(emptyList())
-    }
+    private fun parseModelsJson(body: String): List<DiscoveredModel> =
+        AiClient.parseModelsJson(body, json)
 
     suspend fun testModel(
         provider: AiProviderEntity,
@@ -423,10 +459,10 @@ class AiClient(private val context: Context) {
 
     suspend fun quickTestLocalServer(server: LocalServerDetection): Pair<Boolean, String> = withContext(Dispatchers.IO) {
         val probeClient = baseClient.newBuilder()
-            .connectTimeout(2, TimeUnit.SECONDS)
-            .readTimeout(12, TimeUnit.SECONDS)
-            .writeTimeout(5, TimeUnit.SECONDS)
-            .callTimeout(15, TimeUnit.SECONDS)
+            .connectTimeout(4, TimeUnit.SECONDS)
+            .readTimeout(40, TimeUnit.SECONDS)
+            .writeTimeout(10, TimeUnit.SECONDS)
+            .callTimeout(45, TimeUnit.SECONDS)
             .build()
         val firstModel = server.models.firstOrNull()?.modelId
         if (firstModel == null) {
@@ -454,7 +490,7 @@ class AiClient(private val context: Context) {
             displayName = firstModel,
             priority = 0,
         )
-        val (ok, res) = testModel(dummyProvider, dummyModel, timeoutSec = 15)
+        val (ok, res) = testModel(dummyProvider, dummyModel, timeoutSec = 45)
         ok to "$firstModel : ${res.second}"
     }
 
@@ -470,12 +506,12 @@ class AiClient(private val context: Context) {
         handle: ActiveStreamHandle?,
         onToken: (String) -> Unit,
     ): String = withContext(Dispatchers.IO) {
-        val cleanUrl = UrlUtils.cleanBaseUrl(provider.baseUrl)
-        if (!isNetworkAvailable(cleanUrl)) {
-            throw AiCallException("Appareil hors ligne (mode avion ou sans réseau). Les fonctions locales restent disponibles.")
-        }
+        val cleanUrl = UrlUtils.normalizeWithScheme(provider.baseUrl)
         if (!UrlUtils.isValidHttpUrl(cleanUrl)) {
             throw AiCallException("URL du fournisseur invalide : $cleanUrl")
+        }
+        if (!isNetworkAvailable(cleanUrl)) {
+            throw AiCallException("Appareil hors ligne (mode avion ou sans réseau). Les serveurs locaux et fonctions hors ligne restent disponibles.")
         }
         val apiKey = CryptoManager.decrypt(provider.encryptedApiKey)
 
@@ -575,13 +611,31 @@ class AiClient(private val context: Context) {
         val acc = StringBuilder()
         try {
             var response = newPostCall(chatEndpoint, chatPayload.toString()).execute()
-            // Compatibilité universelle Mode B : si /chat/completions renvoie 404/405, bascule vers /completions
+            // Compatibilité universelle : si /chat/completions renvoie 404/405, tente /v1/chat/completions, /completions puis Ollama /api/chat
             if ((response.code == 404 || response.code == 405) &&
                 provider.type == ProviderType.OPENAI_COMPATIBLE &&
                 handle?.cancelled != true
             ) {
-                response.close()
-                response = newPostCall("$cleanUrl/completions", buildCompletionFallbackPayload()).execute()
+                if (!UrlUtils.hasV1Segment(cleanUrl)) {
+                    response.close()
+                    response = newPostCall("$cleanUrl/v1/chat/completions", chatPayload.toString()).execute()
+                }
+                if ((response.code == 404 || response.code == 405) && handle?.cancelled != true) {
+                    response.close()
+                    response = newPostCall("$cleanUrl/completions", buildCompletionFallbackPayload()).execute()
+                }
+                if ((response.code == 404 || response.code == 405) && handle?.cancelled != true) {
+                    val rootUrl = UrlUtils.stripVersionSegment(cleanUrl)
+                    if (rootUrl.isNotBlank()) {
+                        response.close()
+                        val ollamaPayload = buildJsonObject {
+                            put("model", modelId)
+                            put("stream", true)
+                            put("messages", chatPayload["messages"] ?: buildJsonArray {})
+                        }.toString()
+                        response = newPostCall("$rootUrl/api/chat", ollamaPayload).execute()
+                    }
+                }
             }
 
             response.use { resp ->
@@ -814,6 +868,123 @@ class AiClient(private val context: Context) {
             } else {
                 cleaned.substringBefore(":").ifBlank { "127.0.0.1" }
             }
+        }
+
+        /**
+         * Parse les réponses JSON de liste de modèles provenant d'OpenAI (/v1/models),
+         * Ollama (/api/tags, /api/ps), llama.cpp (/props), KoboldCpp (/api/v1/model),
+         * ou d'un tableau de chaînes.
+         */
+        fun parseModelsJson(
+            body: String,
+            codec: Json = Json { ignoreUnknownKeys = true; isLenient = true },
+        ): List<DiscoveredModel> {
+            val trimmed = body.trim().removePrefix("\uFEFF")
+            if (trimmed.isEmpty()) return emptyList()
+            return runCatching {
+                val element = codec.parseToJsonElement(trimmed)
+                val out = mutableListOf<DiscoveredModel>()
+
+                fun addModel(rawId: String?, rawName: String? = null) {
+                    val id = rawId?.trim().orEmpty()
+                    if (id.isEmpty()) return
+                    val cleanName = rawName?.trim()?.takeIf { it.isNotEmpty() } ?: id
+                    out.add(DiscoveredModel(modelId = id, displayName = cleanName))
+                }
+
+                fun readArray(arr: JsonArray) {
+                    arr.forEach { el ->
+                        when (el) {
+                            is JsonPrimitive -> if (el.isString) addModel(el.contentOrNull)
+                            is JsonObject -> {
+                                val id = el["id"]?.jsonPrimitive?.contentOrNull
+                                    ?: el["name"]?.jsonPrimitive?.contentOrNull
+                                    ?: el["model"]?.jsonPrimitive?.contentOrNull
+                                    ?: el["model_id"]?.jsonPrimitive?.contentOrNull
+                                    ?: el["alias"]?.jsonPrimitive?.contentOrNull
+                                    ?: el["filename"]?.jsonPrimitive?.contentOrNull
+                                val name = el["display_name"]?.jsonPrimitive?.contentOrNull
+                                    ?: el["title"]?.jsonPrimitive?.contentOrNull
+                                    ?: el["name"]?.jsonPrimitive?.contentOrNull
+                                    ?: el["alias"]?.jsonPrimitive?.contentOrNull
+                                    ?: id
+                                addModel(id, name)
+                            }
+                            else -> Unit
+                        }
+                    }
+                }
+
+                when (element) {
+                    is JsonArray -> readArray(element)
+                    is JsonObject -> {
+                        val arr = (element["data"] as? JsonArray)
+                            ?: (element["models"] as? JsonArray)
+                            ?: (element["results"] as? JsonArray)
+                        if (arr != null) {
+                            readArray(arr)
+                        } else {
+                            // KoboldCpp /api/v1/model -> {"result": "model-name"}
+                            val koboldResult = element["result"]?.jsonPrimitive?.contentOrNull
+                            if (!koboldResult.isNullOrBlank()) {
+                                addModel(koboldResult, koboldResult.substringAfterLast('/').substringAfterLast('\\'))
+                            }
+                            // llama.cpp /props -> {"model_alias": ..., "model_path": ...}
+                            val alias = element["model_alias"]?.jsonPrimitive?.contentOrNull
+                            val path = element["model_path"]?.jsonPrimitive?.contentOrNull
+                            val genModel = (element["default_generation_settings"] as? JsonObject)
+                                ?.get("model")?.jsonPrimitive?.contentOrNull
+                            val propsId = alias ?: path?.substringAfterLast('/')?.substringAfterLast('\\') ?: genModel
+                            if (!propsId.isNullOrBlank()) {
+                                addModel(propsId, alias ?: propsId)
+                            }
+                            // Objet modèle unique
+                            if (out.isEmpty()) {
+                                val singleId = element["id"]?.jsonPrimitive?.contentOrNull
+                                    ?: element["name"]?.jsonPrimitive?.contentOrNull
+                                    ?: element["model"]?.jsonPrimitive?.contentOrNull
+                                val singleName = element["display_name"]?.jsonPrimitive?.contentOrNull
+                                    ?: element["name"]?.jsonPrimitive?.contentOrNull
+                                    ?: singleId
+                                addModel(singleId, singleName)
+                            }
+                        }
+                    }
+                    else -> Unit
+                }
+                out.distinctBy { it.modelId.lowercase() }.sortedBy { it.modelId.lowercase() }
+            }.getOrDefault(emptyList())
+        }
+
+        /**
+         * Parse une saisie d'importation multiple : JSON brut (/v1/models ou /api/tags),
+         * liste séparée par sauts de ligne, virgules ou points-virgules, ou format "id | Nom".
+         */
+        fun parseModelListInput(raw: String): List<DiscoveredModel> {
+            val trimmed = raw.trim().removePrefix("\uFEFF")
+            if (trimmed.isEmpty()) return emptyList()
+            if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
+                val fromJson = parseModelsJson(trimmed)
+                if (fromJson.isNotEmpty()) return fromJson
+            }
+            val result = linkedMapOf<String, DiscoveredModel>()
+            val chunks = trimmed.split('\n', '\r', ',', ';')
+            for (rawChunk in chunks) {
+                var item = rawChunk.trim()
+                if (item.isEmpty() || item.startsWith("#") || item.startsWith("//")) continue
+                item = item.removePrefix("- ").removePrefix("* ").removePrefix("• ").trim()
+                if (item.isEmpty()) continue
+                val (idPart, namePart) = when {
+                    '|' in item -> item.substringBefore('|').trim() to item.substringAfter('|').trim()
+                    '\t' in item -> item.substringBefore('\t').trim() to item.substringAfter('\t').trim()
+                    else -> item to ""
+                }
+                val cleanId = idPart.trim('"', '\'')
+                if (cleanId.isEmpty()) continue
+                val cleanName = namePart.trim('"', '\'').ifBlank { cleanId }
+                result.putIfAbsent(cleanId.lowercase(), DiscoveredModel(modelId = cleanId, displayName = cleanName))
+            }
+            return result.values.toList()
         }
 
         internal fun parseNonStreamingPayload(

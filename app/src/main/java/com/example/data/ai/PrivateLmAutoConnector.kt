@@ -79,8 +79,10 @@ class PrivateLmAutoConnector(
 
             val existingProviders = settingsRepo.getProvidersOnce()
             val existingPrivateLm = existingProviders.firstOrNull { p ->
+                val pHost = UrlUtils.extractHost(p.baseUrl)
+                val pPort = UrlUtils.extractPort(p.baseUrl)
                 p.name.contains("PrivateLM", ignoreCase = true) ||
-                    p.baseUrl.equals("http://$host:$port/v1", ignoreCase = true)
+                    (pHost.equals(host, ignoreCase = true) && (pPort == port || p.baseUrl.equals("http://$host:$port/v1", ignoreCase = true)))
             }
             val effectiveKey = when {
                 apiKeyOverride != null -> apiKeyOverride.trim()

@@ -3,9 +3,12 @@ package com.example.ui.viewmodel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.AppContainer
+import com.example.companion.CompanionCopy
 import com.example.data.ai.ActiveStreamHandle
+import com.example.data.i18n.L10n
 import com.example.data.model.AiActionEntity
 import com.example.data.model.AiActionSlot
+import com.example.data.model.AppLanguage
 import com.example.data.model.BlockEntity
 import com.example.data.model.BlockType
 import com.example.data.model.BlockVersionEntity
@@ -48,7 +51,7 @@ data class BlockEditorUiState(
     val aiRoutingMode: com.example.data.model.AiRoutingMode = com.example.data.model.AiRoutingMode.AUTO_CLOUD_FIRST,
     val prefs: UserPrefs = UserPrefs(),
     val aiStream: AiStreamUiState = AiStreamUiState(),
-    val saveIndicator: String = "Sauvegarde auto prête",
+    val saveIndicator: String = "",
 )
 
 class BlockEditorViewModel(
@@ -62,7 +65,7 @@ class BlockEditorViewModel(
     private val sectionId = MutableStateFlow<String?>(null)
     private val tagsText = MutableStateFlow("")
     private val initialized = MutableStateFlow(false)
-    private val saveIndicator = MutableStateFlow("Sauvegardé")
+    private val saveIndicator = MutableStateFlow("")
     private val aiStream = MutableStateFlow(AiStreamUiState())
 
     private var autoSaveJob: Job? = null
@@ -168,8 +171,10 @@ class BlockEditorViewModel(
     fun onSectionChange(v: String?) { sectionId.value = v; scheduleAutoSave() }
     fun onTagsChange(v: String) { tagsText.value = v; scheduleAutoSave() }
 
+    private fun curLang(): AppLanguage = uiState.value.prefs.appLanguage.resolve()
+
     private fun scheduleAutoSave() {
-        saveIndicator.value = "Modification…"
+        saveIndicator.value = CompanionCopy.t(curLang(), "Modification…", "Editing…", "جارٍ التعديل…")
         autoSaveJob?.cancel()
         autoSaveJob = viewModelScope.launch {
             delay(450L)
@@ -188,8 +193,9 @@ class BlockEditorViewModel(
                 onComplete?.invoke()
                 return@launch
             }
+            val lang = container.prefs.prefsFlow.first().appLanguage.resolve()
             val resolvedTitle = title.value.trim().ifBlank {
-                TokenEstimator.autoTitleFromText(content.value).ifBlank { current.title }
+                TokenEstimator.autoTitleFromText(content.value, lang = lang).ifBlank { current.title }
             }
             val shouldSnapshot = !baselineSnapshotted &&
                 (current.content != content.value || current.title != resolvedTitle)
@@ -204,11 +210,11 @@ class BlockEditorViewModel(
                         tagsCsv = tagsCsv,
                     ),
                     saveVersionSnapshot = shouldSnapshot,
-                    versionReason = "Édition",
+                    versionReason = CompanionCopy.t(lang, "Édition", "Edit", "تعديل"),
                 )
             }
             if (shouldSnapshot) baselineSnapshotted = true
-            saveIndicator.value = "Sauvegardé automatiquement"
+            saveIndicator.value = L10n.strings(lang).editor.saveSuccess
             onComplete?.invoke()
         }
     }
@@ -236,7 +242,7 @@ class BlockEditorViewModel(
             container.plannerRepository.restoreVersion(blockId, version)
             title.value = version.title
             content.value = version.content
-            saveIndicator.value = "Version restaurée"
+            saveIndicator.value = CompanionCopy.t(curLang(), "Version restaurée", "Version restored", "تمت استعادة النسخة")
         }
     }
 
@@ -252,10 +258,16 @@ class BlockEditorViewModel(
     fun runCustomAi(instruction: String) {
         val text = content.value
         if (text.isBlank() || instruction.isBlank()) return
-        lastSystemPrompt = "${instruction.trim()}\nRéponds clairement en français."
+        val lang = curLang()
+        val langDirective = when (lang) {
+            AppLanguage.EN -> "Reply clearly in English."
+            AppLanguage.AR -> "أجب بوضوح باللغة العربية."
+            else -> "Réponds clairement en français."
+        }
+        lastSystemPrompt = "${instruction.trim()}\n$langDirective"
         lastUserPrompt = text
         lastSlot = AiActionSlot.DEFAULT
-        launchAiStream("Instruction rapide", text, emptySet())
+        launchAiStream(CompanionCopy.t(lang, "Instruction rapide", "Quick instruction", "تعليمة سريعة"), text, emptySet())
     }
 
     private fun launchAiStream(label: String, original: String, skip: Set<String>) {
@@ -263,13 +275,14 @@ class BlockEditorViewModel(
         streamJob?.cancel()
         val handle = ActiveStreamHandle()
         activeHandle = handle
+        val lang = curLang()
         val throttleMs = if (uiState.value.prefs.batterySaverMode) 110L else 45L
         aiStream.value = AiStreamUiState(
             isVisible = true,
             title = label,
             originalText = original,
             isStreaming = true,
-            statusLine = "Préparation…",
+            statusLine = CompanionCopy.t(lang, "Préparation…", "Preparing…", "جارٍ التحضير…"),
             targetBlockIds = listOf(blockId),
         )
         streamJob = viewModelScope.launch {
@@ -283,7 +296,12 @@ class BlockEditorViewModel(
                 skipModelIds = skip,
                 onAttemptChanged = { modelLabel, log ->
                     if (activeHandle === handle) {
-                        aiStream.update { it.copy(statusLine = "Appel : $modelLabel…", attemptLog = log) }
+                        aiStream.update {
+                            it.copy(
+                                statusLine = CompanionCopy.t(lang, "Appel : $modelLabel…", "Calling: $modelLabel…", "اتصال: $modelLabel…"),
+                                attemptLog = log,
+                            )
+                        }
                     }
                 },
                 onToken = { chunk ->
@@ -314,7 +332,7 @@ class BlockEditorViewModel(
                     attemptLog = res.attemptLog,
                     isPartialCut = res.isPartialCut,
                     errorFr = res.errorFr,
-                    statusLine = if (res.cancelled) "Arrêté par l'utilisateur" else "",
+                    statusLine = if (res.cancelled) CompanionCopy.t(lang, "Arrêté par l'utilisateur", "Stopped by user", "تم الإيقاف بواسطة المستخدم") else "",
                     fallbackNotice = res.fallbackNotice,
                 )
             }
@@ -325,7 +343,12 @@ class BlockEditorViewModel(
         activeHandle?.cancel()
         streamJob?.cancel()
         streamJob = null
-        aiStream.update { it.copy(isStreaming = false, statusLine = "Arrêté") }
+        aiStream.update {
+            it.copy(
+                isStreaming = false,
+                statusLine = CompanionCopy.t(curLang(), "Arrêté", "Stopped", "متوقف"),
+            )
+        }
     }
 
     fun retryAiStream(skipLast: Boolean) {
@@ -338,14 +361,20 @@ class BlockEditorViewModel(
         val cleaned = newText.trim()
         if (cleaned.isBlank()) return
         viewModelScope.launch {
+            val lang = container.prefs.prefsFlow.first().appLanguage.resolve()
             val current = container.plannerRepository.observeBlock(blockId).first() ?: return@launch
             container.plannerRepository.saveBlockWithVersion(
                 updated = current.copy(content = cleaned),
                 saveVersionSnapshot = true,
-                versionReason = "Avant IA : ${aiStream.value.title}",
+                versionReason = "${CompanionCopy.t(lang, "Avant IA", "Before AI", "قبل الذكاء")} : ${aiStream.value.title}",
             )
             content.value = cleaned
-            saveIndicator.value = "Remplacé (ancienne version conservée)"
+            saveIndicator.value = CompanionCopy.t(
+                lang,
+                "Remplacé (ancienne version conservée)",
+                "Replaced (previous version kept)",
+                "تم الاستبدال (تم حفظ النسخة السابقة)",
+            )
             dismissAiStream()
         }
     }
@@ -354,17 +383,18 @@ class BlockEditorViewModel(
         val cleaned = newText.trim()
         if (cleaned.isBlank()) return
         viewModelScope.launch {
+            val lang = container.prefs.prefsFlow.first().appLanguage.resolve()
             container.plannerRepository.createBlock(
                 projectId = projectId,
                 sectionId = sectionId.value,
                 title = "${aiStream.value.title} — ${title.value}".take(60),
                 content = cleaned,
                 type = BlockType.AI_RESPONSE,
-                tags = listOf("ia"),
+                tags = listOf(CompanionCopy.t(lang, "ia", "ai", "ذكاء")),
                 isCollapsed = false,
             )
             dismissAiStream()
-            onDone("Nouveau bloc créé.")
+            onDone(CompanionCopy.t(lang, "Nouveau bloc créé.", "New block created.", "تم إنشاء بطاقة جديدة."))
         }
     }
 

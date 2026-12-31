@@ -1,6 +1,5 @@
 package com.example.util
 
-import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -10,8 +9,6 @@ import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.net.Uri
 import android.os.Build
-import android.provider.Settings
-import android.text.TextUtils
 import java.net.URI
 import java.util.LinkedHashMap
 
@@ -99,62 +96,6 @@ object AppWindowHelper {
                 else -> host.take(48)
             }
         }.getOrElse { url.take(48) }
-    }
-
-    fun hasOverlayPermission(context: Context): Boolean {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            Settings.canDrawOverlays(context)
-        } else {
-            true
-        }
-    }
-
-    fun openOverlayPermissionSettings(context: Context): Boolean {
-        return runCatching {
-            val intent = Intent(
-                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                Uri.parse("package:${context.packageName}"),
-            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            context.startActivity(intent)
-            true
-        }.onFailure {
-            AppErrorLog.record("AppWindowHelper", "Impossible d'ouvrir le réglage de superposition", it, ErrorSeverity.WARNING)
-        }.getOrDefault(false)
-    }
-
-    fun isAccessibilityServiceEnabled(context: Context): Boolean {
-        return runCatching {
-            val expectedComponentName = ComponentName(context, "com.example.service.MfthAccessibilityService").flattenToString()
-            val expectedShortName = "${context.packageName}/.service.MfthAccessibilityService"
-            val enabledServices = Settings.Secure.getString(
-                context.contentResolver,
-                Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
-            ) ?: return false
-            val colonSplitter = TextUtils.SimpleStringSplitter(':')
-            colonSplitter.setString(enabledServices)
-            while (colonSplitter.hasNext()) {
-                val componentName = colonSplitter.next()
-                if (componentName.equals(expectedComponentName, ignoreCase = true) ||
-                    componentName.equals(expectedShortName, ignoreCase = true) ||
-                    componentName.contains("MfthAccessibilityService", ignoreCase = true)
-                ) {
-                    return true
-                }
-            }
-            false
-        }.getOrDefault(false)
-    }
-
-    fun openAccessibilitySettings(context: Context): Boolean {
-        return runCatching {
-            val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            context.startActivity(intent)
-            true
-        }.onFailure {
-            AppErrorLog.record("AppWindowHelper", "Impossible d'ouvrir les réglages d'accessibilité", it, ErrorSeverity.WARNING)
-        }.getOrDefault(false)
     }
 
     /**

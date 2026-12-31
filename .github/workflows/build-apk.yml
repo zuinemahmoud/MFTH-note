@@ -201,10 +201,12 @@ jobs:
       - name: Préparer gradlew et restaurer le wrapper si absent
         run: |
           set -euo pipefail
-          sed -i 's/\r$//' gradlew
-          chmod +x gradlew
+          if [ -f gradlew ]; then
+            sed -i 's/\r$//' gradlew
+            chmod +x gradlew
+          fi
 
-          if [ ! -s gradle/wrapper/gradle-wrapper.jar ]; then
+          if [ ! -s gradlew ] || [ ! -s gradle/wrapper/gradle-wrapper.jar ]; then
             echo "gradle-wrapper.jar absent du dépôt — téléchargement automatique du wrapper Gradle..."
             GRADLE_VER=$(grep -E '^distributionUrl=' gradle/wrapper/gradle-wrapper.properties 2>/dev/null \
               | sed -E 's/.*gradle-([0-9.]+)-.*/\1/' || true)

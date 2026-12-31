@@ -56,6 +56,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.companion.CompanionCopy
+import com.example.data.i18n.LocalAppLanguage
+import com.example.data.i18n.LocalStrings
+import com.example.data.i18n.label
 import com.example.data.model.AiRoutingMode
 import com.example.data.model.ProjectEntity
 import com.example.ui.theme.MfthThemeTokens
@@ -72,17 +76,11 @@ data class SmartInsight(
     val onClick: (() -> Unit)? = null,
 )
 
-/**
- * Popup intelligent contextuel :
- * analyse instantanément le presse-papiers actuel (hors ligne),
- * propose des diagnostics / raccourcis contextuels, la copie nettoyée
- * et un accès direct aux thèmes et actions rapides.
- */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun SmartPopupSheet(
-    title: String = "Popup intelligent",
-    subtitle: String = "Accès rapides & détection instantanée",
+    title: String? = null,
+    subtitle: String? = null,
     insights: List<SmartInsight> = emptyList(),
     quickProjects: List<ProjectEntity> = emptyList(),
     onOpenProject: ((String) -> Unit)? = null,
@@ -101,6 +99,15 @@ fun SmartPopupSheet(
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
+    val lang = LocalAppLanguage.current
+    val s = LocalStrings.current
+    val resolvedTitle = title ?: s.home.smartPopupTitle
+    val resolvedSubtitle = subtitle ?: CompanionCopy.t(
+        lang,
+        "Accès rapides & détection instantanée",
+        "Quick shortcuts & instant detection",
+        "اختصارات سريعة واكتشاف فوري",
+    )
     var refreshTick by remember { mutableIntStateOf(0) }
     val clipSnapshot = remember(refreshTick) { ClipboardHelper.readClipSnapshot(context) }
     val classified = remember(clipSnapshot?.text, clipSnapshot?.isOsSensitive) {
@@ -125,7 +132,6 @@ fun SmartPopupSheet(
                 .padding(bottom = 26.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            // En-tête intelligent
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -145,9 +151,9 @@ fun SmartPopupSheet(
                     )
                 }
                 Column(modifier = Modifier.weight(1f).padding(start = 4.dp)) {
-                    Text(title, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(resolvedTitle, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(
-                        subtitle,
+                        resolvedSubtitle,
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -162,18 +168,24 @@ fun SmartPopupSheet(
                         },
                         modifier = Modifier.testTag("smart_popup_theme_button"),
                     ) {
-                        Icon(Icons.Outlined.Palette, contentDescription = "Changer de thème", tint = MaterialTheme.colorScheme.primary)
+                        Icon(
+                            Icons.Outlined.Palette,
+                            contentDescription = CompanionCopy.t(lang, "Changer de thème", "Change theme", "تغيير المظهر"),
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
                     }
                 }
                 IconButton(
                     onClick = { refreshTick++ },
                     modifier = Modifier.testTag("smart_popup_refresh_clipboard"),
                 ) {
-                    Icon(Icons.Outlined.Refresh, contentDescription = "Actualiser le presse-papiers")
+                    Icon(
+                        Icons.Outlined.Refresh,
+                        contentDescription = CompanionCopy.t(lang, "Actualiser le presse-papiers", "Refresh clipboard", "تحديث الحافظة"),
+                    )
                 }
             }
 
-            // Barre d'état IA + diagnostic en temps réel
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -188,7 +200,7 @@ fun SmartPopupSheet(
                 )
                 if (aiRoutingMode != null && activeModelCount > 0) {
                     StatusPill(
-                        label = aiRoutingMode.labelFr,
+                        label = aiRoutingMode.label(lang),
                         icon = Icons.Outlined.AutoAwesome,
                         contentColor = MaterialTheme.colorScheme.primary,
                         containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f),
@@ -216,7 +228,6 @@ fun SmartPopupSheet(
                 }
             }
 
-            // Carte d'analyse intelligente du presse-papiers actuel
             if (clipSnapshot != null && classified != null) {
                 val accent = Color(classified.category.colorHex)
                 Surface(
@@ -238,20 +249,33 @@ fun SmartPopupSheet(
                             Icon(
                                 if (classified.isLikelySensitive) Icons.Outlined.Security
                                 else iconForClipboardCategory(classified.category),
-                                contentDescription = classified.category.labelFr,
+                                contentDescription = classified.category.label(lang),
                                 tint = if (classified.isLikelySensitive) statusColors.toVerify.content else accent,
                                 modifier = Modifier.size(18.dp),
                             )
                             Text(
-                                text = if (classified.isLikelySensitive) "Presse-papiers : contenu sensible détecté"
-                                else "Détecté : ${classified.category.labelFr}",
+                                text = if (classified.isLikelySensitive) {
+                                    CompanionCopy.t(
+                                        lang,
+                                        "Presse-papiers : contenu sensible détecté",
+                                        "Clipboard: sensitive content detected",
+                                        "الحافظة: تم رصد محتوى حساس",
+                                    )
+                                } else {
+                                    CompanionCopy.t(
+                                        lang,
+                                        "Détecté : ${classified.category.label(lang)}",
+                                        "Detected: ${classified.category.label(lang)}",
+                                        "تم الاكتشاف: ${classified.category.label(lang)}",
+                                    )
+                                },
                                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                                 color = if (classified.isLikelySensitive) statusColors.toVerify.content else accent,
                                 modifier = Modifier.weight(1f),
                             )
                             if (!classified.isLikelySensitive) {
                                 Text(
-                                    text = "~$clipTokens tok.",
+                                    text = CompanionCopy.t(lang, "~$clipTokens tok.", "~$clipTokens tok.", "~$clipTokens رمز"),
                                     style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFontFamily),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -260,7 +284,12 @@ fun SmartPopupSheet(
 
                         if (classified.isLikelySensitive) {
                             Text(
-                                text = "Par sécurité, l'aperçu est masqué automatiquement (mot de passe ou clé API détecté).",
+                                text = CompanionCopy.t(
+                                    lang,
+                                    "Par sécurité, l'aperçu est masqué automatiquement (mot de passe ou clé API détecté).",
+                                    "Preview is hidden automatically for safety (password or API key detected).",
+                                    "للحماية، تم إخفاء المعاينة تلقائياً (اكتشاف كلمة مرور أو مفتاح API).",
+                                ),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -354,7 +383,7 @@ fun SmartPopupSheet(
                                 ) {
                                     Icon(Icons.Outlined.ContentPaste, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Créer bloc")
+                                    Text(CompanionCopy.t(lang, "Créer bloc", "Create block", "إنشاء بطاقة"))
                                 }
                             }
                             if (!classified.isLikelySensitive && cleanedText != clipSnapshot.text) {
@@ -362,7 +391,7 @@ fun SmartPopupSheet(
                                     onClick = {
                                         ClipboardHelper.copyText(
                                             context = context,
-                                            label = "Texte nettoyé",
+                                            label = CompanionCopy.t(lang, "Texte nettoyé", "Cleaned text", "نص منظّف"),
                                             text = cleanedText,
                                             vibrate = vibrateOnCopy,
                                             playSound = playSoundOnAction,
@@ -373,7 +402,13 @@ fun SmartPopupSheet(
                                 ) {
                                     Icon(Icons.Outlined.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text(if (cleanedFeedback) "Nettoyé !" else "Nettoyer")
+                                    Text(
+                                        if (cleanedFeedback) {
+                                            CompanionCopy.t(lang, "Nettoyé !", "Cleaned!", "تم التنظيف!")
+                                        } else {
+                                            CompanionCopy.t(lang, "Nettoyer", "Clean", "تنظيف")
+                                        },
+                                    )
                                 }
                             }
                             if (onOpenClipboard != null) {
@@ -384,7 +419,7 @@ fun SmartPopupSheet(
                                     },
                                     modifier = Modifier.testTag("smart_popup_open_clipboard"),
                                 ) {
-                                    Text("Historique")
+                                    Text(CompanionCopy.t(lang, "Historique", "History", "السجل"))
                                 }
                             }
                             if (onSplitClipWithAi != null && !classified.isLikelySensitive && clipSnapshot.text.length >= 220) {
@@ -397,7 +432,7 @@ fun SmartPopupSheet(
                                 ) {
                                     Icon(Icons.AutoMirrored.Outlined.CallSplit, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Découper IA")
+                                    Text(CompanionCopy.t(lang, "Découper IA", "AI Split", "تقسيم ذكي"))
                                 }
                             }
                         }
@@ -405,9 +440,8 @@ fun SmartPopupSheet(
                 }
             }
 
-            // Accès direct aux projets (si sur l'accueil)
             if (quickProjects.isNotEmpty() && onOpenProject != null) {
-                Text("Accès direct aux projets", style = MaterialTheme.typography.labelLarge)
+                Text(s.home.smartPopupQuickShortcuts, style = MaterialTheme.typography.labelLarge)
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(quickProjects.take(8), key = { it.id }) { proj ->
                         val pColor = Color(proj.colorHex)
@@ -441,7 +475,6 @@ fun SmartPopupSheet(
                 }
             }
 
-            // Invitation rapide à configurer l'IA si aucun modèle actif
             if (activeModelCount == 0 && onConfigureAi != null) {
                 Surface(
                     shape = RoundedCornerShape(12.dp),
@@ -461,7 +494,12 @@ fun SmartPopupSheet(
                     ) {
                         Icon(Icons.Outlined.Key, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary, modifier = Modifier.size(18.dp))
                         Text(
-                            "Ajoutez un fournisseur IA (OpenAI, Anthropic, Groq, Ollama…) pour activer le découpage et le prompt final IA.",
+                            CompanionCopy.t(
+                                lang,
+                                "Ajoutez un fournisseur IA (OpenAI, Anthropic, Groq, Ollama…) pour activer le découpage et le prompt final IA.",
+                                "Add an AI provider (OpenAI, Anthropic, Groq, Ollama…) to enable AI split and final prompt.",
+                                "أضف مزوّد ذكاء (OpenAI أو Anthropic أو Groq أو Ollama…) لتفعيل التقسيم والأمر النهائي الذكي.",
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onTertiaryContainer,
                             modifier = Modifier.weight(1f),
@@ -473,7 +511,7 @@ fun SmartPopupSheet(
             HorizontalDivider()
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Icon(Icons.Outlined.Lightbulb, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary, modifier = Modifier.size(18.dp))
-                Text("Actions rapides", style = MaterialTheme.typography.labelLarge)
+                Text(s.home.quickActionsTitle, style = MaterialTheme.typography.labelLarge)
             }
 
             actions.chunked(2).forEach { rowItems ->

@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.NoteAdd
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Close
@@ -66,7 +67,15 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.companion.CompanionCopy
 import com.example.data.db.SeedData
+import com.example.data.i18n.LocalAppLanguage
+import com.example.data.i18n.LocalStrings
+import com.example.data.i18n.SeedDataLocalized.localizedContent
+import com.example.data.i18n.SeedDataLocalized.localizedDescription
+import com.example.data.i18n.SeedDataLocalized.localizedName
+import com.example.data.i18n.SeedDataLocalized.localizedTitle
+import com.example.data.i18n.label
 import com.example.data.model.ProjectTemplateEntity
 import com.example.data.model.PromptPreset
 import com.example.data.model.PromptPresetCategory
@@ -91,6 +100,8 @@ fun TemplatesScreen(
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     val json = remember { Json { ignoreUnknownKeys = true } }
+    val lang = LocalAppLanguage.current
+    val s = LocalStrings.current
 
     var activeTab by remember { mutableIntStateOf(0) } // 0 = Modèles de projet, 1 = Bibliothèque de presets
     var query by remember { mutableStateOf("") }
@@ -126,7 +137,10 @@ fun TemplatesScreen(
                 }.isSuccess
             }
             if (ok) triggerFeedback(SoundFeedbackHelper.SoundKind.SUCCESS)
-            snackbarHostState.showSnackbar(if (ok) "Modèles exportés en JSON." else "Erreur d'écriture.")
+            snackbarHostState.showSnackbar(
+                if (ok) CompanionCopy.t(lang, "Modèles exportés en JSON.", "Templates exported as JSON.", "تم تصدير القوالب بصيغة JSON.")
+                else CompanionCopy.t(lang, "Erreur d'écriture.", "Write error.", "خطأ في الكتابة.")
+            )
         }
     }
 
@@ -146,7 +160,7 @@ fun TemplatesScreen(
                     scope.launch { snackbarHostState.showSnackbar(msg) }
                 }
             } else {
-                snackbarHostState.showSnackbar("Fichier illisible.")
+                snackbarHostState.showSnackbar(CompanionCopy.t(lang, "Fichier illisible.", "Unreadable file.", "ملف غير قابل للقراءة."))
             }
         }
     }
@@ -163,7 +177,10 @@ fun TemplatesScreen(
                 }.isSuccess
             }
             if (ok) triggerFeedback(SoundFeedbackHelper.SoundKind.SUCCESS)
-            snackbarHostState.showSnackbar(if (ok) "Bibliothèque de presets exportée." else "Erreur d'écriture.")
+            snackbarHostState.showSnackbar(
+                if (ok) CompanionCopy.t(lang, "Bibliothèque de presets exportée.", "Preset library exported.", "تم تصدير مكتبة الأوامر الجاهزة.")
+                else CompanionCopy.t(lang, "Erreur d'écriture.", "Write error.", "خطأ في الكتابة.")
+            )
         }
     }
 
@@ -183,17 +200,21 @@ fun TemplatesScreen(
                     scope.launch { snackbarHostState.showSnackbar(msg) }
                 }
             } else {
-                snackbarHostState.showSnackbar("Fichier illisible.")
+                snackbarHostState.showSnackbar(CompanionCopy.t(lang, "Fichier illisible.", "Unreadable file.", "ملف غير قابل للقراءة."))
             }
         }
     }
 
-    val filteredTemplates = remember(state.templates, query, onlyFavorites, state.prefs.favoriteTemplateIds) {
+    val filteredTemplates = remember(state.templates, query, onlyFavorites, state.prefs.favoriteTemplateIds, lang) {
         val q = query.trim().lowercase()
         val favs = state.prefs.favoriteTemplateIds
         state.templates
             .filter { tpl ->
-                val matchQ = q.isEmpty() || tpl.name.lowercase().contains(q) || tpl.description.lowercase().contains(q)
+                val locName = tpl.localizedName(lang).lowercase()
+                val locDesc = tpl.localizedDescription(lang).lowercase()
+                val matchQ = q.isEmpty() ||
+                    locName.contains(q) || locDesc.contains(q) ||
+                    tpl.name.lowercase().contains(q) || tpl.description.lowercase().contains(q)
                 val matchFav = !onlyFavorites || tpl.id in favs
                 matchQ && matchFav
             }
@@ -203,12 +224,16 @@ fun TemplatesScreen(
     val allPresets = remember(state.prefs.userPromptPresets) {
         SeedData.defaultPromptPresets + state.prefs.userPromptPresets
     }
-    val filteredPresets = remember(allPresets, query, onlyFavorites, selectedCategory, state.prefs.favoritePromptPresetIds) {
+    val filteredPresets = remember(allPresets, query, onlyFavorites, selectedCategory, state.prefs.favoritePromptPresetIds, lang) {
         val q = query.trim().lowercase()
         val favs = state.prefs.favoritePromptPresetIds
         allPresets
             .filter { pre ->
+                val locTitle = pre.localizedTitle(lang).lowercase()
+                val locDesc = pre.localizedDescription(lang).lowercase()
+                val locContent = pre.localizedContent(lang).lowercase()
                 val matchQ = q.isEmpty() ||
+                    locTitle.contains(q) || locDesc.contains(q) || locContent.contains(q) ||
                     pre.title.lowercase().contains(q) ||
                     pre.description.lowercase().contains(q) ||
                     pre.content.lowercase().contains(q)
@@ -225,13 +250,13 @@ fun TemplatesScreen(
             TopAppBar(
                 navigationIcon = {
                     IconButton(onClick = onBack, modifier = Modifier.testTag("templates_back_button")) {
-                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Retour")
+                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = s.common.back)
                     }
                 },
                 title = {
                     Text(
-                        if (activeTab == 0) "Modèles (${filteredTemplates.size})"
-                        else "Bibliothèque (${filteredPresets.size})"
+                        if (activeTab == 0) "${s.providers.templatesTitle} (${filteredTemplates.size})"
+                        else "${s.providers.presetsTitle} (${filteredPresets.size})"
                     )
                 },
                 actions = {
@@ -240,7 +265,7 @@ fun TemplatesScreen(
                             onClick = { exportTemplatesLauncher.launch("mfth-modeles.json") },
                             modifier = Modifier.testTag("templates_export_button"),
                         ) {
-                            Icon(Icons.Outlined.Download, contentDescription = "Exporter modèles JSON")
+                            Icon(Icons.Outlined.Download, contentDescription = s.common.exportLabel)
                         }
                         IconButton(
                             onClick = {
@@ -249,14 +274,14 @@ fun TemplatesScreen(
                             },
                             modifier = Modifier.testTag("templates_import_button"),
                         ) {
-                            Icon(Icons.Outlined.Upload, contentDescription = "Importer modèles JSON")
+                            Icon(Icons.Outlined.Upload, contentDescription = s.common.importLabel)
                         }
                     } else {
                         IconButton(
                             onClick = { exportPresetsLauncher.launch("mfth-presets.json") },
                             modifier = Modifier.testTag("presets_export_button"),
                         ) {
-                            Icon(Icons.Outlined.Download, contentDescription = "Exporter presets")
+                            Icon(Icons.Outlined.Download, contentDescription = s.common.exportLabel)
                         }
                         IconButton(
                             onClick = {
@@ -265,7 +290,7 @@ fun TemplatesScreen(
                             },
                             modifier = Modifier.testTag("presets_import_button"),
                         ) {
-                            Icon(Icons.Outlined.Upload, contentDescription = "Importer presets")
+                            Icon(Icons.Outlined.Upload, contentDescription = s.common.importLabel)
                         }
                     }
                     IconButton(
@@ -275,7 +300,7 @@ fun TemplatesScreen(
                         },
                         modifier = Modifier.testTag("templates_add_button"),
                     ) {
-                        Icon(Icons.Outlined.Add, contentDescription = "Ajouter")
+                        Icon(Icons.Outlined.Add, contentDescription = s.common.add)
                     }
                 },
             )
@@ -290,12 +315,12 @@ fun TemplatesScreen(
                 Tab(
                     selected = activeTab == 0,
                     onClick = { activeTab = 0 },
-                    text = { Text("Modèles (${state.templates.size})") },
+                    text = { Text("${s.providers.templatesTitle} (${state.templates.size})") },
                 )
                 Tab(
                     selected = activeTab == 1,
                     onClick = { activeTab = 1 },
-                    text = { Text("Presets (${allPresets.size})") },
+                    text = { Text("${s.providers.presetsTitle} (${allPresets.size})") },
                 )
             }
 
@@ -308,12 +333,17 @@ fun TemplatesScreen(
                 OutlinedTextField(
                     value = query,
                     onValueChange = { query = it },
-                    placeholder = { Text(if (activeTab == 0) "Rechercher un modèle…" else "Rechercher un preset ou prompt…") },
+                    placeholder = {
+                        Text(
+                            if (activeTab == 0) CompanionCopy.t(lang, "Rechercher un modèle…", "Search a template…", "ابحث عن قالب…")
+                            else CompanionCopy.t(lang, "Rechercher un preset ou prompt…", "Search a preset or prompt…", "ابحث عن قالب أمر…")
+                        )
+                    },
                     leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
                     trailingIcon = {
                         if (query.isNotEmpty()) {
                             IconButton(onClick = { query = "" }) {
-                                Icon(Icons.Outlined.Close, contentDescription = "Effacer")
+                                Icon(Icons.Outlined.Close, contentDescription = s.common.clear)
                             }
                         }
                     },
@@ -334,7 +364,7 @@ fun TemplatesScreen(
                                     modifier = Modifier.size(16.dp),
                                 )
                             },
-                            label = { Text("Favoris") },
+                            label = { Text(s.common.favorites) },
                         )
                     }
                     if (activeTab == 1) {
@@ -342,14 +372,14 @@ fun TemplatesScreen(
                             FilterChip(
                                 selected = selectedCategory == null,
                                 onClick = { selectedCategory = null },
-                                label = { Text("Toutes") },
+                                label = { Text(s.common.all) },
                             )
                         }
                         items(PromptPresetCategory.entries) { cat ->
                             FilterChip(
                                 selected = selectedCategory == cat,
                                 onClick = { selectedCategory = if (selectedCategory == cat) null else cat },
-                                label = { Text(cat.labelFr) },
+                                label = { Text(cat.label(lang)) },
                             )
                         }
                     }
@@ -380,9 +410,10 @@ fun TemplatesScreen(
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                        Text(tpl.name, style = MaterialTheme.typography.titleSmall)
-                                        if (tpl.description.isNotBlank()) {
-                                            Text(tpl.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Text(tpl.localizedName(lang), style = MaterialTheme.typography.titleSmall)
+                                        val locDesc = tpl.localizedDescription(lang)
+                                        if (locDesc.isNotBlank()) {
+                                            Text(locDesc, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                         }
                                         Text(
                                             text = sections.joinToString(" · ") { it.name },
@@ -396,7 +427,7 @@ fun TemplatesScreen(
                                     }) {
                                         Icon(
                                             if (isFav) Icons.Filled.Star else Icons.Outlined.StarOutline,
-                                            contentDescription = if (isFav) "Retirer des favoris" else "Ajouter aux favoris",
+                                            contentDescription = s.common.favorite,
                                             tint = if (isFav) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
                                     }
@@ -404,14 +435,14 @@ fun TemplatesScreen(
                                         triggerFeedback(SoundFeedbackHelper.SoundKind.SUCCESS)
                                         viewModel.duplicateTemplate(tpl)
                                     }) {
-                                        Icon(Icons.Outlined.ContentCopy, contentDescription = "Dupliquer en modèle perso")
+                                        Icon(Icons.Outlined.ContentCopy, contentDescription = s.common.duplicate)
                                     }
                                     IconButton(onClick = { editingTpl = tpl }) {
-                                        Icon(Icons.Outlined.Edit, contentDescription = "Modifier")
+                                        Icon(Icons.Outlined.Edit, contentDescription = s.common.edit)
                                     }
                                     if (!tpl.isBuiltIn) {
                                         IconButton(onClick = { pendingDeleteTpl = tpl }) {
-                                            Icon(Icons.Outlined.DeleteOutline, contentDescription = "Supprimer", tint = MaterialTheme.colorScheme.error)
+                                            Icon(Icons.Outlined.DeleteOutline, contentDescription = s.common.delete, tint = MaterialTheme.colorScheme.error)
                                         }
                                     }
                                 }
@@ -420,6 +451,9 @@ fun TemplatesScreen(
                     } else {
                         items(filteredPresets, key = { it.id }) { preset ->
                             val isFav = preset.id in state.prefs.favoritePromptPresetIds
+                            val displayTitle = preset.localizedTitle(lang)
+                            val displayDesc = preset.localizedDescription(lang)
+                            val displayContent = preset.localizedContent(lang)
                             Surface(
                                 shape = RoundedCornerShape(14.dp),
                                 color = MaterialTheme.colorScheme.surface,
@@ -432,12 +466,12 @@ fun TemplatesScreen(
                                     .clickable {
                                         ClipboardHelper.copyText(
                                             context = context,
-                                            label = preset.title,
-                                            text = preset.content,
+                                            label = displayTitle,
+                                            text = displayContent,
                                             vibrate = state.prefs.vibrateOnCopy,
                                             playSound = state.prefs.soundFeedbackEnabled,
                                         )
-                                        scope.launch { snackbarHostState.showSnackbar("Preset « ${preset.title} » copié.") }
+                                        scope.launch { snackbarHostState.showSnackbar(s.common.copiedToast) }
                                     },
                             ) {
                                 Column(
@@ -446,9 +480,9 @@ fun TemplatesScreen(
                                 ) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Column(modifier = Modifier.weight(1f)) {
-                                            Text(preset.title, style = MaterialTheme.typography.titleSmall)
+                                            Text(displayTitle, style = MaterialTheme.typography.titleSmall)
                                             Text(
-                                                text = "${preset.category.labelFr} · ${if (preset.isBuiltIn) "Intégré" else "Perso"}",
+                                                text = "${preset.category.label(lang)} · ${if (preset.isBuiltIn) CompanionCopy.t(lang, "Intégré", "Built-in", "مدمج") else s.common.custom}",
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = MaterialTheme.colorScheme.primary,
                                             )
@@ -459,48 +493,64 @@ fun TemplatesScreen(
                                         }) {
                                             Icon(
                                                 if (isFav) Icons.Filled.Star else Icons.Outlined.StarOutline,
-                                                contentDescription = if (isFav) "Retirer des favoris" else "Favori",
+                                                contentDescription = s.common.favorite,
                                                 tint = if (isFav) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                        IconButton(onClick = {
+                                            viewModel.sendPresetToActiveProject(displayTitle, displayContent) { ok, msg ->
+                                                if (ok) triggerFeedback(SoundFeedbackHelper.SoundKind.SUCCESS)
+                                                scope.launch { snackbarHostState.showSnackbar(msg) }
+                                            }
+                                        }) {
+                                            Icon(
+                                                Icons.AutoMirrored.Outlined.NoteAdd,
+                                                contentDescription = CompanionCopy.t(lang, "Envoyer au projet actif", "Send to active project", "إرسال إلى المشروع النشط"),
+                                                tint = MaterialTheme.colorScheme.secondary,
                                             )
                                         }
                                         IconButton(onClick = {
                                             ClipboardHelper.copyText(
                                                 context = context,
-                                                label = preset.title,
-                                                text = preset.content,
+                                                label = displayTitle,
+                                                text = displayContent,
                                                 vibrate = state.prefs.vibrateOnCopy,
                                                 playSound = state.prefs.soundFeedbackEnabled,
                                             )
-                                            scope.launch { snackbarHostState.showSnackbar("Preset copié.") }
+                                            scope.launch { snackbarHostState.showSnackbar(s.common.copiedToast) }
                                         }) {
-                                            Icon(Icons.Outlined.ContentCopy, contentDescription = "Copier le preset")
+                                            Icon(Icons.Outlined.ContentCopy, contentDescription = s.common.copy)
                                         }
                                         IconButton(onClick = {
                                             if (preset.isBuiltIn) {
                                                 triggerFeedback(SoundFeedbackHelper.SoundKind.SUCCESS)
-                                                viewModel.duplicatePromptPreset(preset)
-                                                scope.launch { snackbarHostState.showSnackbar("Preset dupliqué en copie modifiable.") }
+                                                viewModel.duplicatePromptPreset(preset.copy(title = displayTitle, description = displayDesc, content = displayContent))
+                                                scope.launch {
+                                                    snackbarHostState.showSnackbar(
+                                                        CompanionCopy.t(lang, "Preset dupliqué en copie modifiable.", "Preset duplicated as editable copy.", "تم نسخ القالب إلى نسخة قابلة للتعديل.")
+                                                    )
+                                                }
                                             } else {
                                                 editingPreset = preset
                                             }
                                         }) {
-                                            Icon(Icons.Outlined.Edit, contentDescription = "Modifier ou dupliquer")
+                                            Icon(Icons.Outlined.Edit, contentDescription = s.common.edit)
                                         }
                                         if (!preset.isBuiltIn) {
                                             IconButton(onClick = { pendingDeletePreset = preset }) {
-                                                Icon(Icons.Outlined.DeleteOutline, contentDescription = "Supprimer", tint = MaterialTheme.colorScheme.error)
+                                                Icon(Icons.Outlined.DeleteOutline, contentDescription = s.common.delete, tint = MaterialTheme.colorScheme.error)
                                             }
                                         }
                                     }
-                                    if (preset.description.isNotBlank()) {
+                                    if (displayDesc.isNotBlank()) {
                                         Text(
-                                            preset.description,
+                                            displayDesc,
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
                                     }
                                     Text(
-                                        preset.content,
+                                        displayContent,
                                         style = MaterialTheme.typography.bodySmall,
                                         maxLines = 2,
                                         overflow = TextOverflow.Ellipsis,
@@ -516,8 +566,14 @@ fun TemplatesScreen(
 
     if (showCreateTpl || editingTpl != null) {
         val current = editingTpl
-        val initialSections = remember(current?.id, current?.sectionsJson) {
-            if (current == null) "Boîte de réception\nIdées\nÀ faire\nPrompts finaux"
+        val defaultSections = CompanionCopy.t(
+            lang,
+            "Boîte de réception\nIdées\nÀ faire\nPrompts finaux",
+            "Inbox\nIdeas\nTo do\nFinal prompts",
+            "صندوق الوارد\nالأفكار\nالمهام\nالأوامر النهائية",
+        )
+        val initialSections = remember(current?.id, current?.sectionsJson, lang) {
+            if (current == null) defaultSections
             else runCatching { json.decodeFromString<List<TemplateSectionDef>>(current.sectionsJson) }
                 .getOrDefault(emptyList())
                 .joinToString("\n") { it.name }
@@ -528,18 +584,30 @@ fun TemplatesScreen(
 
         AlertDialog(
             onDismissRequest = { editingTpl = null; showCreateTpl = false },
-            title = { Text(if (current == null) "Nouveau modèle" else "Modifier le modèle") },
+            title = { Text(if (current == null) s.providers.newTemplateBtn else s.common.edit) },
             text = {
                 Column(
                     modifier = Modifier.verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Nom") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(value = desc, onValueChange = { desc = it }, label = { Text("Description") }, maxLines = 2, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(
+                        value = name,
+                        onValueChange = { name = it },
+                        label = { Text(CompanionCopy.t(lang, "Nom", "Name", "الاسم")) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = desc,
+                        onValueChange = { desc = it },
+                        label = { Text(CompanionCopy.t(lang, "Description", "Description", "الوصف")) },
+                        maxLines = 2,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                     OutlinedTextField(
                         value = sectionsText,
                         onValueChange = { sectionsText = it },
-                        label = { Text("Rubriques (une par ligne)") },
+                        label = { Text(CompanionCopy.t(lang, "Rubriques (une par ligne)", "Sections (one per line)", "الأقسام (قسم في كل سطر)")) },
                         minLines = 4,
                         maxLines = 8,
                         modifier = Modifier.fillMaxWidth(),
@@ -559,9 +627,9 @@ fun TemplatesScreen(
                         showCreateTpl = false
                     },
                     enabled = name.isNotBlank(),
-                ) { Text("Enregistrer") }
+                ) { Text(s.common.save) }
             },
-            dismissButton = { TextButton(onClick = { editingTpl = null; showCreateTpl = false }) { Text("Annuler") } },
+            dismissButton = { TextButton(onClick = { editingTpl = null; showCreateTpl = false }) { Text(s.common.cancel) } },
         )
     }
 
@@ -574,28 +642,40 @@ fun TemplatesScreen(
 
         AlertDialog(
             onDismissRequest = { editingPreset = null; showCreatePreset = false },
-            title = { Text(if (current == null) "Nouveau preset" else "Modifier le preset") },
+            title = { Text(if (current == null) s.providers.newPresetBtn else s.common.edit) },
             text = {
                 Column(
                     modifier = Modifier.verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Nom du preset") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(value = desc, onValueChange = { desc = it }, label = { Text("Courte description") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    Text("Catégorie", style = MaterialTheme.typography.labelLarge)
+                    OutlinedTextField(
+                        value = title,
+                        onValueChange = { title = it },
+                        label = { Text(CompanionCopy.t(lang, "Nom du preset", "Preset name", "اسم القالب")) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = desc,
+                        onValueChange = { desc = it },
+                        label = { Text(CompanionCopy.t(lang, "Courte description", "Short description", "وصف قصير")) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Text(s.clipboard.categoryLabel, style = MaterialTheme.typography.labelLarge)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         PromptPresetCategory.entries.forEach { cat ->
                             FilterChip(
                                 selected = category == cat,
                                 onClick = { category = cat },
-                                label = { Text(cat.labelFr) },
+                                label = { Text(cat.label(lang)) },
                             )
                         }
                     }
                     OutlinedTextField(
                         value = content,
                         onValueChange = { content = it },
-                        label = { Text("Contenu du prompt / modèle") },
+                        label = { Text(CompanionCopy.t(lang, "Contenu du prompt / modèle", "Prompt / template content", "محتوى الأمر / القالب")) },
                         minLines = 5,
                         maxLines = 10,
                         modifier = Modifier.fillMaxWidth(),
@@ -610,16 +690,16 @@ fun TemplatesScreen(
                         showCreatePreset = false
                     },
                     enabled = title.isNotBlank() && content.isNotBlank(),
-                ) { Text("Enregistrer") }
+                ) { Text(s.common.save) }
             },
-            dismissButton = { TextButton(onClick = { editingPreset = null; showCreatePreset = false }) { Text("Annuler") } },
+            dismissButton = { TextButton(onClick = { editingPreset = null; showCreatePreset = false }) { Text(s.common.cancel) } },
         )
     }
 
     if (showImportPresetsDialog) {
         AlertDialog(
             onDismissRequest = { showImportPresetsDialog = false },
-            title = { Text("Importer des presets (JSON)") },
+            title = { Text("${s.common.importLabel} (${s.providers.presetsTitle} JSON)") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = {
@@ -628,12 +708,12 @@ fun TemplatesScreen(
                     }) {
                         Icon(Icons.Outlined.Upload, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Choisir un fichier .json")
+                        Text(CompanionCopy.t(lang, "Choisir un fichier .json", "Choose a .json file", "اختر ملف .json"))
                     }
                     OutlinedTextField(
                         value = importPresetsInput,
                         onValueChange = { importPresetsInput = it },
-                        label = { Text("Ou coller le JSON ici") },
+                        label = { Text(CompanionCopy.t(lang, "Ou coller le JSON ici", "Or paste JSON here", "أو الصق JSON هنا")) },
                         minLines = 4,
                         maxLines = 8,
                         modifier = Modifier.fillMaxWidth(),
@@ -649,16 +729,16 @@ fun TemplatesScreen(
                         }
                     },
                     enabled = importPresetsInput.isNotBlank(),
-                ) { Text("Fusionner") }
+                ) { Text(s.settings.importMergeLabel) }
             },
-            dismissButton = { TextButton(onClick = { showImportPresetsDialog = false }) { Text("Annuler") } },
+            dismissButton = { TextButton(onClick = { showImportPresetsDialog = false }) { Text(s.common.cancel) } },
         )
     }
 
     if (showImportTemplatesDialog) {
         AlertDialog(
             onDismissRequest = { showImportTemplatesDialog = false },
-            title = { Text("Importer des modèles (JSON)") },
+            title = { Text("${s.common.importLabel} (${s.providers.templatesTitle} JSON)") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = {
@@ -667,12 +747,12 @@ fun TemplatesScreen(
                     }) {
                         Icon(Icons.Outlined.Upload, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Choisir un fichier .json")
+                        Text(CompanionCopy.t(lang, "Choisir un fichier .json", "Choose a .json file", "اختر ملف .json"))
                     }
                     OutlinedTextField(
                         value = importTemplatesInput,
                         onValueChange = { importTemplatesInput = it },
-                        label = { Text("Ou coller le JSON ici") },
+                        label = { Text(CompanionCopy.t(lang, "Ou coller le JSON ici", "Or paste JSON here", "أو الصق JSON هنا")) },
                         minLines = 4,
                         maxLines = 8,
                         modifier = Modifier.fillMaxWidth(),
@@ -689,17 +769,22 @@ fun TemplatesScreen(
                         }
                     },
                     enabled = importTemplatesInput.isNotBlank(),
-                ) { Text("Fusionner") }
+                ) { Text(s.settings.importMergeLabel) }
             },
-            dismissButton = { TextButton(onClick = { showImportTemplatesDialog = false }) { Text("Annuler") } },
+            dismissButton = { TextButton(onClick = { showImportTemplatesDialog = false }) { Text(s.common.cancel) } },
         )
     }
 
     pendingDeleteTpl?.let { tpl ->
         ConfirmDangerDialog(
-            title = "Supprimer ce modèle ?",
-            message = "Le modèle « ${tpl.name} » sera supprimé. Les projets déjà créés avec ne seront pas affectés.",
-            confirmLabel = "Supprimer",
+            title = CompanionCopy.t(lang, "Supprimer ce modèle ?", "Delete this template?", "حذف هذا القالب؟"),
+            message = CompanionCopy.t(
+                lang,
+                "Le modèle « ${tpl.name} » sera supprimé. Les projets déjà créés avec ne seront pas affectés.",
+                "Template \"${tpl.name}\" will be deleted. Existing projects using it will not be affected.",
+                "سيُحذف القالب « ${tpl.name} ». المشاريع الحالية لن تتأثر.",
+            ),
+            confirmLabel = s.common.delete,
             onConfirm = {
                 viewModel.deleteTemplate(tpl.id)
                 pendingDeleteTpl = null
@@ -710,9 +795,14 @@ fun TemplatesScreen(
 
     pendingDeletePreset?.let { pre ->
         ConfirmDangerDialog(
-            title = "Supprimer ce preset ?",
-            message = "Le preset « ${pre.title} » sera supprimé.",
-            confirmLabel = "Supprimer",
+            title = CompanionCopy.t(lang, "Supprimer ce preset ?", "Delete this preset?", "حذف قالب الأمر هذا؟"),
+            message = CompanionCopy.t(
+                lang,
+                "Le preset « ${pre.title} » sera supprimé.",
+                "Preset \"${pre.title}\" will be deleted.",
+                "سيُحذف القالب « ${pre.title} ».",
+            ),
+            confirmLabel = s.common.delete,
             onConfirm = {
                 viewModel.deletePromptPreset(pre.id)
                 pendingDeletePreset = null

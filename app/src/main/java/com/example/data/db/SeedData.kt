@@ -320,6 +320,44 @@ object SeedData {
                     )
                 ),
             ),
+            ProjectTemplateEntity(
+                id = "tpl_marketing_campaign",
+                name = "Campagne & marketing",
+                description = "Cible, message clé, canaux, calendrier, budget et suivi des conversions.",
+                iconKey = "edit",
+                colorHex = 0xFFB85D19L,
+                isBuiltIn = true,
+                sortOrder = 16,
+                sectionsJson = json.encodeToString(
+                    listOf(
+                        TemplateSectionDef("Objectif & audience", 0xFFB85D19L),
+                        TemplateSectionDef("Angle & message clé", 0xFF2B3A67L),
+                        TemplateSectionDef("Canaux & formats", 0xFF0E7C7BL),
+                        TemplateSectionDef("Calendrier & budget", 0xFF6B4C9AL),
+                        TemplateSectionDef("KPI & résultats", 0xFF1E7E4AL),
+                        TemplateSectionDef("Prompts finaux", 0xFF1565C0L, isFinalPrompts = true),
+                    )
+                ),
+            ),
+            ProjectTemplateEntity(
+                id = "tpl_architecture_adr",
+                name = "Architecture & ADR",
+                description = "Contexte technique, options comparées, décision retenue, impacts et rollback.",
+                iconKey = "auto_awesome",
+                colorHex = 0xFF1D4ED8L,
+                isBuiltIn = true,
+                sortOrder = 17,
+                sectionsJson = json.encodeToString(
+                    listOf(
+                        TemplateSectionDef("Contexte & contraintes", 0xFF1D4ED8L),
+                        TemplateSectionDef("Options envisagées", 0xFF0E7C7BL),
+                        TemplateSectionDef("Décision retenue", 0xFF1E7E4AL),
+                        TemplateSectionDef("Impacts & risques", 0xFFC62828L),
+                        TemplateSectionDef("Plan de migration", 0xFFC96A1BL),
+                        TemplateSectionDef("Prompts finaux", 0xFF5E3F8CL, isFinalPrompts = true),
+                    )
+                ),
+            ),
         )
     }
 
@@ -522,6 +560,42 @@ object SeedData {
             preferredSlot = AiActionSlot.DEFAULT.key,
             sortOrder = 21,
         ),
+        AiActionEntity(
+            id = "act_security_check",
+            name = "Audit sécurité",
+            instruction = "Vérifie ce texte ou ce code : clés ou secrets exposés, permissions excessives, injections, validation manquante et risques de fuite. Classe par gravité en français.",
+            iconKey = "fact_check",
+            isBuiltIn = true,
+            preferredSlot = AiActionSlot.FINAL_PROMPT.key,
+            sortOrder = 22,
+        ),
+        AiActionEntity(
+            id = "act_extract_json",
+            name = "Extraire en JSON",
+            instruction = "Extrais les données structurées de ce texte et retourne UNIQUEMENT un JSON valide (clés en snake_case, sans commentaire autour).",
+            iconKey = "terminal",
+            isBuiltIn = true,
+            preferredSlot = AiActionSlot.FAST.key,
+            sortOrder = 23,
+        ),
+        AiActionEntity(
+            id = "act_pros_cons",
+            name = "Pour & contre",
+            instruction = "Présente les avantages, les inconvénients, les angles morts et une recommandation nuancée en français à partir de ce texte.",
+            iconKey = "fact_check",
+            isBuiltIn = true,
+            preferredSlot = AiActionSlot.FAST.key,
+            sortOrder = 24,
+        ),
+        AiActionEntity(
+            id = "act_test_cases",
+            name = "Cas de tests",
+            instruction = "Génère une liste structurée de cas de tests (nominal, limites, erreurs, régression) directement vérifiables pour ce besoin en français.",
+            iconKey = "checklist",
+            isBuiltIn = true,
+            preferredSlot = AiActionSlot.DEFAULT.key,
+            sortOrder = 25,
+        ),
     )
 
     val defaultPromptPresets: List<PromptPreset> = listOf(
@@ -692,6 +766,46 @@ object SeedData {
             category = PromptPresetCategory.PLANNING,
             isBuiltIn = true,
             content = "Rédige un plan de migration étape par étape pour le projet ci-dessous :\n1. Prérequis et compatibilité ascendante\n2. Étapes de remplacement progressif (sans tout casser)\n3. Stratégie de validation et tests\n4. Plan de repli (rollback) en cas d'imprévu.",
+        ),
+        PromptPreset(
+            id = "pre_adr_decision",
+            title = "Fiche de décision (ADR)",
+            description = "Documente un choix technique ou produit : contexte, options, arbitrage et impacts.",
+            category = PromptPresetCategory.PLANNING,
+            isBuiltIn = true,
+            content = "Rédige une fiche ADR concise :\n- Statut & contexte\n- Options évaluées (avantages / limites)\n- Décision retenue et justification\n- Conséquences, risques et critère de réévaluation.",
+        ),
+        PromptPreset(
+            id = "pre_performance_audit",
+            title = "Audit performance & fluidité",
+            description = "Identifie lenteurs, allocations excessives, recompositions et consommation batterie.",
+            category = PromptPresetCategory.CODING,
+            isBuiltIn = true,
+            content = "Analyse ce code ou ce flux mobile du point de vue performance :\n1. Blocages du thread principal (I/O, parsing, calculs)\n2. Recompositions UI inutiles ou listes mal optimisées\n3. Consommation mémoire et batterie\n4. 3 optimisations concrètes à fort impact et faible risque.",
+        ),
+        PromptPreset(
+            id = "pre_ar_fr_editorial",
+            title = "Adaptation éditoriale FR ↔ AR",
+            description = "Adapte un texte entre français et arabe naturel (ton, RTL, clarté culturelle).",
+            category = PromptPresetCategory.TRANSLATION,
+            isBuiltIn = true,
+            content = "Adapte le texte ci-dessous entre le français et l'arabe moderne clair (sans traduction mot à mot rigide) :\n- Préserve le sens exact, le ton et la lisibilité\n- Adapte la ponctuation et la structure RTL si la cible est l'arabe\n- Conserve intacts les nombres, codes et variables.",
+        ),
+        PromptPreset(
+            id = "pre_incident_postmortem",
+            title = "Post-mortem d'incident",
+            description = "Analyse la cause racine d'un incident sans blâme et définit les garde-fous durables.",
+            category = PromptPresetCategory.ANALYSIS,
+            isBuiltIn = true,
+            content = "Produis un post-mortem structuré à partir de ces notes :\n- Résumé & impact utilisateur\n- Chronologie des faits\n- Cause racine (5 Pourquoi)\n- Correctifs immédiats et garde-fous préventifs (owner + échéance).",
+        ),
+        PromptPreset(
+            id = "pre_onboarding_guide",
+            title = "Guide de prise en main",
+            description = "Transforme une app ou un processus en parcours de démarrage rapide en 5 étapes.",
+            category = PromptPresetCategory.WRITING,
+            isBuiltIn = true,
+            content = "Rédige un guide de prise en main ultra-clair pour un nouveau venu :\n- Ce que permet l'outil en 1 phrase\n- 5 étapes concrètes pour réussir sa première action\n- 3 astuces gain de temps\n- Erreur fréquente à éviter.",
         ),
     )
 }

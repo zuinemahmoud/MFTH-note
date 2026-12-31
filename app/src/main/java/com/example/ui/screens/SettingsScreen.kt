@@ -19,10 +19,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -43,8 +40,6 @@ import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Upload
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -79,19 +74,19 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.companion.CompanionCopy
 import com.example.companion.CompanionPersonality
+import com.example.data.i18n.LocalAppLanguage
+import com.example.data.i18n.LocalStrings
+import com.example.data.i18n.displayLabel
+import com.example.data.i18n.label
+import com.example.data.i18n.subtitle
+import com.example.data.model.AppLanguage
 import com.example.data.model.TextScaleOption
 import com.example.data.model.ThemeMode
 import com.example.data.model.ThemePalette
-import android.Manifest
-import android.content.pm.PackageManager
-import android.os.Build
-import androidx.core.content.ContextCompat
-import com.example.service.OverlayFloatingService
 import com.example.ui.viewmodel.SettingsViewModel
-import com.example.util.AppWindowHelper
 import com.example.util.ClipboardHelper
-import com.example.util.LaunchableAppInfo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -115,26 +110,14 @@ fun SettingsScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val lang = LocalAppLanguage.current
+    val s = LocalStrings.current
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     var showImportDialog by remember { mutableStateOf(false) }
     var showCustomizeQuickBar by remember { mutableStateOf(false) }
-    var showHiddenAppsDialog by remember { mutableStateOf(false) }
     var pendingImportText by remember { mutableStateOf("") }
-    val overlayRunning by OverlayFloatingService.isRunning.collectAsStateWithLifecycle()
 
-    val notifPermLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission(),
-    ) { _ ->
-        if (AppWindowHelper.hasOverlayPermission(context)) {
-            viewModel.setSystemOverlayEnabled(true)
-            OverlayFloatingService.start(context)
-        } else {
-            AppWindowHelper.openOverlayPermissionSettings(context)
-        }
-    }
-
-    // Sélecteurs de fichiers natifs Android (SAF — zéro permission de stockage requise)
     val exportJsonLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json"),
     ) { uri ->
@@ -146,7 +129,15 @@ fun SettingsScreen(
                     context.contentResolver.openOutputStream(uri)?.use { it.write(content.toByteArray(Charsets.UTF_8)) }
                 }.isSuccess
             }
-            snackbarHostState.showSnackbar(if (ok) "Sauvegarde JSON enregistrée (sans clés API)." else "Erreur d'écriture du fichier.")
+            snackbarHostState.showSnackbar(
+                if (ok) CompanionCopy.t(
+                    lang,
+                    "Sauvegarde JSON enregistrée (sans clés API).",
+                    "JSON backup saved (without API keys).",
+                    "تم حفظ النسخة الاحتياطية JSON (دون مفاتيح API).",
+                )
+                else CompanionCopy.t(lang, "Erreur d'écriture du fichier.", "File write error.", "خطأ في كتابة الملف."),
+            )
         }
     }
 
@@ -161,7 +152,10 @@ fun SettingsScreen(
                     context.contentResolver.openOutputStream(uri)?.use { it.write(content.toByteArray(Charsets.UTF_8)) }
                 }.isSuccess
             }
-            snackbarHostState.showSnackbar(if (ok) "Export Markdown enregistré." else "Erreur d'écriture du fichier.")
+            snackbarHostState.showSnackbar(
+                if (ok) CompanionCopy.t(lang, "Export Markdown enregistré.", "Markdown export saved.", "تم حفظ تصدير Markdown.")
+                else CompanionCopy.t(lang, "Erreur d'écriture du fichier.", "File write error.", "خطأ في كتابة الملف."),
+            )
         }
     }
 
@@ -179,13 +173,15 @@ fun SettingsScreen(
                 pendingImportText = raw
                 showImportDialog = true
             } else {
-                snackbarHostState.showSnackbar("Impossible de lire ce fichier JSON.")
+                snackbarHostState.showSnackbar(
+                    CompanionCopy.t(lang, "Impossible de lire ce fichier JSON.", "Unable to read this JSON file.", "تعذّر قراءة ملف JSON."),
+                )
             }
         }
     }
 
     val dateStamp = remember {
-        SimpleDateFormat("yyyyMMdd-HHmm", Locale.FRANCE).format(Date())
+        SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date())
     }
 
     Scaffold(
@@ -194,10 +190,10 @@ fun SettingsScreen(
             TopAppBar(
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Retour")
+                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = s.common.back)
                     }
                 },
-                title = { Text("Réglages & sauvegarde") },
+                title = { Text(s.settings.title) },
             )
         },
     ) { padding ->
@@ -210,18 +206,54 @@ fun SettingsScreen(
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Text("Apparence & thèmes", style = MaterialTheme.typography.titleMedium)
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f),
+                border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("settings_language_card"),
+            ) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(s.settings.languageSectionTitle, style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        s.common.languageSubtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        AppLanguage.entries.forEach { option ->
+                            FilterChip(
+                                selected = state.prefs.appLanguage == option,
+                                onClick = { viewModel.setAppLanguage(option) },
+                                label = { Text(option.displayLabel(lang)) },
+                                modifier = Modifier.testTag("settings_lang_${option.name.lowercase()}"),
+                            )
+                        }
+                    }
+                    if (lang.isRtl) {
+                        Text(
+                            text = s.common.rtlActiveHint,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                }
+            }
+
+            Text(s.settings.appearanceSection, style = MaterialTheme.typography.titleMedium)
+            Text(s.settings.themeModeLabel, style = MaterialTheme.typography.labelLarge)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ThemeMode.entries.forEach { mode ->
                     FilterChip(
                         selected = state.prefs.themeMode == mode,
                         onClick = { viewModel.setThemeMode(mode) },
-                        label = { Text(mode.labelFr) },
+                        label = { Text(mode.label(lang)) },
                     )
                 }
             }
 
-            Text("Palettes (${ThemePalette.entries.size})", style = MaterialTheme.typography.labelLarge)
+            Text("${s.settings.paletteLabel} (${ThemePalette.entries.size})", style = MaterialTheme.typography.labelLarge)
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 ThemePalette.entries.chunked(2).forEach { pair ->
                     Row(
@@ -249,8 +281,8 @@ fun SettingsScreen(
                                 ) {
                                     com.example.ui.components.PaletteTriDotSwatch(palette = palette, selected = selected)
                                     Column(modifier = Modifier.weight(1f)) {
-                                        Text(palette.labelFr, style = MaterialTheme.typography.labelLarge, maxLines = 1)
-                                        Text(palette.subtitleFr, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                                        Text(palette.label(lang), style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                                        Text(palette.subtitle(lang), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                                     }
                                 }
                             }
@@ -260,38 +292,30 @@ fun SettingsScreen(
                 }
             }
 
-            Text("Taille du texte", style = MaterialTheme.typography.labelLarge)
+            Text(s.settings.textScaleLabel, style = MaterialTheme.typography.labelLarge)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextScaleOption.entries.forEach { scale ->
                     FilterChip(
                         selected = state.prefs.textScale == scale,
                         onClick = { viewModel.setTextScale(scale) },
-                        label = { Text(scale.labelFr) },
+                        label = { Text(scale.label(lang)) },
                     )
                 }
             }
 
             SettingsToggleCard(
-                title = "Mode économie batterie & mémoire",
-                subtitle = "Allège les animations des cartes et accélère le démarrage.",
+                title = s.settings.batterySaverLabel,
+                subtitle = s.settings.batterySaverDesc,
                 checked = state.prefs.batterySaverMode,
                 onCheckedChange = viewModel::setBatterySaverMode,
             )
 
-            SettingsToggleCard(
-                title = "Bouton flottant d'accès rapide",
-                subtitle = "Bulle discrète et déplaçable (masquée pendant la saisie).",
-                checked = state.prefs.floatingMenuEnabled,
-                onCheckedChange = viewModel::setFloatingMenuEnabled,
-            )
-
-            val hasOverlayPerm = AppWindowHelper.hasOverlayPermission(context)
             Surface(
                 shape = RoundedCornerShape(14.dp),
                 color = MaterialTheme.colorScheme.surface,
                 border = BorderStroke(
-                    if (overlayRunning) 1.5.dp else 0.5.dp,
-                    if (overlayRunning) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                    if (state.prefs.floatingMenuEnabled) 1.5.dp else 0.5.dp,
+                    if (state.prefs.floatingMenuEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
                 ),
                 modifier = Modifier
                     .fillMaxWidth()
@@ -300,141 +324,23 @@ fun SettingsScreen(
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Bulle flottante (arrière-plan)", style = MaterialTheme.typography.titleSmall)
-                            val statusText = when {
-                                overlayRunning -> "Active au-dessus des autres apps (copier-coller, sites favoris, fenêtres)."
-                                !hasOverlayPerm -> "Autorisation « Afficher par-dessus les autres apps » requise."
-                                else -> "Désactivée. Reste visible même quand MFTH est en arrière-plan."
-                            }
-                            Text(statusText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(s.settings.floatingMenuLabel, style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                s.settings.floatingMenuDesc,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
                         Switch(
-                            checked = state.prefs.systemOverlayEnabled && hasOverlayPerm,
-                            onCheckedChange = { wantEnable ->
-                                if (!wantEnable) {
-                                    viewModel.setSystemOverlayEnabled(false)
-                                    OverlayFloatingService.stop(context)
-                                } else {
-                                    val needsNotif = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                                        ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-                                    if (needsNotif) {
-                                        notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                                    } else if (!AppWindowHelper.hasOverlayPermission(context)) {
-                                        viewModel.setSystemOverlayEnabled(true)
-                                        AppWindowHelper.openOverlayPermissionSettings(context)
-                                        scope.launch { snackbarHostState.showSnackbar("Activez l'autorisation de superposition puis revenez.") }
-                                    } else {
-                                        viewModel.setSystemOverlayEnabled(true)
-                                        OverlayFloatingService.start(context)
-                                        scope.launch { snackbarHostState.showSnackbar("Bulle flottante activée !") }
-                                    }
-                                }
-                            },
-                            modifier = Modifier.testTag("settings_system_overlay_switch"),
+                            checked = state.prefs.floatingMenuEnabled,
+                            onCheckedChange = viewModel::setFloatingMenuEnabled,
+                            modifier = Modifier.testTag("settings_floating_menu_switch"),
                         )
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (!hasOverlayPerm) {
-                            OutlinedButton(
-                                onClick = { AppWindowHelper.openOverlayPermissionSettings(context) },
-                                modifier = Modifier.testTag("settings_overlay_permission_button"),
-                            ) {
-                                Text("Autoriser superposition")
-                            }
-                        } else {
-                            OutlinedButton(
-                                onClick = {
-                                    viewModel.setSystemOverlayEnabled(true)
-                                    OverlayFloatingService.start(context, openPanelImmediately = true)
-                                },
-                                modifier = Modifier.testTag("settings_overlay_open_hub_button"),
-                            ) {
-                                Text("Ouvrir le hub flottant")
-                            }
-                        }
-                    }
-
-                    HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
-                    val hasAccessPerm = AppWindowHelper.isAccessibilityServiceEnabled(context) ||
-                        com.example.service.MfthAccessibilityService.isConnected()
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                            Text(
-                                "Service d'accessibilité (injection & fenêtres)",
-                                style = MaterialTheme.typography.labelMedium,
-                            )
-                            Text(
-                                if (hasAccessPerm) "Actif : injection directe dans les cases et aperçu des fenêtres (Récents)."
-                                else "Recommandé : activez le service pour injecter directement sans coller manuellement.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        if (!hasAccessPerm) {
-                            OutlinedButton(
-                                onClick = { AppWindowHelper.openAccessibilitySettings(context) },
-                                modifier = Modifier.testTag("settings_accessibility_permission_button"),
-                            ) {
-                                Text("Activer")
-                            }
-                        } else {
-                            Text(
-                                "✓ Activé",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.padding(horizontal = 8.dp),
-                            )
-                        }
-                    }
-
-                    HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
-                    Text("Mode d'injection par défaut", style = MaterialTheme.typography.labelMedium)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(
-                            selected = !state.prefs.bubbleInjectAppendMode,
-                            onClick = { viewModel.setBubbleInjectAppendMode(false) },
-                            label = { Text("Remplacer") },
-                            modifier = Modifier.testTag("settings_inject_mode_replace_chip"),
-                        )
-                        FilterChip(
-                            selected = state.prefs.bubbleInjectAppendMode,
-                            onClick = { viewModel.setBubbleInjectAppendMode(true) },
-                            label = { Text("+ Ajouter") },
-                            modifier = Modifier.testTag("settings_inject_mode_append_chip"),
-                        )
-                    }
-
-                    HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                            Text("Apps où masquer la bulle", style = MaterialTheme.typography.labelMedium)
-                            val count = state.prefs.hiddenBubbleAppPackages.size
-                            Text(
-                                if (count == 0) "Aucune exclusion (visible partout)."
-                                else "$count application(s) exclue(s) pour plus de confort.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        OutlinedButton(
-                            onClick = { showHiddenAppsDialog = true },
-                            modifier = Modifier.testTag("settings_hidden_bubble_apps_button"),
-                        ) {
-                            Text("Choisir")
-                        }
                     }
 
                     HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
                     Text(
-                        "Taille de la bulle (${state.prefs.bubbleSizeDp} dp)",
+                        "${s.settings.overlaySizeLabel} (${state.prefs.bubbleSizeDp} dp)",
                         style = MaterialTheme.typography.labelMedium,
                     )
                     Slider(
@@ -442,17 +348,19 @@ fun SettingsScreen(
                         onValueChange = { viewModel.setBubbleSizeDp(it.toInt()) },
                         valueRange = 42f..64f,
                         steps = 10,
+                        enabled = state.prefs.floatingMenuEnabled,
                         modifier = Modifier.testTag("settings_bubble_size_slider"),
                     )
 
                     Text(
-                        "Opacité (${(state.prefs.bubbleOpacity * 100).toInt()} %)",
+                        "${s.settings.overlayOpacityLabel} (${(state.prefs.bubbleOpacity * 100).toInt()} %)",
                         style = MaterialTheme.typography.labelMedium,
                     )
                     Slider(
                         value = state.prefs.bubbleOpacity,
                         onValueChange = { viewModel.setBubbleOpacity(it) },
                         valueRange = 0.45f..1.0f,
+                        enabled = state.prefs.floatingMenuEnabled,
                         modifier = Modifier.testTag("settings_bubble_opacity_slider"),
                     )
 
@@ -462,9 +370,9 @@ fun SettingsScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
                         Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                            Text("Ancrage discret au bord", style = MaterialTheme.typography.labelMedium)
+                            Text(s.settings.overlayEdgeDockLabel, style = MaterialTheme.typography.labelMedium)
                             Text(
-                                "S'efface légèrement sur le bord après quelques secondes d'inactivité.",
+                                s.overlay.dockEdgeHint,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -472,6 +380,7 @@ fun SettingsScreen(
                         Switch(
                             checked = state.prefs.bubbleEdgeDockEnabled,
                             onCheckedChange = viewModel::setBubbleEdgeDockEnabled,
+                            enabled = state.prefs.floatingMenuEnabled,
                             modifier = Modifier.testTag("settings_bubble_edge_dock_switch"),
                         )
                     }
@@ -479,25 +388,40 @@ fun SettingsScreen(
             }
 
             HorizontalDivider()
-            Text("Confort & copie", style = MaterialTheme.typography.titleMedium)
+            Text(s.settings.behaviorSection, style = MaterialTheme.typography.titleMedium)
 
             SettingsToggleCard(
-                title = "Marquer « Envoyé » auto après copie",
-                subtitle = "Désactivé : propose un raccourci après chaque copie.",
+                title = s.settings.autoMarkSentLabel,
+                subtitle = CompanionCopy.t(
+                    lang,
+                    "Désactivé : propose un raccourci après chaque copie.",
+                    "Off: offers a quick action after copying.",
+                    "عند الإيقاف: يقترح اختصاراً بعد كل نسخ.",
+                ),
                 checked = state.prefs.autoMarkSentOnCopy,
                 onCheckedChange = viewModel::setAutoMarkSent,
             )
 
             SettingsToggleCard(
-                title = "Vibration légère à la copie",
-                subtitle = "Retour haptique discret lors de la copie d'un bloc.",
+                title = s.settings.vibrateCopyLabel,
+                subtitle = CompanionCopy.t(
+                    lang,
+                    "Retour haptique discret lors de la copie d'un bloc.",
+                    "Subtle haptic feedback when copying a block.",
+                    "اهتزاز لطيف عند نسخ بطاقة.",
+                ),
                 checked = state.prefs.vibrateOnCopy,
                 onCheckedChange = viewModel::setVibrateOnCopy,
             )
 
             SettingsToggleCard(
-                title = "Retour sonore discret",
-                subtitle = "Son court et doux lors de la copie, des actions rapides et annulations.",
+                title = s.settings.soundFeedbackLabel,
+                subtitle = CompanionCopy.t(
+                    lang,
+                    "Son court et doux lors de la copie, des actions rapides et annulations.",
+                    "Soft click sound on copy, quick actions, and undo.",
+                    "صوت خفيف ولطيف عند النسخ والإجراءات السريعة والتراجع.",
+                ),
                 checked = state.prefs.soundFeedbackEnabled,
                 onCheckedChange = { enabled ->
                     viewModel.setSoundFeedbackEnabled(enabled)
@@ -507,14 +431,19 @@ fun SettingsScreen(
 
             SettingsNavRow(
                 icon = Icons.Outlined.AutoAwesome,
-                title = "Personnaliser les actions rapides",
-                subtitle = "${state.prefs.enabledQuickActionIds.size} action(s) épinglée(s) à l'accueil",
+                title = s.home.customizeActions,
+                subtitle = CompanionCopy.t(
+                    lang,
+                    "${state.prefs.enabledQuickActionIds.size} action(s) épinglée(s) à l'accueil",
+                    "${state.prefs.enabledQuickActionIds.size} action(s) pinned on Home",
+                    "${state.prefs.enabledQuickActionIds.size} إجراء مثبّت في الرئيسية",
+                ),
                 onClick = { showCustomizeQuickBar = true },
                 testTag = "settings_quick_actions_row",
             )
 
             HorizontalDivider()
-            Text("Voix native Android (TTS & STT)", style = MaterialTheme.typography.titleMedium)
+            Text(s.voice.cardTitle, style = MaterialTheme.typography.titleMedium)
 
             com.example.ui.components.VoiceSettingsCard(
                 prefs = state.prefs,
@@ -532,75 +461,110 @@ fun SettingsScreen(
             )
 
             HorizontalDivider()
-            Text("Compagnon vivant, musique & autonomie", style = MaterialTheme.typography.titleMedium)
+            Text(s.companion.title, style = MaterialTheme.typography.titleMedium)
 
             SettingsNavRow(
                 icon = Icons.Outlined.Face,
-                title = "Ouvrir ${state.prefs.companionName} (Ami, Musique, Apps)",
-                subtitle = "${state.prefs.companionPersonality.labelFr} · ${state.prefs.musicTracks.size} piste(s) + 4 ambiances",
+                title = CompanionCopy.t(
+                    lang,
+                    "Ouvrir ${state.prefs.companionName} (Ami, Musique, Apps)",
+                    "Open ${state.prefs.companionName} (Friend, Music, Apps)",
+                    "فتح ${state.prefs.companionName} (الصديق، الموسيقى، التطبيقات)",
+                ),
+                subtitle = "${state.prefs.companionPersonality.label(lang)} · ${state.prefs.musicTracks.size} + 4",
                 onClick = onOpenCompanion,
                 testTag = "settings_companion_row",
             )
 
             SettingsToggleCard(
-                title = "Compagnon actif à l'accueil",
-                subtitle = "Affiche la carte vivante, les pensées spontanées et le mini-lecteur.",
+                title = s.companion.statusActive,
+                subtitle = CompanionCopy.t(
+                    lang,
+                    "Affiche la carte vivante, les pensées spontanées et le mini-lecteur.",
+                    "Shows the living card, spontaneous thoughts, and mini-player.",
+                    "يعرض البطاقة الحية والأفكار العفوية والمشغّل المصغر.",
+                ),
                 checked = state.prefs.companionEnabled,
                 onCheckedChange = viewModel::setCompanionEnabled,
             )
 
             SettingsToggleCard(
-                title = "Prise de parole & réactions spontanées",
-                subtitle = "L'ami observe projets, presse-papiers, heure et réseau pour réagir tout seul.",
+                title = s.companion.proactiveToggle,
+                subtitle = CompanionCopy.t(
+                    lang,
+                    "L'ami observe projets, presse-papiers, heure et réseau pour réagir tout seul.",
+                    "Companion watches projects, clipboard, time, and network to react autonomously.",
+                    "يراقب المشاريع والحافظة والوقت والشبكة ليتفاعل تلقائياً.",
+                ),
                 checked = state.prefs.companionProactiveEnabled,
                 onCheckedChange = viewModel::setCompanionProactiveEnabled,
             )
 
             SettingsToggleCard(
-                title = "Parler spontanément à voix haute",
-                subtitle = "Lit ses pensées autonomes avec la voix Android (avec pause naturelle entre annonces).",
+                title = s.companion.autoSpeakToggle,
+                subtitle = CompanionCopy.t(
+                    lang,
+                    "Lit ses pensées autonomes avec la voix Android.",
+                    "Speaks autonomous thoughts with Android voice.",
+                    "ينطق أفكاره التلقائية بصوت أندرويد.",
+                ),
                 checked = state.prefs.companionAutoSpeakEnabled,
                 onCheckedChange = viewModel::setCompanionAutoSpeakEnabled,
             )
 
             SettingsToggleCard(
-                title = "Micro-actions automatiques",
-                subtitle = "Relance PrivateLM automatiquement et publie des rappels discrets.",
+                title = s.companion.autoExecuteToggle,
+                subtitle = CompanionCopy.t(
+                    lang,
+                    "Relance PrivateLM automatiquement et publie des rappels discrets.",
+                    "Auto-reconnects PrivateLM and posts subtle reminders.",
+                    "يعيد ربط PrivateLM تلقائياً وينشر تذكيرات لطيفة.",
+                ),
                 checked = state.prefs.companionAutoExecuteEnabled,
                 onCheckedChange = viewModel::setCompanionAutoExecuteEnabled,
             )
 
             SettingsToggleCard(
-                title = "Notifications parlées & alertes Compagnon",
-                subtitle = "Annonce batterie faible, minuteur musical et résumés du Compagnon.",
+                title = s.companion.speakNotifsToggle,
+                subtitle = CompanionCopy.t(
+                    lang,
+                    "Annonce batterie faible, minuteur musical et résumés du Compagnon.",
+                    "Announces low battery, music timer, and Companion summaries.",
+                    "يعلن انخفاض البطارية ومؤقت الموسيقى وملخصات الرفيق.",
+                ),
                 checked = state.prefs.companionSpeakNotifications,
                 onCheckedChange = viewModel::setCompanionSpeakNotifications,
             )
 
             SettingsToggleCard(
-                title = "Baisser la musique quand il parle",
-                subtitle = "Réduit doucement le volume musical (ducking) pendant la synthèse vocale.",
+                title = s.companion.duckingLabel,
+                subtitle = CompanionCopy.t(
+                    lang,
+                    "Réduit doucement le volume musical (ducking) pendant la synthèse vocale.",
+                    "Gently lowers music volume (ducking) while speaking.",
+                    "يخفض مستوى الموسيقى بلطف أثناء النطق.",
+                ),
                 checked = state.prefs.musicAutoDuckOnSpeech,
                 onCheckedChange = viewModel::setMusicAutoDuckOnSpeech,
             )
 
-            Text("Personnalité du Compagnon", style = MaterialTheme.typography.labelLarge)
+            Text(s.companion.personalityLabel, style = MaterialTheme.typography.labelLarge)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 CompanionPersonality.entries.forEach { p ->
                     FilterChip(
                         selected = state.prefs.companionPersonality == p,
                         onClick = { viewModel.setCompanionPersonality(p) },
-                        label = { Text(p.labelFr) },
+                        label = { Text(p.label(lang)) },
                     )
                 }
             }
 
             HorizontalDivider()
-            Text("Paramètres IA", style = MaterialTheme.typography.titleMedium)
+            Text(CompanionCopy.t(lang, "Paramètres IA", "AI Parameters", "إعدادات الذكاء الاصطناعي"), style = MaterialTheme.typography.titleMedium)
 
             SettingsToggleCard(
-                title = "Connexion auto à PrivateLM",
-                subtitle = "Détecte et relie automatiquement PrivateLM (${state.prefs.privateLmHost}:${state.prefs.privateLmPort}) au retour dans l'app.",
+                title = s.providers.privateLmAutoToggle,
+                subtitle = "${state.prefs.privateLmHost}:${state.prefs.privateLmPort}",
                 checked = state.prefs.privateLmAutoConnect,
                 onCheckedChange = viewModel::setPrivateLmAutoConnect,
             )
@@ -622,7 +586,7 @@ fun SettingsScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            "Délai d'attente IA : ${timeoutDraft.toInt()} s",
+                            "${s.providers.timeoutLabel} : ${timeoutDraft.toInt()}s",
                             style = MaterialTheme.typography.titleSmall,
                         )
                         TextButton(onClick = {
@@ -632,104 +596,130 @@ fun SettingsScreen(
                             viewModel.setTimeoutSec(60)
                             viewModel.setAiTemperature(0.4f)
                             viewModel.setAiMaxTokens(4096)
-                        }) { Text("Par défaut") }
+                        }) { Text(CompanionCopy.t(lang, "Par défaut", "Default", "افتراضي")) }
                     }
                     Slider(
-                        value = timeoutDraft,
+                        value = timeoutDraft.coerceIn(15f, 300f),
                         onValueChange = { timeoutDraft = it },
                         onValueChangeFinished = { viewModel.setTimeoutSec(timeoutDraft.toInt()) },
-                        valueRange = 15f..180f,
-                        steps = 10,
+                        valueRange = 15f..300f,
+                        steps = 18,
                     )
 
                     Text(
-                        "Température créative : ${"%.1f".format(tempDraft)}",
+                        "${s.providers.tempLabel} : ${"%.1f".format(Locale.US, tempDraft)}",
                         style = MaterialTheme.typography.titleSmall,
                     )
                     Text(
-                        "Bas (0.0–0.3) = précis & fidèle · Élevé (0.7–1.2) = plus créatif.",
+                        CompanionCopy.t(
+                            lang,
+                            "Bas (0.0–0.3) = précis & fidèle · Élevé (0.7–2.0) = plus créatif.",
+                            "Low (0.0–0.3) = precise & faithful · High (0.7–2.0) = more creative.",
+                            "منخفض (0.0–0.3) = دقيق · مرتفع (0.7–2.0) = أكثر إبداعاً.",
+                        ),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Slider(
-                        value = tempDraft,
+                        value = tempDraft.coerceIn(0f, 2.0f),
                         onValueChange = { tempDraft = ((it * 10).toInt() / 10f) },
                         onValueChangeFinished = { viewModel.setAiTemperature(tempDraft) },
-                        valueRange = 0f..1.2f,
-                        steps = 11,
+                        valueRange = 0f..2.0f,
+                        steps = 19,
                     )
 
+                    val roundedTokens = ((tokensDraft / 512).toInt().coerceAtLeast(1)) * 512
                     Text(
-                        "Longueur max. de réponse : ${(tokensDraft / 512).toInt() * 512} tokens",
+                        "${s.providers.maxTokensLabel} : $roundedTokens",
                         style = MaterialTheme.typography.titleSmall,
                     )
                     Slider(
-                        value = tokensDraft,
+                        value = tokensDraft.coerceIn(512f, 32768f),
                         onValueChange = { tokensDraft = it },
-                        onValueChangeFinished = { viewModel.setAiMaxTokens((tokensDraft / 512).toInt() * 512) },
-                        valueRange = 1024f..12288f,
-                        steps = 21,
+                        onValueChangeFinished = {
+                            val snapped = ((tokensDraft / 512).toInt().coerceAtLeast(1)) * 512
+                            viewModel.setAiMaxTokens(snapped)
+                        },
+                        valueRange = 512f..32768f,
                     )
                 }
             }
 
             HorizontalDivider()
-            Text("Configuration", style = MaterialTheme.typography.titleMedium)
+            Text(s.settings.modulesSection, style = MaterialTheme.typography.titleMedium)
 
             SettingsNavRow(
                 icon = Icons.Outlined.Key,
-                title = "Fournisseurs & modèles IA",
-                subtitle = "${state.providers.size} fournisseur(s), ${state.models.size} modèle(s)",
+                title = s.providers.title,
+                subtitle = CompanionCopy.t(
+                    lang,
+                    "${state.providers.size} fournisseur(s), ${state.models.size} modèle(s)",
+                    "${state.providers.size} provider(s), ${state.models.size} model(s)",
+                    "${state.providers.size} مزوّد، ${state.models.size} نموذج",
+                ),
                 onClick = onOpenProviders,
                 testTag = "settings_providers_row",
             )
             SettingsNavRow(
                 icon = Icons.Outlined.AutoAwesome,
-                title = "Actions IA",
-                subtitle = "${state.actions.size} action(s) (modifiables & personnalisables)",
+                title = s.providers.aiActionsTitle,
+                subtitle = CompanionCopy.t(
+                    lang,
+                    "${state.actions.size} action(s) (modifiables & personnalisables)",
+                    "${state.actions.size} action(s) (editable & customizable)",
+                    "${state.actions.size} إجراء (قابل للتعديل والتخصيص)",
+                ),
                 onClick = onOpenAiActions,
                 testTag = "settings_actions_row",
             )
             SettingsNavRow(
                 icon = Icons.Outlined.DashboardCustomize,
-                title = "Modèles de projet",
-                subtitle = "${state.templates.size} modèle(s)",
+                title = s.providers.templatesTitle,
+                subtitle = CompanionCopy.t(lang, "${state.templates.size} modèle(s)", "${state.templates.size} template(s)", "${state.templates.size} قالب"),
                 onClick = onOpenTemplates,
                 testTag = "settings_templates_row",
             )
             SettingsNavRow(
                 icon = Icons.Outlined.ContentPaste,
-                title = "Gestionnaire de presse-papiers",
-                subtitle = "${state.clipboardCount} extrait(s) · capture auto ${if (state.prefs.clipboardAutoCapture) "active" else "en pause"}",
+                title = s.clipboard.title,
+                subtitle = "${state.clipboardCount} · ${if (state.prefs.clipboardAutoCapture) s.common.active else s.common.inactive}",
                 onClick = onOpenClipboard,
                 testTag = "settings_clipboard_row",
             )
             SettingsNavRow(
                 icon = Icons.Outlined.DeleteOutline,
-                title = "Corbeille",
-                subtitle = "${state.trashBlocks.size} bloc(s) récupérable(s)",
+                title = s.providers.trashTitle,
+                subtitle = CompanionCopy.t(
+                    lang,
+                    "${state.trashBlocks.size} bloc(s) récupérable(s)",
+                    "${state.trashBlocks.size} recoverable block(s)",
+                    "${state.trashBlocks.size} بطاقة قابلة للاستعادة",
+                ),
                 onClick = onOpenTrash,
                 testTag = "settings_trash_row",
             )
             SettingsNavRow(
                 icon = Icons.AutoMirrored.Outlined.MenuBook,
-                title = "Wiki interactif & aide IA",
-                subtitle = "Guides rapides, recherche hors ligne & assistant du Wiki",
+                title = s.wiki.title,
+                subtitle = CompanionCopy.t(
+                    lang,
+                    "Guides rapides, recherche hors ligne & assistant du Wiki",
+                    "Quick guides, offline search & Wiki assistant",
+                    "أدلة سريعة وبحث دون إنترنت ومساعد الدليل",
+                ),
                 onClick = onOpenWiki,
                 testTag = "settings_wiki_row",
             )
             SettingsNavRow(
                 icon = Icons.Outlined.Info,
-                title = "À propos, nouveautés & diagnostic",
-                subtitle = if (state.errorLogCount > 0)
-                    "MFTH Studio · ${state.errorLogCount} entrée(s) dans le journal"
-                else "MFTH Studio · Nouveautés & journal d'erreurs",
+                title = s.settings.aboutTitle,
+                subtitle = if (state.errorLogCount > 0) "${s.settings.aboutSubtitle} · ${state.errorLogCount}" else s.settings.aboutSubtitle,
                 onClick = onOpenAbout,
                 testTag = "settings_about_row",
             )
 
             HorizontalDivider()
-            Text("Sauvegarde & export (sans aucune clé API)", style = MaterialTheme.typography.titleMedium)
+            Text(s.settings.backupSection, style = MaterialTheme.typography.titleMedium)
 
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(
@@ -738,7 +728,7 @@ fun SettingsScreen(
                 ) {
                     Icon(Icons.Outlined.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Sauver JSON")
+                    Text(s.settings.exportJsonBtn)
                 }
                 OutlinedButton(
                     onClick = { exportMdLauncher.launch("mfth-planner-$dateStamp.md") },
@@ -746,7 +736,7 @@ fun SettingsScreen(
                 ) {
                     Icon(Icons.Outlined.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Sauver MD")
+                    Text(s.settings.exportMdBtn)
                 }
             }
 
@@ -757,7 +747,7 @@ fun SettingsScreen(
                 ) {
                     Icon(Icons.Outlined.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Importer fichier")
+                    Text(s.settings.importJsonBtn)
                 }
                 OutlinedButton(
                     onClick = {
@@ -768,7 +758,7 @@ fun SettingsScreen(
                 ) {
                     Icon(Icons.Outlined.Upload, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Coller JSON")
+                    Text(CompanionCopy.t(lang, "Coller JSON", "Paste JSON", "لصق JSON"))
                 }
             }
 
@@ -777,7 +767,9 @@ fun SettingsScreen(
                     scope.launch {
                         val shared = ClipboardHelper.shareText(context, "mfth-planner-$dateStamp.json", viewModel.exportAllJson())
                         if (!shared) {
-                            snackbarHostState.showSnackbar("Aucune application de partage trouvée.")
+                            snackbarHostState.showSnackbar(
+                                CompanionCopy.t(lang, "Aucune application de partage trouvée.", "No sharing app found.", "لم يُعثر على تطبيق مشاركة."),
+                            )
                         }
                     }
                 },
@@ -785,101 +777,11 @@ fun SettingsScreen(
             ) {
                 Icon(Icons.Outlined.Share, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(6.dp))
-                Text("Partager la sauvegarde JSON via une appli")
+                Text(s.common.share)
             }
 
             Spacer(modifier = Modifier.padding(bottom = 16.dp))
         }
-    }
-
-    if (showHiddenAppsDialog) {
-        var searchQuery by remember { mutableStateOf("") }
-        var installedApps by remember { mutableStateOf<List<LaunchableAppInfo>?>(null) }
-        val hiddenSet = state.prefs.hiddenBubbleAppPackages
-
-        LaunchedEffect(Unit) {
-            installedApps = withContext(Dispatchers.IO) {
-                AppWindowHelper.listLaunchableApps(context)
-            }
-        }
-
-        val filteredApps = remember(installedApps, searchQuery, hiddenSet) {
-            val all = installedApps.orEmpty()
-            val q = searchQuery.trim().lowercase()
-            val matches = if (q.isEmpty()) all
-            else all.filter { it.label.lowercase().contains(q) || it.packageName.lowercase().contains(q) }
-            matches.sortedWith(compareByDescending<LaunchableAppInfo> { it.packageName in hiddenSet }.thenBy { it.label.lowercase() })
-        }
-
-        AlertDialog(
-            onDismissRequest = { showHiddenAppsDialog = false },
-            modifier = Modifier.testTag("hidden_bubble_apps_dialog"),
-            title = { Text("Masquer la bulle dans…") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = searchQuery,
-                        onValueChange = { searchQuery = it },
-                        label = { Text("Rechercher une application") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth().testTag("hidden_bubble_apps_search_input"),
-                    )
-                    if (installedApps == null) {
-                        Box(
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            CircularProgressIndicator(modifier = Modifier.size(28.dp))
-                        }
-                    } else if (filteredApps.isEmpty()) {
-                        Text(
-                            "Aucune application correspondante.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    } else {
-                        LazyColumn(
-                            modifier = Modifier.fillMaxWidth().heightIn(max = 320.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            items(filteredApps, key = { it.packageName }) { app ->
-                                val isHidden = app.packageName in hiddenSet
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .clickable { viewModel.toggleHiddenBubbleApp(app.packageName) }
-                                        .padding(horizontal = 6.dp, vertical = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Checkbox(
-                                        checked = isHidden,
-                                        onCheckedChange = { viewModel.toggleHiddenBubbleApp(app.packageName) },
-                                    )
-                                    Column(modifier = Modifier.weight(1f).padding(start = 6.dp)) {
-                                        Text(app.label, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
-                                        Text(
-                                            app.packageName,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 1,
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = { showHiddenAppsDialog = false },
-                    modifier = Modifier.testTag("hidden_bubble_apps_done_button"),
-                ) {
-                    Text("Terminé")
-                }
-            },
-        )
     }
 
     if (showImportDialog) {
@@ -888,29 +790,34 @@ fun SettingsScreen(
 
         AlertDialog(
             onDismissRequest = { showImportDialog = false },
-            title = { Text("Importer une sauvegarde JSON") },
+            title = { Text(s.settings.importJsonBtn) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedButton(onClick = {
                         ClipboardHelper.readText(context)?.let { jsonInput = it }
                     }) {
-                        Text("Coller le presse-papiers")
+                        Text(s.common.paste)
                     }
                     OutlinedTextField(
                         value = jsonInput,
                         onValueChange = { jsonInput = it },
-                        label = { Text("Contenu JSON") },
+                        label = { Text("JSON") },
                         minLines = 5,
                         maxLines = 10,
                         modifier = Modifier.fillMaxWidth(),
                     )
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(selected = !replaceAll, onClick = { replaceAll = false }, label = { Text("Fusionner") })
-                        FilterChip(selected = replaceAll, onClick = { replaceAll = true }, label = { Text("Remplacer tout") })
+                        FilterChip(selected = !replaceAll, onClick = { replaceAll = false }, label = { Text(s.settings.importMergeLabel) })
+                        FilterChip(selected = replaceAll, onClick = { replaceAll = true }, label = { Text(s.settings.importReplaceLabel) })
                     }
                     if (replaceAll) {
                         Text(
-                            "Attention : « Remplacer tout » effacera les projets actuels avant l'import.",
+                            CompanionCopy.t(
+                                lang,
+                                "Attention : « ${s.settings.importReplaceLabel} » effacera les projets actuels avant l'import.",
+                                "Warning: “${s.settings.importReplaceLabel}” clears current projects before importing.",
+                                "تنبيه: «${s.settings.importReplaceLabel}» سيمسح المشاريع الحالية قبل الاستيراد.",
+                            ),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.error,
                         )
@@ -926,9 +833,9 @@ fun SettingsScreen(
                         }
                     },
                     enabled = jsonInput.isNotBlank(),
-                ) { Text("Importer") }
+                ) { Text(s.common.importLabel) }
             },
-            dismissButton = { TextButton(onClick = { showImportDialog = false }) { Text("Annuler") } },
+            dismissButton = { TextButton(onClick = { showImportDialog = false }) { Text(s.common.cancel) } },
         )
     }
 

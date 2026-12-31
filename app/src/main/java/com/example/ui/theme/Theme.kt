@@ -13,8 +13,14 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import com.example.data.i18n.L10n
+import com.example.data.i18n.LocalAppLanguage
+import com.example.data.i18n.LocalStrings
+import com.example.data.model.AppLanguage
 import com.example.data.model.TextScaleOption
 import com.example.data.model.ThemeMode
 import com.example.data.model.ThemePalette
@@ -1373,6 +1379,7 @@ fun MfthTheme(
     themeMode: ThemeMode = ThemeMode.SYSTEM,
     themePalette: ThemePalette = ThemePalette.INDIGO,
     textScale: TextScaleOption = TextScaleOption.NORMAL,
+    appLanguage: AppLanguage = AppLanguage.SYSTEM,
     content: @Composable () -> Unit,
 ) {
     val darkTheme = when (themeMode) {
@@ -1380,6 +1387,9 @@ fun MfthTheme(
         ThemeMode.LIGHT -> false
         ThemeMode.DARK -> true
     }
+    val resolvedLanguage = appLanguage.resolve()
+    val layoutDirection = if (resolvedLanguage.isRtl) LayoutDirection.Rtl else LayoutDirection.Ltr
+    val localizedStrings = L10n.strings(resolvedLanguage)
     val colorScheme = if (darkTheme) buildDarkScheme(themePalette) else buildLightScheme(themePalette)
     val statusColors = if (darkTheme) DarkStatusColors else LightStatusColors
     val currentDensity = LocalDensity.current
@@ -1391,6 +1401,9 @@ fun MfthTheme(
     CompositionLocalProvider(
         LocalStatusColors provides statusColors,
         LocalDensity provides scaledDensity,
+        LocalLayoutDirection provides layoutDirection,
+        LocalAppLanguage provides resolvedLanguage,
+        LocalStrings provides localizedStrings,
     ) {
         MaterialTheme(
             colorScheme = colorScheme,

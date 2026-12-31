@@ -9,6 +9,8 @@ import android.media.MediaMetadataRetriever
 import android.media.MediaPlayer
 import android.net.Uri
 import android.provider.OpenableColumns
+import com.example.data.i18n.title
+import com.example.data.model.AppLanguage
 import com.example.data.prefs.AppPreferences
 import com.example.util.AppErrorLog
 import com.example.util.ErrorSeverity
@@ -80,10 +82,15 @@ class MusicPlayerController(
     @Volatile
     private var activeAmbientTrack: AudioTrack? = null
 
+    @Volatile
+    private var currentLang: AppLanguage = AppLanguage.FR
+
     init {
         scope.launch {
             prefs.prefsFlow.collect { p ->
-                val combined = buildQueue(p.musicTracks)
+                val resolved = p.appLanguage.resolve()
+                currentLang = resolved
+                val combined = buildQueue(p.musicTracks, resolved)
                 _state.update { cur ->
                     val currentId = cur.currentTrack?.id
                     val resolvedCurrent = combined.firstOrNull { it.id == currentId }
@@ -102,12 +109,17 @@ class MusicPlayerController(
         }
     }
 
-    private fun buildQueue(userTracks: List<MusicTrack>): List<MusicTrack> {
+    private fun buildQueue(userTracks: List<MusicTrack>, lang: AppLanguage): List<MusicTrack> {
+        val artistLabel = when (lang.resolve()) {
+            AppLanguage.EN -> "Built-in ambiance"
+            AppLanguage.AR -> "أجواء مدمجة"
+            else -> "Ambiance intégrée"
+        }
         val builtInAmbients = AmbientSoundPreset.entries.map { preset ->
             MusicTrack(
                 id = preset.id,
-                title = preset.titleFr,
-                artist = "Ambiance intégrée",
+                title = preset.title(lang),
+                artist = artistLabel,
                 durationMs = 0L,
                 ambientPresetName = preset.name,
             )
@@ -215,11 +227,17 @@ class MusicPlayerController(
     }
 
     fun playAmbient(preset: AmbientSoundPreset) {
+        val lang = currentLang
+        val artistLabel = when (lang.resolve()) {
+            AppLanguage.EN -> "Built-in ambiance"
+            AppLanguage.AR -> "أجواء مدمجة"
+            else -> "Ambiance intégrée"
+        }
         val track = _state.value.queue.firstOrNull { it.ambientPresetName == preset.name }
             ?: MusicTrack(
                 id = preset.id,
-                title = preset.titleFr,
-                artist = "Ambiance intégrée",
+                title = preset.title(lang),
+                artist = artistLabel,
                 ambientPresetName = preset.name,
             )
         playTrack(track)
@@ -257,7 +275,12 @@ class MusicPlayerController(
 
         val uri = runCatching { Uri.parse(track.uriString) }.getOrNull()
         if (uri == null) {
-            _state.update { it.copy(isPreparing = false, errorMessage = "Source audio introuvable.") }
+            val msg = when (currentLang) {
+                AppLanguage.EN -> "Audio source not found."
+                AppLanguage.AR -> "مصدر الصوت غير موجود."
+                else -> "Source audio introuvable."
+            }
+            _state.update { it.copy(isPreparing = false, errorMessage = msg) }
             return
         }
 
@@ -296,29 +319,39 @@ class MusicPlayerController(
                 setOnErrorListener { _, what, extra ->
                     AppErrorLog.record(
                         "MusicPlayer",
-                        "Erreur lecture piste ${track.title} ($what/$extra)",
+                        "Playback error for ${track.title} ($what/$extra)",
                         severity = ErrorSeverity.WARNING,
                     )
+                    val msg = when (currentLang) {
+                        AppLanguage.EN -> "Unable to play \"${track.title}\"."
+                        AppLanguage.AR -> "تعذر تشغيل «${track.title}»."
+                        else -> "Impossible de lire « ${track.title} »."
+                    }
                     _state.update {
                         it.copy(
                             isPreparing = false,
                             isPlaying = false,
-                            errorMessage = "Impossible de lire « ${track.title} ».",
+                            errorMessage = msg,
                         )
                     }
-                    _events.tryEmit(MusicPlayerEvent.Error("Piste illisible : ${track.title}"))
+                    _events.tryEmit(MusicPlayerEvent.Error(msg))
                     true
                 }
                 prepareAsync()
             }
             mediaPlayer = mp
         }.onFailure { err ->
-            AppErrorLog.record("MusicPlayer", "Ouverture fichier audio impossible", err, ErrorSeverity.WARNING)
+            AppErrorLog.record("MusicPlayer", "Cannot open audio file", err, ErrorSeverity.WARNING)
+            val msg = when (currentLang) {
+                AppLanguage.EN -> "File unreachable (re-import if moved)."
+                AppLanguage.AR -> "تعذر الوصول إلى الملف (أعد استيراده إذا نُقل)."
+                else -> "Fichier inaccessible (réimportez-le si déplacé)."
+            }
             _state.update {
                 it.copy(
                     isPreparing = false,
                     isPlaying = false,
-                    errorMessage = "Fichier inaccessible (réimportez-le si déplacé).",
+                    errorMessage = msg,
                 )
             }
         }
@@ -517,8 +550,13 @@ class MusicPlayerController(
             }.getOrNull()
 
             if (audioTrack == null) {
+                val msg = when (currentLang) {
+                    AppLanguage.EN -> "Audio output unavailable."
+                    AppLanguage.AR -> "مخرج الصوت غير متاح."
+                    else -> "Sortie audio indisponible."
+                }
                 withContext(Dispatchers.Main) {
-                    _state.update { it.copy(isPlaying = false, errorMessage = "Sortie audio indisponible.") }
+                    _state.update { it.copy(isPlaying = false, errorMessage = msg) }
                 }
                 return@launch
             }
@@ -643,10 +681,18 @@ class MusicPlayerController(
     }
 
     private fun extractTrackMetadata(uri: Uri): MusicTrack? {
-        val fallbackName = queryDisplayName(uri) ?: "Piste audio"
+        val fallbackName = queryDisplayName(uri) ?: when (currentLang) {
+            AppLanguage.EN -> "Audio track"
+            AppLanguage.AR -> "مقطع صوتي"
+            else -> "Piste audio"
+        }
         val cleanFallbackTitle = fallbackName.substringBeforeLast('.').ifBlank { fallbackName }
         var title = cleanFallbackTitle
-        var artist = "Musique locale"
+        var artist = when (currentLang) {
+            AppLanguage.EN -> "Local music"
+            AppLanguage.AR -> "موسيقى محلية"
+            else -> "Musique locale"
+        }
         var duration = 0L
 
         val retriever = MediaMetadataRetriever()

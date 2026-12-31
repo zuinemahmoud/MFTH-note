@@ -14,6 +14,7 @@ import com.example.companion.MusicRepeatMode
 import com.example.companion.MusicTrack
 import com.example.data.model.AiActionSlot
 import com.example.data.model.AiRoutingMode
+import com.example.data.model.AppLanguage
 import com.example.data.model.HomeQuickAction
 import com.example.data.model.PromptPreset
 import com.example.data.model.SavedWebsite
@@ -39,6 +40,7 @@ import java.util.UUID
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "mfth_prefs")
 
 data class UserPrefs(
+    val appLanguage: AppLanguage = AppLanguage.SYSTEM,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val themePalette: ThemePalette = ThemePalette.INDIGO,
     val textScale: TextScaleOption = TextScaleOption.NORMAL,
@@ -114,6 +116,7 @@ class AppPreferences(
     private val json = Json { ignoreUnknownKeys = true }
 
     private object Keys {
+        val APP_LANGUAGE = stringPreferencesKey("app_language")
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val THEME_PALETTE = stringPreferencesKey("theme_palette")
         val TEXT_SCALE = stringPreferencesKey("text_scale")
@@ -183,6 +186,10 @@ class AppPreferences(
     }
 
     val prefsFlow: Flow<UserPrefs> = context.dataStore.data.map { prefs ->
+        val appLanguage = prefs[Keys.APP_LANGUAGE]?.let { name ->
+            AppLanguage.entries.firstOrNull { it.name == name }
+        } ?: AppLanguage.SYSTEM
+
         val theme = prefs[Keys.THEME_MODE]?.let { name ->
             ThemeMode.entries.firstOrNull { it.name == name }
         } ?: ThemeMode.SYSTEM
@@ -245,6 +252,7 @@ class AppPreferences(
         }
 
         UserPrefs(
+            appLanguage = appLanguage,
             themeMode = theme,
             themePalette = palette,
             textScale = textScale,
@@ -259,9 +267,9 @@ class AppPreferences(
             favoriteTemplateIds = favTemplates,
             userPromptPresets = userPresets,
             favoritePromptPresetIds = favPresets,
-            defaultTimeoutSec = (prefs[Keys.TIMEOUT_SEC] ?: 60).coerceIn(10, 300),
-            aiTemperature = (prefs[Keys.AI_TEMPERATURE] ?: 0.4f).coerceIn(0f, 1.5f),
-            aiMaxTokens = (prefs[Keys.AI_MAX_TOKENS] ?: 4096).coerceIn(512, 16384),
+            defaultTimeoutSec = (prefs[Keys.TIMEOUT_SEC] ?: 60).coerceIn(10, 600),
+            aiTemperature = (prefs[Keys.AI_TEMPERATURE] ?: 0.4f).coerceIn(0f, 2.0f),
+            aiMaxTokens = (prefs[Keys.AI_MAX_TOKENS] ?: 4096).coerceIn(256, 32768),
             aiRoutingMode = routing,
             customSystemAssistant = prefs[Keys.CUSTOM_SYS_ASSISTANT].orEmpty(),
             customSystemFinalPrompt = prefs[Keys.CUSTOM_SYS_FINAL].orEmpty(),
@@ -324,6 +332,10 @@ class AppPreferences(
     private fun decodeStringSet(raw: String?): Set<String> {
         if (raw.isNullOrBlank()) return emptySet()
         return runCatching { json.decodeFromString<Set<String>>(raw) }.getOrDefault(emptySet())
+    }
+
+    suspend fun setAppLanguage(language: AppLanguage) {
+        context.dataStore.edit { it[Keys.APP_LANGUAGE] = language.name }
     }
 
     suspend fun setThemeMode(mode: ThemeMode) {
@@ -396,15 +408,15 @@ class AppPreferences(
     }
 
     suspend fun setTimeoutSec(seconds: Int) {
-        context.dataStore.edit { it[Keys.TIMEOUT_SEC] = seconds.coerceIn(10, 300) }
+        context.dataStore.edit { it[Keys.TIMEOUT_SEC] = seconds.coerceIn(10, 600) }
     }
 
     suspend fun setAiTemperature(temp: Float) {
-        context.dataStore.edit { it[Keys.AI_TEMPERATURE] = temp.coerceIn(0f, 1.5f) }
+        context.dataStore.edit { it[Keys.AI_TEMPERATURE] = temp.coerceIn(0f, 2.0f) }
     }
 
     suspend fun setAiMaxTokens(tokens: Int) {
-        context.dataStore.edit { it[Keys.AI_MAX_TOKENS] = tokens.coerceIn(512, 16384) }
+        context.dataStore.edit { it[Keys.AI_MAX_TOKENS] = tokens.coerceIn(256, 32768) }
     }
 
     suspend fun setAiRoutingMode(mode: AiRoutingMode) {
@@ -712,6 +724,7 @@ class AppPreferences(
     suspend fun exportSettingsBackup(): SettingsBackup {
         val cur = prefsFlow.first()
         return SettingsBackup(
+            appLanguage = cur.appLanguage,
             themeMode = cur.themeMode,
             themePalette = cur.themePalette,
             textScale = cur.textScale,
@@ -779,6 +792,7 @@ class AppPreferences(
 
     suspend fun applySettingsBackup(backup: SettingsBackup, mergeFavorites: Boolean) {
         context.dataStore.edit { prefs ->
+            prefs[Keys.APP_LANGUAGE] = backup.appLanguage.name
             prefs[Keys.THEME_MODE] = backup.themeMode.name
             prefs[Keys.THEME_PALETTE] = backup.themePalette.name
             prefs[Keys.TEXT_SCALE] = backup.textScale.name
@@ -787,9 +801,9 @@ class AppPreferences(
             prefs[Keys.VIBRATE_ON_COPY] = backup.vibrateOnCopy
             prefs[Keys.SOUND_FEEDBACK] = backup.soundFeedbackEnabled
             prefs[Keys.FLOATING_MENU] = backup.floatingMenuEnabled
-            prefs[Keys.TIMEOUT_SEC] = backup.defaultTimeoutSec.coerceIn(10, 300)
-            prefs[Keys.AI_TEMPERATURE] = backup.aiTemperature.coerceIn(0f, 1.5f)
-            prefs[Keys.AI_MAX_TOKENS] = backup.aiMaxTokens.coerceIn(512, 16384)
+            prefs[Keys.TIMEOUT_SEC] = backup.defaultTimeoutSec.coerceIn(10, 600)
+            prefs[Keys.AI_TEMPERATURE] = backup.aiTemperature.coerceIn(0f, 2.0f)
+            prefs[Keys.AI_MAX_TOKENS] = backup.aiMaxTokens.coerceIn(256, 32768)
             prefs[Keys.AI_ROUTING_MODE] = backup.aiRoutingMode.name
             if (backup.customSystemAssistant.isNotBlank()) prefs[Keys.CUSTOM_SYS_ASSISTANT] = backup.customSystemAssistant
             if (backup.customSystemFinalPrompt.isNotBlank()) prefs[Keys.CUSTOM_SYS_FINAL] = backup.customSystemFinalPrompt

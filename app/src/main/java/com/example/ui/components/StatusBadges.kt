@@ -30,6 +30,10 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.companion.CompanionCopy
+import com.example.data.i18n.LocalAppLanguage
+import com.example.data.i18n.LocalStrings
+import com.example.data.i18n.label
 import com.example.data.model.ProgressStatus
 import com.example.data.model.SendDestination
 import com.example.data.model.SendStatus
@@ -88,17 +92,18 @@ fun SendStatusPill(
     onClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
+    val lang = LocalAppLanguage.current
     val colors = MfthThemeTokens.status
     val pair = if (status == SendStatus.SENT) colors.sent else colors.neutral
     val icon = if (status == SendStatus.SENT) Icons.AutoMirrored.Outlined.Send else Icons.Outlined.Upcoming
     val label = if (status == SendStatus.SENT && !compact) {
         buildString {
-            append("Envoyé")
-            destination?.let { append(" · ${it.labelFr}") }
-            sentAt?.let { append(" (${DateFormatHelper.formatShort(it)})") }
+            append(status.label(lang))
+            destination?.let { append(" · ${it.label(lang)}") }
+            sentAt?.let { append(" (${DateFormatHelper.formatShort(it, lang)})") }
         }
     } else {
-        status.labelFr
+        status.label(lang)
     }
     StatusPill(
         label = label,
@@ -117,6 +122,7 @@ fun ValidityStatusPill(
     onClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
+    val lang = LocalAppLanguage.current
     val colors = MfthThemeTokens.status
     val (pair, icon) = when (status) {
         ValidityStatus.VALID -> colors.valid to Icons.Outlined.CheckCircle
@@ -124,7 +130,7 @@ fun ValidityStatusPill(
         ValidityStatus.TO_VERIFY -> colors.toVerify to Icons.AutoMirrored.Outlined.HelpOutline
     }
     StatusPill(
-        label = status.labelFr,
+        label = status.label(lang),
         icon = icon,
         contentColor = pair.content,
         containerColor = pair.container,
@@ -140,6 +146,7 @@ fun ProgressStatusPill(
     onClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
+    val lang = LocalAppLanguage.current
     val colors = MfthThemeTokens.status
     val (pair, icon) = when (status) {
         ProgressStatus.TODO -> colors.neutral to Icons.Outlined.RadioButtonUnchecked
@@ -147,7 +154,7 @@ fun ProgressStatusPill(
         ProgressStatus.DONE -> colors.valid to Icons.Outlined.TaskAlt
     }
     StatusPill(
-        label = status.labelFr,
+        label = status.label(lang),
         icon = icon,
         contentColor = pair.content,
         containerColor = pair.container,
@@ -159,9 +166,10 @@ fun ProgressStatusPill(
 
 @Composable
 fun ModifiedSinceSentBadge(modifier: Modifier = Modifier) {
+    val s = LocalStrings.current
     val colors = MfthThemeTokens.status.toVerify
     StatusPill(
-        label = "Modifié depuis l'envoi",
+        label = s.project.modifiedSinceSent,
         icon = Icons.Outlined.EditNote,
         contentColor = colors.content,
         containerColor = colors.container,

@@ -89,6 +89,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.companion.CompanionCopy
+import com.example.data.i18n.LocalAppLanguage
+import com.example.data.i18n.LocalStrings
+import com.example.data.i18n.label
 import com.example.data.model.AiRoutingMode
 import com.example.data.model.ClipboardCategory
 import com.example.data.model.ClipboardEntryEntity
@@ -130,6 +134,8 @@ fun ClipboardEntryCard(
     onShare: () -> Unit,
     onDelete: () -> Unit,
 ) {
+    val lang = LocalAppLanguage.current
+    val s = LocalStrings.current
     val accent = Color(entry.category.colorHex)
     val tokenEstimate = remember(entry.content) { TokenEstimator.estimateTokens(entry.content) }
 
@@ -179,7 +185,7 @@ fun ClipboardEntryCard(
                     ) {
                         Icon(
                             imageVector = iconForClipboardCategory(entry.category),
-                            contentDescription = entry.category.labelFr,
+                            contentDescription = entry.category.label(lang),
                             tint = accent,
                             modifier = Modifier
                                 .padding(5.dp)
@@ -198,7 +204,7 @@ fun ClipboardEntryCard(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             Text(
-                                text = "${entry.category.labelFr} · ${DateFormatHelper.formatRelative(entry.lastCopiedAt)}",
+                                text = "${entry.category.label(lang)} · ${DateFormatHelper.formatRelative(entry.lastCopiedAt, lang)}",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
@@ -223,7 +229,7 @@ fun ClipboardEntryCard(
                         IconButton(onClick = onCopy) {
                             Icon(
                                 imageVector = Icons.Outlined.ContentCopy,
-                                contentDescription = "Copier",
+                                contentDescription = s.common.copy,
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(20.dp),
                             )
@@ -231,14 +237,18 @@ fun ClipboardEntryCard(
                         IconButton(onClick = onToggleExpand) {
                             Icon(
                                 imageVector = if (isExpanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
-                                contentDescription = if (isExpanded) "Réduire" else "Agrandir",
+                                contentDescription = if (isExpanded) {
+                                    CompanionCopy.t(lang, "Réduire", "Collapse", "طي")
+                                } else {
+                                    CompanionCopy.t(lang, "Agrandir", "Expand", "توسيع")
+                                },
                                 modifier = Modifier.size(20.dp),
                             )
                         }
                     } else if (isSelected) {
                         Icon(
                             imageVector = Icons.Outlined.CheckCircle,
-                            contentDescription = "Sélectionné",
+                            contentDescription = CompanionCopy.t(lang, "Sélectionné", "Selected", "محدد"),
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.padding(end = 8.dp),
                         )
@@ -280,7 +290,7 @@ fun ClipboardEntryCard(
                 ) {
                     if (entry.isPinned) {
                         MiniBadge(
-                            label = "Épinglé",
+                            label = CompanionCopy.t(lang, "Épinglé", "Pinned", "مثبّت"),
                             icon = Icons.Rounded.PushPin,
                             contentColor = accent,
                             containerColor = accent.copy(alpha = 0.14f),
@@ -288,7 +298,7 @@ fun ClipboardEntryCard(
                     }
                     if (entry.isFavorite) {
                         MiniBadge(
-                            label = "Favori",
+                            label = s.common.favorite,
                             icon = Icons.Outlined.Star,
                             contentColor = MaterialTheme.colorScheme.tertiary,
                             containerColor = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.7f),
@@ -296,7 +306,12 @@ fun ClipboardEntryCard(
                     }
                     if (projectNameIfSent != null) {
                         MiniBadge(
-                            label = "Dans $projectNameIfSent",
+                            label = CompanionCopy.t(
+                                lang,
+                                "Dans $projectNameIfSent",
+                                "In $projectNameIfSent",
+                                "في $projectNameIfSent",
+                            ),
                             icon = Icons.AutoMirrored.Outlined.DriveFileMove,
                             contentColor = MaterialTheme.colorScheme.secondary,
                             containerColor = MaterialTheme.colorScheme.secondaryContainer,
@@ -321,7 +336,12 @@ fun ClipboardEntryCard(
                             color = MaterialTheme.colorScheme.surfaceContainerHigh,
                         ) {
                             Text(
-                                text = "${entry.content.length} car. · ~$tokenEstimate tok.",
+                                text = CompanionCopy.t(
+                                    lang,
+                                    "${entry.content.length} car. · ~$tokenEstimate tok.",
+                                    "${entry.content.length} ch. · ~$tokenEstimate tok.",
+                                    "${entry.content.length} حرف · ~$tokenEstimate رمز",
+                                ),
                                 style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFontFamily),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
@@ -337,39 +357,58 @@ fun ClipboardEntryCard(
                         horizontalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
                         IconButton(onClick = onSendToProject) {
-                            Icon(Icons.AutoMirrored.Outlined.DriveFileMove, contentDescription = "Envoyer vers un projet", tint = MaterialTheme.colorScheme.primary)
+                            Icon(
+                                Icons.AutoMirrored.Outlined.DriveFileMove,
+                                contentDescription = s.clipboard.sendToProject,
+                                tint = MaterialTheme.colorScheme.primary,
+                            )
                         }
                         IconButton(onClick = onChangeCategory) {
-                            Icon(Icons.Outlined.Category, contentDescription = "Changer de catégorie")
+                            Icon(
+                                Icons.Outlined.Category,
+                                contentDescription = CompanionCopy.t(lang, "Changer de catégorie", "Change category", "تغيير الفئة"),
+                            )
                         }
                         IconButton(onClick = onTogglePin) {
                             Icon(
                                 if (entry.isPinned) Icons.Rounded.PushPin else Icons.Outlined.PushPin,
-                                contentDescription = if (entry.isPinned) "Désépingler" else "Épingler",
+                                contentDescription = if (entry.isPinned) {
+                                    CompanionCopy.t(lang, "Désépingler", "Unpin", "إلغاء التثبيت")
+                                } else {
+                                    CompanionCopy.t(lang, "Épingler", "Pin", "تثبيت")
+                                },
                                 tint = if (entry.isPinned) accent else MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
                         IconButton(onClick = onToggleFavorite) {
                             Icon(
                                 if (entry.isFavorite) Icons.Outlined.Star else Icons.Outlined.StarBorder,
-                                contentDescription = if (entry.isFavorite) "Retirer des favoris" else "Ajouter aux favoris",
+                                contentDescription = if (entry.isFavorite) {
+                                    CompanionCopy.t(lang, "Retirer des favoris", "Remove favorite", "إزالة من المفضلة")
+                                } else {
+                                    CompanionCopy.t(lang, "Ajouter aux favoris", "Add to favorites", "إضافة للمفضلة")
+                                },
                                 tint = if (entry.isFavorite) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
                         IconButton(onClick = onEdit) {
-                            Icon(Icons.Outlined.Edit, contentDescription = "Modifier")
+                            Icon(Icons.Outlined.Edit, contentDescription = s.common.edit)
                         }
                         IconButton(onClick = onShare) {
-                            Icon(Icons.Outlined.Share, contentDescription = "Partager")
+                            Icon(Icons.Outlined.Share, contentDescription = s.common.share)
                         }
                         IconButton(onClick = onToggleArchive) {
                             Icon(
                                 if (entry.isArchived) Icons.Outlined.Unarchive else Icons.Outlined.Archive,
-                                contentDescription = if (entry.isArchived) "Désarchiver" else "Archiver",
+                                contentDescription = if (entry.isArchived) {
+                                    CompanionCopy.t(lang, "Désarchiver", "Unarchive", "إلغاء الأرشفة")
+                                } else {
+                                    CompanionCopy.t(lang, "Archiver", "Archive", "أرشفة")
+                                },
                             )
                         }
                         IconButton(onClick = onDelete) {
-                            Icon(Icons.Outlined.DeleteOutline, contentDescription = "Supprimer", tint = MaterialTheme.colorScheme.error)
+                            Icon(Icons.Outlined.DeleteOutline, contentDescription = s.common.delete, tint = MaterialTheme.colorScheme.error)
                         }
                     }
                 }
@@ -404,6 +443,8 @@ fun ClipboardAutoCapturedBanner(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val lang = LocalAppLanguage.current
+    val s = LocalStrings.current
     AnimatedVisibility(
         visible = event != null,
         enter = slideInVertically { -it } + fadeIn(),
@@ -439,8 +480,21 @@ fun ClipboardAutoCapturedBanner(
                     }
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = if (ev.isDuplicate) "Copie retrouvée · ${ev.entry.category.labelFr} (×${ev.entry.copyCount})"
-                            else "Capturé & classé · ${ev.entry.category.labelFr}",
+                            text = if (ev.isDuplicate) {
+                                CompanionCopy.t(
+                                    lang,
+                                    "Copie retrouvée · ${ev.entry.category.label(lang)} (×${ev.entry.copyCount})",
+                                    "Duplicate found · ${ev.entry.category.label(lang)} (×${ev.entry.copyCount})",
+                                    "نسخة مكررة · ${ev.entry.category.label(lang)} (×${ev.entry.copyCount})",
+                                )
+                            } else {
+                                CompanionCopy.t(
+                                    lang,
+                                    "Capturé & classé · ${ev.entry.category.label(lang)}",
+                                    "Captured & sorted · ${ev.entry.category.label(lang)}",
+                                    "تم الالتقاط والتصنيف · ${ev.entry.category.label(lang)}",
+                                )
+                            },
                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                             color = MaterialTheme.colorScheme.onSecondaryContainer,
                             maxLines = 1,
@@ -458,9 +512,9 @@ fun ClipboardAutoCapturedBanner(
                             onDismiss()
                             onOpenClipboard()
                         },
-                    ) { Text("Voir") }
+                    ) { Text(CompanionCopy.t(lang, "Voir", "View", "عرض")) }
                     IconButton(onClick = onDismiss) {
-                        Icon(Icons.Outlined.Close, contentDescription = "Fermer", modifier = Modifier.size(18.dp))
+                        Icon(Icons.Outlined.Close, contentDescription = s.common.close, modifier = Modifier.size(18.dp))
                     }
                 }
             }
@@ -471,14 +525,17 @@ fun ClipboardAutoCapturedBanner(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ClipboardCategoryPickerDialog(
-    title: String = "Choisir une catégorie",
+    title: String? = null,
     current: ClipboardCategory?,
     onSelect: (ClipboardCategory) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val lang = LocalAppLanguage.current
+    val s = LocalStrings.current
+    val resolvedTitle = title ?: CompanionCopy.t(lang, "Choisir une catégorie", "Choose a category", "اختر فئة")
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(title) },
+        title = { Text(resolvedTitle) },
         text = {
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -488,7 +545,7 @@ fun ClipboardCategoryPickerDialog(
                     FilterChip(
                         selected = cat == current,
                         onClick = { onSelect(cat) },
-                        label = { Text(cat.labelFr) },
+                        label = { Text(cat.label(lang)) },
                         leadingIcon = {
                             Icon(
                                 iconForClipboardCategory(cat),
@@ -501,7 +558,7 @@ fun ClipboardCategoryPickerDialog(
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Fermer") } },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(s.common.close) } },
     )
 }
 
@@ -513,6 +570,8 @@ fun ClipboardEditDialog(
     onSave: (title: String, content: String, category: ClipboardCategory, tagsCsv: String) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val lang = LocalAppLanguage.current
+    val s = LocalStrings.current
     var title by remember(existing?.id) { mutableStateOf(existing?.title.orEmpty()) }
     var content by remember(existing?.id, initialPasteText) {
         mutableStateOf(existing?.content ?: initialPasteText)
@@ -522,7 +581,15 @@ fun ClipboardEditDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (existing == null) "Ajouter au presse-papiers" else "Modifier l'élément") },
+        title = {
+            Text(
+                if (existing == null) {
+                    CompanionCopy.t(lang, "Ajouter au presse-papiers", "Add to clipboard", "إضافة إلى الحافظة")
+                } else {
+                    CompanionCopy.t(lang, "Modifier l'élément", "Edit entry", "تعديل العنصر")
+                },
+            )
+        },
         text = {
             Column(
                 modifier = Modifier
@@ -533,20 +600,20 @@ fun ClipboardEditDialog(
                 OutlinedTextField(
                     value = title,
                     onValueChange = { title = it },
-                    label = { Text("Titre (auto si vide)") },
+                    label = { Text(CompanionCopy.t(lang, "Titre (auto si vide)", "Title (auto if blank)", "العنوان (تلقائي إذا فارغ)")) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 OutlinedTextField(
                     value = content,
                     onValueChange = { content = it },
-                    label = { Text("Contenu") },
+                    label = { Text(CompanionCopy.t(lang, "Contenu", "Content", "المحتوى")) },
                     minLines = 3,
                     maxLines = 8,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 if (existing != null) {
-                    Text("Catégorie", style = MaterialTheme.typography.labelLarge)
+                    Text(s.clipboard.categoryLabel, style = MaterialTheme.typography.labelLarge)
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -555,14 +622,14 @@ fun ClipboardEditDialog(
                             FilterChip(
                                 selected = cat == category,
                                 onClick = { category = cat },
-                                label = { Text(cat.labelFr) },
+                                label = { Text(cat.label(lang)) },
                             )
                         }
                     }
                     OutlinedTextField(
                         value = tags,
                         onValueChange = { tags = it },
-                        label = { Text("Tags (séparés par des virgules)") },
+                        label = { Text(CompanionCopy.t(lang, "Tags (séparés par des virgules)", "Tags (comma-separated)", "وسوم (مفصولة بفواصل)")) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -573,10 +640,10 @@ fun ClipboardEditDialog(
             Button(
                 enabled = content.isNotBlank(),
                 onClick = { onSave(title, content, category, tags) },
-            ) { Text("Enregistrer") }
+            ) { Text(s.common.save) }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Annuler") }
+            TextButton(onClick = onDismiss) { Text(s.common.cancel) }
         },
     )
 }
@@ -590,6 +657,8 @@ fun SendToProjectDialog(
     onConfirm: (projectId: String, sectionId: String?) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val lang = LocalAppLanguage.current
+    val s = LocalStrings.current
     var selectedProjectId by remember(projects) { mutableStateOf(projects.firstOrNull()?.project?.id) }
     var selectedSectionId by remember { mutableStateOf<String?>(null) }
 
@@ -606,13 +675,28 @@ fun SendToProjectDialog(
         onDismissRequest = onDismiss,
         title = {
             Text(
-                if (entryCount == 1) "Envoyer vers un projet"
-                else "Envoyer $entryCount éléments vers un projet"
+                if (entryCount == 1) {
+                    s.clipboard.sendToProject
+                } else {
+                    CompanionCopy.t(
+                        lang,
+                        "Envoyer $entryCount éléments vers un projet",
+                        "Send $entryCount items to a project",
+                        "إرسال $entryCount عناصر إلى مشروع",
+                    )
+                },
             )
         },
         text = {
             if (projects.isEmpty()) {
-                Text("Aucun projet actif. Créez d'abord un projet depuis l'accueil.")
+                Text(
+                    CompanionCopy.t(
+                        lang,
+                        "Aucun projet actif. Créez d'abord un projet depuis l'accueil.",
+                        "No active project. Create one from Home first.",
+                        "لا يوجد مشروع نشط. أنشئ مشروعاً من الرئيسية أولاً.",
+                    ),
+                )
             } else {
                 Column(
                     modifier = Modifier
@@ -620,7 +704,7 @@ fun SendToProjectDialog(
                         .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Text("Projet", style = MaterialTheme.typography.labelLarge)
+                    Text(CompanionCopy.t(lang, "Projet", "Project", "المشروع"), style = MaterialTheme.typography.labelLarge)
                     projects.forEach { summary ->
                         val p = summary.project
                         Row(
@@ -639,7 +723,10 @@ fun SendToProjectDialog(
                     }
                     if (sections.isNotEmpty()) {
                         HorizontalDivider()
-                        Text("Rubrique de destination", style = MaterialTheme.typography.labelLarge)
+                        Text(
+                            CompanionCopy.t(lang, "Rubrique de destination", "Target section", "القسم الهدف"),
+                            style = MaterialTheme.typography.labelLarge,
+                        )
                         sections.forEach { sec ->
                             Row(
                                 modifier = Modifier
@@ -667,10 +754,10 @@ fun SendToProjectDialog(
                     val secId = selectedSectionId ?: sections.firstOrNull { it.isInbox }?.id
                     onConfirm(pid, secId)
                 },
-            ) { Text("Envoyer") }
+            ) { Text(CompanionCopy.t(lang, "Envoyer", "Send", "إرسال")) }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Annuler") }
+            TextButton(onClick = onDismiss) { Text(s.common.cancel) }
         },
     )
 }
@@ -692,6 +779,8 @@ fun ClipboardOptionsSheet(
     onRequestClearUnpinned: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val lang = LocalAppLanguage.current
+    val s = LocalStrings.current
     var limitDraft by remember(prefs.clipboardMaxHistory) {
         mutableFloatStateOf(prefs.clipboardMaxHistory.toFloat())
     }
@@ -709,35 +798,64 @@ fun ClipboardOptionsSheet(
                 .padding(bottom = 26.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text("Options du presse-papiers", style = MaterialTheme.typography.titleLarge)
+            Text(
+                CompanionCopy.t(lang, "Options du presse-papiers", "Clipboard options", "خيارات الحافظة"),
+                style = MaterialTheme.typography.titleLarge,
+            )
 
             OptionSwitchRow(
-                title = "Capture automatique",
-                subtitle = "Récupère automatiquement chaque nouveau texte copié à l'ouverture ou pendant l'utilisation (conforme Android 10+).",
+                title = s.clipboard.autoCaptureToggle,
+                subtitle = CompanionCopy.t(
+                    lang,
+                    "Récupère automatiquement chaque nouveau texte copié à l'ouverture ou pendant l'utilisation (conforme Android 10+).",
+                    "Automatically captures copied text on open or during use (Android 10+ compliant).",
+                    "يلتقط كل نص جديد منسوخ تلقائياً عند الفتح أو أثناء الاستخدام (متوافق مع أندرويد 10+).",
+                ),
                 checked = prefs.clipboardAutoCapture,
                 onCheckedChange = onToggleAutoCapture,
             )
             OptionSwitchRow(
-                title = "Ignorer les contenus sensibles",
-                subtitle = "Écarte les mots de passe marqués par le système et les clés API détectées localement.",
+                title = s.clipboard.ignoreSensitiveToggle,
+                subtitle = CompanionCopy.t(
+                    lang,
+                    "Écarte les mots de passe marqués par le système et les clés API détectées localement.",
+                    "Skips system-marked passwords and locally detected API keys.",
+                    "يتجاهل كلمات المرور المحمية من النظام ومفاتيح API المكتشفة محلياً.",
+                ),
                 checked = prefs.clipboardIgnoreSensitive,
                 onCheckedChange = onToggleIgnoreSensitive,
             )
             OptionSwitchRow(
-                title = "Fusionner les doublons",
-                subtitle = "Met à jour l'heure et incrémente le compteur ×N au lieu de dupliquer.",
+                title = s.clipboard.dedupeToggle,
+                subtitle = CompanionCopy.t(
+                    lang,
+                    "Met à jour l'heure et incrémente le compteur ×N au lieu de dupliquer.",
+                    "Updates timestamp and increments ×N counter instead of duplicating.",
+                    "يحدّث التوقيت ويزيد العداد ×N بدلاً من التكرار.",
+                ),
                 checked = prefs.clipboardDedupe,
                 onCheckedChange = onToggleDedupe,
             )
 
             HorizontalDivider()
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                val cap = (limitDraft / 10).toInt() * 10
                 Text(
-                    text = "Limite d'historique : ${(limitDraft / 10).toInt() * 10} éléments",
+                    text = CompanionCopy.t(
+                        lang,
+                        "Limite d'historique : $cap éléments",
+                        "History limit: $cap items",
+                        "حد السجل: $cap عنصر",
+                    ),
                     style = MaterialTheme.typography.titleSmall,
                 )
                 Text(
-                    text = "Les éléments épinglés et favoris ne sont jamais supprimés automatiquement.",
+                    text = CompanionCopy.t(
+                        lang,
+                        "Les éléments épinglés et favoris ne sont jamais supprimés automatiquement.",
+                        "Pinned and favorite items are never auto-deleted.",
+                        "العناصر المثبتة والمفضلة لا تُحذف تلقائياً أبداً.",
+                    ),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -751,7 +869,10 @@ fun ClipboardOptionsSheet(
 
             HorizontalDivider()
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Mode IA pour « Trier par IA »", style = MaterialTheme.typography.titleSmall)
+                Text(
+                    CompanionCopy.t(lang, "Mode IA pour « ${s.clipboard.smartSortAi} »", "AI mode for “${s.clipboard.smartSortAi}”", "وضع الذكاء لـ «${s.clipboard.smartSortAi}»"),
+                    style = MaterialTheme.typography.titleSmall,
+                )
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -760,7 +881,7 @@ fun ClipboardOptionsSheet(
                         FilterChip(
                             selected = prefs.aiRoutingMode == mode,
                             onClick = { onSelectAiRoutingMode(mode) },
-                            label = { Text(mode.labelFr) },
+                            label = { Text(mode.label(lang)) },
                         )
                     }
                 }
@@ -775,7 +896,7 @@ fun ClipboardOptionsSheet(
                 ) {
                     Icon(Icons.Outlined.Category, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Reclasser")
+                    Text(CompanionCopy.t(lang, "Reclasser", "Reclassify", "إعادة تصنيف"))
                 }
                 Button(
                     onClick = {
@@ -787,12 +908,15 @@ fun ClipboardOptionsSheet(
                 ) {
                     Icon(Icons.Outlined.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Trier par IA")
+                    Text(s.clipboard.smartSortAi)
                 }
             }
 
             HorizontalDivider()
-            Text("Export de la liste affichée", style = MaterialTheme.typography.titleSmall)
+            Text(
+                CompanionCopy.t(lang, "Export de la liste affichée", "Export current list", "تصدير القائمة المعروضة"),
+                style = MaterialTheme.typography.titleSmall,
+            )
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(
                     onClick = {
@@ -814,7 +938,7 @@ fun ClipboardOptionsSheet(
                 ) {
                     Icon(Icons.Outlined.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Copier JSON")
+                    Text(s.clipboard.exportJson)
                 }
             }
 
@@ -827,7 +951,7 @@ fun ClipboardOptionsSheet(
             ) {
                 Icon(Icons.Outlined.DeleteOutline, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(6.dp))
-                Text("Vider les non épinglés", color = MaterialTheme.colorScheme.error)
+                Text(s.clipboard.clearUnpinned, color = MaterialTheme.colorScheme.error)
             }
         }
     }

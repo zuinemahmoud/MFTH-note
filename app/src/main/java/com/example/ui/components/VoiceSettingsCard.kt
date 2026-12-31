@@ -13,9 +13,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.VolumeUp
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.StopCircle
-import androidx.compose.material.icons.outlined.VolumeUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -42,6 +42,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.MfthApplication
+import com.example.companion.CompanionCopy
+import com.example.data.i18n.LocalAppLanguage
+import com.example.data.i18n.LocalStrings
 import com.example.data.prefs.UserPrefs
 import com.example.util.SpeechTextUtils
 
@@ -62,6 +65,8 @@ fun VoiceSettingsCard(
     onShowMessage: (String) -> Unit,
 ) {
     val context = LocalContext.current
+    val s = LocalStrings.current
+    val lang = LocalAppLanguage.current
     val container = remember(context) { (context.applicationContext as MfthApplication).container }
     val ttsController = container.ttsController
     val sttController = container.sttController
@@ -110,15 +115,20 @@ fun VoiceSettingsCard(
                     modifier = Modifier.weight(1f),
                 ) {
                     Icon(
-                        Icons.Outlined.VolumeUp,
+                        Icons.AutoMirrored.Outlined.VolumeUp,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(20.dp),
                     )
                     Column {
-                        Text("Synthèse vocale (TTS natif)", style = MaterialTheme.typography.titleSmall)
+                        Text(s.voice.ttsEnabledLabel, style = MaterialTheme.typography.titleSmall)
                         Text(
-                            "Utilise le moteur Android sans clé API ni service externe.",
+                            CompanionCopy.t(
+                                lang,
+                                "Utilise le moteur Android sans clé API ni service externe.",
+                                "Uses Android native speech engine with zero API key needed.",
+                                "يستخدم محرك أندرويد المدمج دون مفاتيح API أو خدمة خارجية.",
+                            ),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -137,9 +147,14 @@ fun VoiceSettingsCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                    Text("Lire auto les réponses IA", style = MaterialTheme.typography.labelMedium)
+                    Text(s.voice.ttsAutoReadLabel, style = MaterialTheme.typography.labelMedium)
                     Text(
-                        "Énonce chaque nouvelle réponse reçue dans l'Assistant.",
+                        CompanionCopy.t(
+                            lang,
+                            "Énonce chaque nouvelle réponse reçue dans l'Assistant.",
+                            "Reads aloud every new reply received in the Assistant.",
+                            "يقرأ تلقائياً كل رد جديد من المساعد.",
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -158,9 +173,14 @@ fun VoiceSettingsCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                    Text("Ignorer le Markdown / code", style = MaterialTheme.typography.labelMedium)
+                    Text(s.voice.ttsStripMdLabel, style = MaterialTheme.typography.labelMedium)
                     Text(
-                        "Adoucit la lecture en remplaçant les blocs de code et symboles.",
+                        CompanionCopy.t(
+                            lang,
+                            "Adoucit la lecture en remplaçant les blocs de code et symboles.",
+                            "Smooths speech by skipping code fences and Markdown symbols.",
+                            "ينعم القراءة بتجاهل رموز Markdown وكتل الكود.",
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -179,7 +199,7 @@ fun VoiceSettingsCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    "Vitesse : ${"%.2f".format(rateDraft)}×",
+                    "${s.voice.ttsRateLabel} : ${"%.2f".format(rateDraft)}×",
                     style = MaterialTheme.typography.labelMedium,
                 )
                 TextButton(
@@ -191,7 +211,7 @@ fun VoiceSettingsCard(
                     },
                     modifier = Modifier.testTag("settings_tts_reset_button"),
                 ) {
-                    Text("Par défaut")
+                    Text(s.common.reset)
                 }
             }
             Slider(
@@ -204,7 +224,7 @@ fun VoiceSettingsCard(
             )
 
             Text(
-                "Hauteur de voix (pitch) : ${"%.2f".format(pitchDraft)}",
+                "${s.voice.ttsPitchLabel} : ${"%.2f".format(pitchDraft)}",
                 style = MaterialTheme.typography.labelMedium,
             )
             Slider(
@@ -216,17 +236,18 @@ fun VoiceSettingsCard(
                 modifier = Modifier.testTag("settings_tts_pitch_slider"),
             )
 
-            Text("Langue TTS", style = MaterialTheme.typography.labelMedium)
+            Text(s.voice.ttsLangLabel, style = MaterialTheme.typography.labelMedium)
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 SpeechTextUtils.SUPPORTED_LANGUAGES.forEach { (tag, label) ->
+                    val chipLabel = if (tag.isBlank()) s.voice.systemAutoVoice else label
                     FilterChip(
                         selected = prefs.ttsLanguageTag == tag,
                         onClick = { onTtsLanguageChange(tag) },
                         enabled = prefs.ttsEnabled,
-                        label = { Text(label) },
+                        label = { Text(chipLabel) },
                         modifier = Modifier.testTag("settings_tts_lang_${tag.ifBlank { "system" }.lowercase()}"),
                     )
                 }
@@ -251,12 +272,12 @@ fun VoiceSettingsCard(
                     .testTag("settings_tts_test_button"),
             ) {
                 Icon(
-                    if (isSpeaking) Icons.Outlined.StopCircle else Icons.Outlined.VolumeUp,
+                    if (isSpeaking) Icons.Outlined.StopCircle else Icons.AutoMirrored.Outlined.VolumeUp,
                     contentDescription = null,
                     modifier = Modifier.size(18.dp),
                 )
                 Spacer(modifier = Modifier.width(8.dp))
-                Text(if (isSpeaking) "Arrêter le test vocal" else "Tester la voix (TTS)")
+                Text(if (isSpeaking) s.voice.stopReadingBtn else s.voice.testVoiceBtn)
             }
 
             HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
@@ -272,25 +293,31 @@ fun VoiceSettingsCard(
                     modifier = Modifier.size(20.dp),
                 )
                 Column {
-                    Text("Dictée vocale (STT natif)", style = MaterialTheme.typography.titleSmall)
+                    Text(s.voice.dictateBtn, style = MaterialTheme.typography.titleSmall)
                     Text(
-                        "Reconnaissance Android intégrée (avec repli système automatique).",
+                        CompanionCopy.t(
+                            lang,
+                            "Reconnaissance Android intégrée (avec repli système automatique).",
+                            "Built-in Android speech recognition with automatic system fallback.",
+                            "التعرّف الصوتي المدمج في أندرويد مع التحويل التلقائي للنظام.",
+                        ),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
 
-            Text("Langue de dictée", style = MaterialTheme.typography.labelMedium)
+            Text(s.voice.sttLangLabel, style = MaterialTheme.typography.labelMedium)
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 SpeechTextUtils.SUPPORTED_LANGUAGES.forEach { (tag, label) ->
+                    val chipLabel = if (tag.isBlank()) s.voice.systemAutoVoice else label
                     FilterChip(
                         selected = prefs.sttLanguageTag == tag,
                         onClick = { onSttLanguageChange(tag) },
-                        label = { Text(label) },
+                        label = { Text(chipLabel) },
                         modifier = Modifier.testTag("settings_stt_lang_${tag.ifBlank { "system" }.lowercase()}"),
                     )
                 }
@@ -302,9 +329,14 @@ fun VoiceSettingsCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                    Text("Préférer la dictée hors ligne", style = MaterialTheme.typography.labelMedium)
+                    Text(s.voice.sttOfflineLabel, style = MaterialTheme.typography.labelMedium)
                     Text(
-                        "Demande au moteur Android d'utiliser les packs hors ligne si installés.",
+                        CompanionCopy.t(
+                            lang,
+                            "Demande au moteur Android d'utiliser les packs hors ligne si installés.",
+                            "Asks Android to prefer offline voice packs when installed.",
+                            "يطلب من أندرويد استخدام حزم الصوت دون اتصال إن وُجدت.",
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -322,9 +354,14 @@ fun VoiceSettingsCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                    Text("Envoi auto dans l'Assistant", style = MaterialTheme.typography.labelMedium)
+                    Text(s.voice.sttAutoSendLabel, style = MaterialTheme.typography.labelMedium)
                     Text(
-                        "Envoie directement le message dès la fin de votre phrase dictée.",
+                        CompanionCopy.t(
+                            lang,
+                            "Envoie directement le message dès la fin de votre phrase dictée.",
+                            "Automatically sends the message as soon as dictation ends.",
+                            "يرسل الرسالة تلقائياً فور انتهاء الإملاء الصوتي.",
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -342,9 +379,14 @@ fun VoiceSettingsCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                    Text("Ajouter au texte existant", style = MaterialTheme.typography.labelMedium)
+                    Text(s.voice.sttAppendLabel, style = MaterialTheme.typography.labelMedium)
                     Text(
-                        "Activé : ajoute la dictée à la suite · Désactivé : remplace.",
+                        CompanionCopy.t(
+                            lang,
+                            "Activé : ajoute la dictée à la suite · Désactivé : remplace.",
+                            "On: appends dictation to existing text · Off: replaces.",
+                            "مفعّل: يضيف الإملاء للنص الموجود · معطّل: يستبدل.",
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -368,7 +410,14 @@ fun VoiceSettingsCard(
                     modifier = Modifier.size(18.dp),
                 )
                 Spacer(modifier = Modifier.width(8.dp))
-                Text(if (isListening) "Arrêter l'écoute…" else "Tester le micro (STT)")
+                Text(
+                    if (isListening) s.common.stop else CompanionCopy.t(
+                        lang,
+                        "Tester le micro (STT)",
+                        "Test Microphone (STT)",
+                        "اختبار الميكروفون (STT)",
+                    )
+                )
             }
 
             if (isListening || lastMicSample.isNotBlank()) {
@@ -379,9 +428,14 @@ fun VoiceSettingsCard(
                 ) {
                     Text(
                         text = if (isListening) {
-                            partialText.ifBlank { "Écoute en cours… parlez." }
+                            partialText.ifBlank { s.voice.listeningStatus }
                         } else {
-                            "Dernier test : « $lastMicSample »"
+                            CompanionCopy.t(
+                                lang,
+                                "Dernier test : « $lastMicSample »",
+                                "Last test: \"$lastMicSample\"",
+                                "آخر اختبار: «$lastMicSample»",
+                            )
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSecondaryContainer,

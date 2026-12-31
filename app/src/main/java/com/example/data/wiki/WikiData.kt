@@ -1,5 +1,8 @@
 package com.example.data.wiki
 
+import com.example.data.i18n.label
+import com.example.data.model.AppLanguage
+
 enum class WikiCategory(val labelFr: String) {
     ALL("Tout"),
     GETTING_STARTED("Démarrage"),
@@ -138,7 +141,7 @@ object WikiData {
             id = "wiki_themes",
             category = WikiCategory.CUSTOMIZATION,
             title = "Thèmes, taille du texte et économie batterie",
-            summary = "22 palettes clair/sombre, 4 tailles de texte et un mode basse consommation.",
+            summary = "24 palettes clair/sombre, 4 tailles de texte et un mode basse consommation.",
             steps = listOf(
                 "Touchez la palette en haut de l'accueil ou ouvrez Réglages pour changer de thème à la volée.",
                 "Choisissez votre taille de texte : Compact (90 %), Normal (100 %), Grand (115 %) ou Très grand (130 %).",
@@ -317,18 +320,16 @@ object WikiData {
         WikiArticle(
             id = "wiki_system_floating_hub",
             category = WikiCategory.GETTING_STARTED,
-            title = "Bulle flottante en arrière-plan (copier-coller, sites & fenêtres)",
-            summary = "Gardez un bouton interactif léger et adaptable au thème système (clair/sombre) au-dessus des autres apps pour retoucher vos extraits, les injecter, ouvrir vos sites favoris et basculer entre vos fenêtres.",
+            title = "Bouton flottant interne & Hub rapide (zéro permission spéciale)",
+            summary = "Gardez un bouton interactif léger et adaptable au thème (clair/sombre) dans MFTH Planner sans demander aucune permission intrusive à Android.",
             steps = listOf(
-                "Ouvrez Réglages > Bulle flottante (arrière-plan) : activez la superposition d'écran, le service d'accessibilité léger et ajustez taille, opacité et ancrage discret au bord.",
-                "Après quelques secondes d'inactivité, la bulle s'efface partiellement sur le bord de l'écran pour ne pas gêner la lecture ; un simple toucher la ramène au premier plan.",
-                "Onglet Copier : retapez ou choisissez un extrait, utilisez « Nettoyer » ou « ``` Code » pour le formater, puis choisissez « Remplacer » ou « + Ajouter » avant d'appuyer sur l'injection directe.",
-                "Onglet Sites : mémorise automatiquement les liens web visités et copiés. Marquez vos favoris (★) et ouvrez-les dans votre navigateur en un toucher.",
-                "Onglet Fenêtres : touchez « ⇄ Préc. » pour revenir instantanément à la dernière fenêtre active, « 🗂️ Récents » pour le multitâche Android, et l'icône 🚫 pour masquer automatiquement la bulle dans vos applis sensibles ou jeux.",
+                "Ouvrez Réglages > Bouton rapide interne pour l'activer et ajuster sa taille, son opacité et l'aimantation au bord de l'écran.",
+                "Touchez la pastille éclair n'importe où hors saisie pour ouvrir Compagnon, Presse-papiers, Fournisseurs IA, Thèmes, Wiki ou Apps & Sites.",
+                "Depuis une autre application, utilisez le menu Partager d'Android vers MFTH Planner pour importer instantanément du texte sans service d'accessibilité.",
             ),
-            keywords = listOf("bulle", "flottante", "arrière-plan", "overlay", "copier", "coller", "nettoyer", "code", "sombre", "opacité", "ancrage", "injecter", "ajouter", "remplacer", "accessibilité", "site", "favori", "fenêtre", "récents", "masquer", "exclusions"),
+            keywords = listOf("bulle", "flottant", "hub", "partager", "opacité", "ancrage", "taille", "sécurité"),
             targetRoute = WikiTargetRoute.SETTINGS,
-            targetLabel = "Configurer la bulle flottante",
+            targetLabel = "Configurer le bouton flottant",
         ),
         WikiArticle(
             id = "wiki_prompt_presets_guide",
@@ -375,9 +376,16 @@ object WikiData {
         ),
     )
 
-    fun filterArticles(query: String, category: WikiCategory): List<WikiArticle> {
+    fun articlesFor(lang: AppLanguage = AppLanguage.FR): List<WikiArticle> = when (lang.resolve()) {
+        AppLanguage.EN -> WikiDataLocalized.articlesEn()
+        AppLanguage.AR -> WikiDataLocalized.articlesAr()
+        else -> articles
+    }
+
+    fun filterArticles(query: String, category: WikiCategory, lang: AppLanguage = AppLanguage.FR): List<WikiArticle> {
+        val pool = articlesFor(lang)
         val q = query.trim().lowercase()
-        return articles.filter { article ->
+        return pool.filter { article ->
             val catOk = category == WikiCategory.ALL || article.category == category
             if (!catOk) return@filter false
             if (q.isBlank()) return@filter true
@@ -388,23 +396,35 @@ object WikiData {
         }
     }
 
-    fun buildOfflineAssistantAnswer(question: String): String {
+    fun buildOfflineAssistantAnswer(question: String, lang: AppLanguage = AppLanguage.FR): String {
+        val resolved = lang.resolve()
+        val pool = articlesFor(resolved)
         val stopWords = setOf(
+            // FR
             "comment", "pourquoi", "quand", "quel", "quelle", "quels", "quelles",
             "mes", "tes", "ses", "nos", "vos", "les", "des", "une", "mon", "ton",
             "son", "pour", "avec", "dans", "sur", "par", "est", "sont", "pas",
             "que", "qui", "quoi", "peut", "faire", "plus", "tout", "tous", "aux",
+            // EN
+            "how", "why", "when", "what", "which", "where", "the", "and", "for",
+            "with", "from", "into", "that", "this", "are", "can", "you", "your",
+            // AR
+            "كيف", "لماذا", "متى", "ماذا", "أين", "هل", "في", "من", "على", "إلى", "عن", "مع", "هذا", "هذه",
         )
         val rawTokens = question.lowercase()
-            .split(Regex("[^a-zàâäéèêëîïôöùûüç0-9]+"))
-            .filter { it.length >= 3 && it !in stopWords }
+            .split(Regex("[^a-zàâäéèêëîïôöùûüç0-9\\u0600-\\u06FF]+"))
+            .filter { it.length >= 2 && it !in stopWords }
         if (rawTokens.isEmpty()) {
-            return "Posez une question avec quelques mots-clés (ex. « modèle local », « sauvegarde », « statut », « presse-papiers ») ou parcourez les fiches ci-dessous."
+            return when (resolved) {
+                AppLanguage.EN -> "Ask a question with keywords (e.g. \"local model\", \"backup\", \"status\", \"clipboard\") or browse the cards below."
+                AppLanguage.AR -> "اطرح سؤالاً بكلمات مفتاحية (مثل «نموذج محلي» أو «نسخ احتياطي» أو «الحافظة» أو «الرفيق») أو تصفح البطاقات أدناه."
+                else -> "Posez une question avec quelques mots-clés (ex. « modèle local », « sauvegarde », « statut », « presse-papiers ») ou parcourez les fiches ci-dessous."
+            }
         }
         val tokens = rawTokens.map { tok ->
-            if (tok.length >= 5 && tok.endsWith("s")) tok.dropLast(1) else tok
+            if (tok.length >= 5 && tok.endsWith("s") && tok[0] in 'a'..'z') tok.dropLast(1) else tok
         }.distinct()
-        val ranked = articles.map { article ->
+        val ranked = pool.map { article ->
             val title = article.title.lowercase()
             val summary = article.summary.lowercase()
             val keywords = article.keywords.joinToString(" ").lowercase()
@@ -421,10 +441,19 @@ object WikiData {
         }.filter { it.second > 0 }.sortedByDescending { it.second }.take(3)
 
         if (ranked.isEmpty()) {
-            return "Aucune fiche exacte trouvée hors ligne pour « $question ». Essayez des mots-clés comme : projet, statut, presse-papiers, Mode A, Mode B, Ollama, thème ou sauvegarde."
+            return when (resolved) {
+                AppLanguage.EN -> "No exact offline match found for \"$question\". Try keywords like: project, status, clipboard, Mode A, Mode B, Ollama, theme, or backup."
+                AppLanguage.AR -> "لم يتم العثور على نتيجة مطابقة دون اتصال لـ «$question». جرّب: مشروع، حالة، حافظة، وضع A، وضع B، مظهر، أو نسخ احتياطي."
+                else -> "Aucune fiche exacte trouvée hors ligne pour « $question ». Essayez des mots-clés comme : projet, statut, presse-papiers, Mode A, Mode B, Ollama, thème ou sauvegarde."
+            }
+        }
+        val header = when (resolved) {
+            AppLanguage.EN -> "Offline answer from the MFTH Planner Wiki:"
+            AppLanguage.AR -> "إجابة دون اتصال استناداً إلى دليل MFTH Planner:"
+            else -> "Réponse hors ligne basée sur le Wiki MFTH Planner :"
         }
         return buildString {
-            appendLine("Réponse hors ligne basée sur le Wiki MFTH Planner :")
+            appendLine(header)
             ranked.forEach { (art, _) ->
                 appendLine()
                 appendLine("• ${art.title} — ${art.summary}")
@@ -433,13 +462,30 @@ object WikiData {
         }.trim()
     }
 
-    fun buildWikiContextForAi(): String = buildString {
-        appendLine("Tu es l'assistant d'aide intégré de l'application Android MFTH Planner (label MFTH Studio).")
-        appendLine("Réponds toujours en français clair, concis et actionnable en t'appuyant uniquement sur la documentation ci-dessous.")
-        appendLine("Si une fonctionnalité n'existe pas dans la doc, dis-le honnêtement.")
+    fun buildWikiContextForAi(lang: AppLanguage = AppLanguage.FR): String = buildString {
+        val resolved = lang.resolve()
+        val pool = articlesFor(resolved)
+        when (resolved) {
+            AppLanguage.EN -> {
+                appendLine("You are the built-in help assistant of the Android app MFTH Planner (MFTH Studio).")
+                appendLine("Always reply in clear, concise, actionable English based strictly on the documentation below.")
+                appendLine("If a feature is not documented, say so honestly.")
+            }
+            AppLanguage.AR -> {
+                appendLine("أنت مساعد الشرح المدمج في تطبيق أندرويد MFTH Planner.")
+                appendLine("أجب دائماً باللغة العربية الواضحة والمختصرة والعملية اعتماداً على الوثائق أدناه فقط.")
+                appendLine("إذا لم تكن الميزة موجودة في الوثائق فاذكر ذلك بوضوح.")
+            }
+            else -> {
+                appendLine("Tu es l'assistant d'aide intégré de l'application Android MFTH Planner (label MFTH Studio).")
+                appendLine("Réponds toujours en français clair, concis et actionnable en t'appuyant uniquement sur la documentation ci-dessous.")
+                appendLine("Si une fonctionnalité n'existe pas dans la doc, dis-le honnêtement.")
+            }
+        }
         appendLine()
-        articles.forEach { a ->
-            appendLine("### ${a.title} (${a.category.labelFr})")
+        pool.forEach { a ->
+            val catLabel = a.category.label(resolved)
+            appendLine("### ${a.title} ($catLabel)")
             appendLine(a.summary)
             a.steps.forEach { appendLine("- $it") }
             appendLine()

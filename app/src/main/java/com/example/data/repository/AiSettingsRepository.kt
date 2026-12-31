@@ -44,7 +44,7 @@ class AiSettingsRepository(
             id = existing?.id ?: UUID.randomUUID().toString(),
             name = name.trim().ifBlank { "Fournisseur IA" },
             type = type,
-            baseUrl = UrlUtils.cleanBaseUrl(baseUrl),
+            baseUrl = UrlUtils.normalizeWithScheme(baseUrl),
             encryptedApiKey = encrypted,
             customHeadersJson = customHeadersJson.trim().ifBlank { "{}" },
             isEnabled = isEnabled,
@@ -59,21 +59,28 @@ class AiSettingsRepository(
     }
 
     suspend fun addModels(providerId: String, items: List<Pair<String, String>>) {
+        addModelsCount(providerId, items)
+    }
+
+    suspend fun addModelsCount(providerId: String, items: List<Pair<String, String>>): Int {
         val existing = aiDao.getModelsOnce()
         var nextPriority = (existing.maxOfOrNull { it.priority } ?: -1) + 1
-        val existingKeys = existing.map { "${it.providerId}:${it.modelId}" }.toSet()
+        val existingKeys = existing.map { "${it.providerId}:${it.modelId.lowercase()}" }.toMutableSet()
         val toInsert = items.mapNotNull { (modelId, display) ->
-            val key = "$providerId:${modelId.trim()}"
-            if (modelId.isBlank() || existingKeys.contains(key)) return@mapNotNull null
+            val cleanId = modelId.trim()
+            if (cleanId.isEmpty()) return@mapNotNull null
+            val key = "$providerId:${cleanId.lowercase()}"
+            if (!existingKeys.add(key)) return@mapNotNull null
             AiModelEntity(
                 id = UUID.randomUUID().toString(),
                 providerId = providerId,
-                modelId = modelId.trim(),
-                displayName = display.trim().ifBlank { modelId.trim() },
+                modelId = cleanId,
+                displayName = display.trim().ifBlank { cleanId },
                 priority = nextPriority++,
             )
         }
         if (toInsert.isNotEmpty()) aiDao.upsertModels(toInsert)
+        return toInsert.size
     }
 
     suspend fun updateModel(model: AiModelEntity) {

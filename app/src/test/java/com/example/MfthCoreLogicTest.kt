@@ -1,8 +1,10 @@
 package com.example
 
+import com.example.companion.AmbientSoundPreset
 import com.example.companion.CompanionCommandNavigation
 import com.example.companion.CompanionCommandParser
 import com.example.companion.CompanionIntent
+import com.example.companion.CompanionMood
 import com.example.companion.CompanionPersonality
 import com.example.companion.MusicControlAction
 import com.example.companion.MusicRepeatMode
@@ -10,34 +12,61 @@ import com.example.companion.MusicTrack
 import com.example.data.ai.AiClient
 import com.example.data.ai.AiContextBudgeter
 import com.example.data.ai.AiOrchestrator
+import com.example.data.ai.AiPrompts
 import com.example.data.ai.UrlUtils
 import com.example.data.db.SeedData
+import com.example.data.i18n.L10n
+import com.example.data.i18n.SeedDataLocalized.localizedContent
+import com.example.data.i18n.SeedDataLocalized.localizedDescription
+import com.example.data.i18n.SeedDataLocalized.localizedInstruction
+import com.example.data.i18n.SeedDataLocalized.localizedName
+import com.example.data.i18n.SeedDataLocalized.localizedTitle
+import com.example.data.i18n.displayLabel
+import com.example.data.i18n.guidance
+import com.example.data.i18n.label
+import com.example.data.i18n.subtitle
+import com.example.data.i18n.tagline
+import com.example.data.i18n.title
 import com.example.data.model.AiActionEntity
+import com.example.data.model.AiActionSlot
 import com.example.data.model.AiRoutingMode
+import com.example.data.model.AppLanguage
 import com.example.data.model.BackupPayload
 import com.example.data.model.BlockEntity
+import com.example.data.model.BlockType
 import com.example.data.model.ChatTurn
 import com.example.data.model.ClipboardCategory
+import com.example.data.model.ClipboardEntryEntity
+import com.example.data.model.FinalPromptDestination
+import com.example.data.model.FinalPromptLength
 import com.example.data.model.HomeQuickAction
+import com.example.data.model.ProgressStatus
 import com.example.data.model.ProjectTemplateEntity
 import com.example.data.model.PromptPreset
 import com.example.data.model.PromptPresetCategory
 import com.example.data.model.ProviderType
 import com.example.data.model.SavedWebsite
 import com.example.data.model.SectionEntity
+import com.example.data.model.SendDestination
+import com.example.data.model.SendStatus
 import com.example.data.model.SettingsBackup
+import com.example.data.model.TextScaleOption
+import com.example.data.model.ThemeMode
 import com.example.data.model.ThemePalette
 import com.example.data.model.ValidityStatus
-import com.example.data.model.ClipboardEntryEntity
 import com.example.data.repository.BackupRepository
 import com.example.data.repository.ClipboardRepository
 import com.example.data.wiki.WikiCategory
 import com.example.data.wiki.WikiData
+import com.example.ui.viewmodel.ClipboardFilterMode
 import com.example.util.AppErrorLog
 import com.example.util.AppWindowHelper
 import com.example.util.ClipboardClassifier
 import com.example.util.ClipboardHelper
+import com.example.util.DiagnosticState
 import com.example.util.ErrorSeverity
+import com.example.util.SpeechTextUtils
+import com.example.util.TokenEstimator
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
@@ -112,7 +141,7 @@ class MfthCoreLogicTest {
         assertTrue(voiceHits.any { it.id == "wiki_voice_tts_stt" })
         val diagHits = WikiData.filterArticles("auto-diagnostic", WikiCategory.TROUBLESHOOTING)
         assertTrue(diagHits.any { it.id == "wiki_troubleshoot" })
-        val bubbleHits = WikiData.filterArticles("bulle flottante", WikiCategory.GETTING_STARTED)
+        val bubbleHits = WikiData.filterArticles("bouton flottant", WikiCategory.GETTING_STARTED)
         assertTrue(bubbleHits.any { it.id == "wiki_system_floating_hub" })
         val companionHits = WikiData.filterArticles("compagnon", WikiCategory.GETTING_STARTED)
         assertTrue(companionHits.any { it.id == "wiki_companion_music" })
@@ -165,7 +194,7 @@ class MfthCoreLogicTest {
     @Test
     fun `SeedData templates actions and presets are rich and unique`() {
         val templates = SeedData.defaultTemplates
-        assertEquals(16, templates.size)
+        assertEquals(18, templates.size)
         assertEquals(templates.size, templates.map { it.id }.distinct().size)
         assertEquals(templates.size, templates.map { it.name.lowercase() }.distinct().size)
         assertTrue(templates.any { it.name == "Documentation & guide" })
@@ -174,7 +203,7 @@ class MfthCoreLogicTest {
         assertTrue(templates.any { it.name == "Produit & roadmap" })
 
         val actions = SeedData.defaultActions
-        assertEquals(22, actions.size)
+        assertEquals(26, actions.size)
         assertEquals(actions.size, actions.map { it.id }.distinct().size)
         assertEquals(actions.size, actions.map { it.name.lowercase() }.distinct().size)
         assertTrue(actions.any { it.name == "Reformuler" })
@@ -188,7 +217,7 @@ class MfthCoreLogicTest {
         assertTrue(actions.any { it.name == "Critères d'acceptation" })
 
         val presets = SeedData.defaultPromptPresets
-        assertEquals(21, presets.size)
+        assertEquals(26, presets.size)
         assertEquals(presets.size, presets.map { it.id }.distinct().size)
         assertEquals(presets.size, presets.map { it.title.lowercase() }.distinct().size)
         assertTrue(presets.any { it.title == "Plan de tests & cas limites" })
@@ -453,13 +482,23 @@ class MfthCoreLogicTest {
     }
 
     @Test
-    fun `MfthAccessibilityService companion state behaves predictably when unbound`() {
-        assertFalse(com.example.service.MfthAccessibilityService.isConnected())
-        assertFalse(com.example.service.MfthAccessibilityService.isServiceBound.value)
-        assertFalse(com.example.service.MfthAccessibilityService.performRecents())
-        assertFalse(com.example.service.MfthAccessibilityService.performBack())
-        assertFalse(com.example.service.MfthAccessibilityService.performHome())
-        assertFalse(com.example.service.MfthAccessibilityService.injectTextIntoFocusedInput("test"))
+    fun `SpeechTextUtils combines dictated and replaced text cleanly`() {
+        assertEquals(
+            "Nouveau",
+            com.example.util.SpeechTextUtils.combineDictation("Ancien", "Nouveau", append = false),
+        )
+        assertEquals(
+            "Ancien Nouveau",
+            com.example.util.SpeechTextUtils.combineDictation("Ancien", "Nouveau", append = true),
+        )
+        assertEquals(
+            "Ancien\nNouveau",
+            com.example.util.SpeechTextUtils.combineDictation("Ancien\n", "Nouveau", append = true),
+        )
+        assertEquals(
+            "Nouveau",
+            com.example.util.SpeechTextUtils.combineDictation("", "Nouveau", append = true),
+        )
     }
 
     @Test
@@ -471,30 +510,14 @@ class MfthCoreLogicTest {
     }
 
     @Test
-    fun `Injection combine mode and bubble exclusion settings serialize cleanly`() {
-        assertEquals(
-            "Nouveau",
-            com.example.service.MfthAccessibilityService.combineTextForInjection("Ancien", "Nouveau", append = false),
-        )
-        assertEquals(
-            "Ancien Nouveau",
-            com.example.service.MfthAccessibilityService.combineTextForInjection("Ancien", "Nouveau", append = true),
-        )
-        assertEquals(
-            "Ancien\nNouveau",
-            com.example.service.MfthAccessibilityService.combineTextForInjection("Ancien\n", "Nouveau", append = true),
-        )
-        assertEquals(
-            "Nouveau",
-            com.example.service.MfthAccessibilityService.combineTextForInjection("", "Nouveau", append = true),
-        )
-
+    fun `Floating hub appearance and backup settings serialize cleanly`() {
         val backup = SettingsBackup(
             hiddenBubbleAppPackages = setOf("com.example.game", "com.example.video"),
             bubbleInjectAppendMode = true,
             bubbleSizeDp = 58,
             bubbleOpacity = 0.72f,
             bubbleEdgeDockEnabled = false,
+            floatingMenuEnabled = true,
         )
         val codec = Json { ignoreUnknownKeys = true }
         val decoded = codec.decodeFromString<SettingsBackup>(codec.encodeToString(backup))
@@ -503,6 +526,7 @@ class MfthCoreLogicTest {
         assertEquals(58, decoded.bubbleSizeDp)
         assertEquals(0.72f, decoded.bubbleOpacity, 0.001f)
         assertFalse(decoded.bubbleEdgeDockEnabled)
+        assertTrue(decoded.floatingMenuEnabled)
     }
 
     @Test
@@ -584,8 +608,8 @@ class MfthCoreLogicTest {
         assertTrue(AiOrchestrator.stripReasoningTags(withThoughtJson).contains("\"message\":\"OK\""))
 
         val unclosedPrefix = "Réponse claire.\n<think>raisonnement inachevé"
-        // Unclosed leading regex only strips if <think> starts at beginning; closed tags anywhere are removed
-        assertEquals("Réponse claire.\n<think>raisonnement inachevé", AiOrchestrator.stripReasoningTags(unclosedPrefix))
+        // Strips trailing unclosed <think> tags while preserving preceding valid answer text
+        assertEquals("Réponse claire.", AiOrchestrator.stripReasoningTags(unclosedPrefix))
         val leadingUnclosed = "<think>brouillon en cours sans fin"
         assertEquals(leadingUnclosed, AiOrchestrator.stripReasoningTags(leadingUnclosed))
     }
@@ -771,5 +795,283 @@ class MfthCoreLogicTest {
         assertEquals(MusicRepeatMode.ALL, decoded.musicRepeatMode)
         assertEquals(1.15f, decoded.musicPlaybackSpeed, 0.001f)
         assertEquals("Pluie du soir", decoded.musicTracks.first().title)
+    }
+
+    @Test
+    fun `AppLanguage resolution RTL flags and SettingsBackup persistence work cleanly`() {
+        assertFalse(AppLanguage.FR.isRtl)
+        assertFalse(AppLanguage.EN.isRtl)
+        assertTrue(AppLanguage.AR.isRtl)
+        assertEquals(AppLanguage.AR, AppLanguage.SYSTEM.resolve("ar"))
+        assertEquals(AppLanguage.EN, AppLanguage.SYSTEM.resolve("en"))
+        assertEquals(AppLanguage.FR, AppLanguage.SYSTEM.resolve("fr"))
+        assertEquals(AppLanguage.FR, AppLanguage.SYSTEM.resolve("es"))
+        assertEquals(AppLanguage.AR, AppLanguage.fromTag("ar-SA"))
+        assertEquals(AppLanguage.EN, AppLanguage.fromTag("en_US"))
+        assertEquals(AppLanguage.FR, AppLanguage.fromTag("fr"))
+        assertEquals(AppLanguage.SYSTEM, AppLanguage.fromTag(null))
+
+        val codec = Json { ignoreUnknownKeys = true }
+        val backup = SettingsBackup(appLanguage = AppLanguage.AR)
+        val decoded = codec.decodeFromString<SettingsBackup>(codec.encodeToString(backup))
+        assertEquals(AppLanguage.AR, decoded.appLanguage)
+    }
+
+    @Test
+    fun `L10n dictionaries and EnumLabels are populated for FR EN and AR`() {
+        listOf(AppLanguage.FR, AppLanguage.EN, AppLanguage.AR).forEach { lang ->
+            val s = L10n.strings(lang)
+            assertEquals(lang, s.lang)
+            assertTrue(s.common.appName.isNotBlank())
+            assertTrue(s.home.projectsTitle.isNotBlank())
+            assertTrue(s.project.finalPromptBtn.isNotBlank())
+            assertTrue(s.editor.aiToolsTitle.isNotBlank())
+            assertTrue(s.clipboard.title.isNotBlank())
+            assertTrue(s.companion.title.isNotBlank())
+            assertTrue(s.settings.title.isNotBlank())
+            assertTrue(s.providers.title.isNotBlank())
+            assertTrue(s.wiki.title.isNotBlank())
+            assertTrue(s.overlay.hubTitle.isNotBlank())
+            assertTrue(s.voice.cardTitle.isNotBlank())
+
+            AppLanguage.entries.forEach { assertTrue(it.displayLabel(lang).isNotBlank()) }
+            BlockType.entries.forEach { assertTrue(it.label(lang).isNotBlank()) }
+            SendStatus.entries.forEach { assertTrue(it.label(lang).isNotBlank()) }
+            SendDestination.entries.forEach { assertTrue(it.label(lang).isNotBlank()) }
+            ValidityStatus.entries.forEach { assertTrue(it.label(lang).isNotBlank()) }
+            ProgressStatus.entries.forEach { assertTrue(it.label(lang).isNotBlank()) }
+            ProviderType.entries.forEach { assertTrue(it.label(lang).isNotBlank()) }
+            AiRoutingMode.entries.forEach {
+                assertTrue(it.label(lang).isNotBlank())
+                assertTrue(it.subtitle(lang).isNotBlank())
+            }
+            ThemeMode.entries.forEach { assertTrue(it.label(lang).isNotBlank()) }
+            TextScaleOption.entries.forEach { assertTrue(it.label(lang).isNotBlank()) }
+            ThemePalette.entries.forEach {
+                assertTrue(it.label(lang).isNotBlank())
+                assertTrue(it.subtitle(lang).isNotBlank())
+            }
+            FinalPromptLength.entries.forEach {
+                assertTrue(it.label(lang).isNotBlank())
+                assertTrue(it.guidance(lang).isNotBlank())
+            }
+            FinalPromptDestination.entries.forEach { assertTrue(it.label(lang).isNotBlank()) }
+            AiActionSlot.entries.forEach { assertTrue(it.label(lang).isNotBlank()) }
+            ClipboardCategory.entries.forEach { assertTrue(it.label(lang).isNotBlank()) }
+            HomeQuickAction.entries.forEach {
+                assertTrue(it.label(lang).isNotBlank())
+                assertTrue(it.subtitle(lang).isNotBlank())
+            }
+            PromptPresetCategory.entries.forEach { assertTrue(it.label(lang).isNotBlank()) }
+            CompanionPersonality.entries.forEach {
+                assertTrue(it.label(lang).isNotBlank())
+                assertTrue(it.tagline(lang).isNotBlank())
+            }
+            CompanionMood.entries.forEach { assertTrue(it.label(lang).isNotBlank()) }
+            MusicRepeatMode.entries.forEach { assertTrue(it.label(lang).isNotBlank()) }
+            AmbientSoundPreset.entries.forEach {
+                assertTrue(it.title(lang).isNotBlank())
+                assertTrue(it.subtitle(lang).isNotBlank())
+            }
+            WikiCategory.entries.forEach { assertTrue(it.label(lang).isNotBlank()) }
+            DiagnosticState.entries.forEach { assertTrue(it.label(lang).isNotBlank()) }
+            ErrorSeverity.entries.forEach { assertTrue(it.label(lang).isNotBlank()) }
+            ClipboardFilterMode.entries.forEach { assertTrue(it.label(lang).isNotBlank()) }
+        }
+    }
+
+    @Test
+    fun `CompanionCommandParser parses English and Arabic intents accurately`() {
+        // English
+        assertEquals(CompanionIntent.PlayMusic("lofi"), CompanionCommandParser.parse("play lofi"))
+        assertEquals(CompanionIntent.ControlMusic(MusicControlAction.PAUSE), CompanionCommandParser.parse("pause music"))
+        assertEquals(CompanionIntent.SetSleepTimer(20), CompanionCommandParser.parse("sleep timer 20 minutes"))
+        assertEquals(CompanionIntent.ReadNotifications, CompanionCommandParser.parse("read notifications"))
+        assertEquals(CompanionIntent.CreateNoteBlock("review UI layout"), CompanionCommandParser.parse("take a note review UI layout"))
+        assertEquals(CompanionIntent.SetTheme(mode = ThemeMode.DARK), CompanionCommandParser.parse("enable dark mode"))
+        assertEquals(CompanionIntent.ToggleBubble(false), CompanionCommandParser.parse("hide bubble"))
+        assertEquals(CompanionIntent.RunDiagnostic, CompanionCommandParser.parse("run diagnostic"))
+        assertEquals(CompanionIntent.Silence, CompanionCommandParser.parse("be quiet"))
+        assertEquals(CompanionIntent.SurpriseMe, CompanionCommandParser.parse("surprise me"))
+        assertEquals(CompanionIntent.OpenApp("youtube"), CompanionCommandParser.parse("open YouTube"))
+
+        // Arabic
+        assertEquals(CompanionIntent.PlayMusic(null), CompanionCommandParser.parse("شغل موسيقى"))
+        assertEquals(CompanionIntent.ControlMusic(MusicControlAction.NEXT), CompanionCommandParser.parse("المقطع التالي"))
+        assertEquals(CompanionIntent.SetSleepTimer(10), CompanionCommandParser.parse("مؤقت 10"))
+        assertEquals(CompanionIntent.ReadNotifications, CompanionCommandParser.parse("اقرأ الإشعارات"))
+        assertEquals(CompanionIntent.CreateNoteBlock("مراجعة التصميم"), CompanionCommandParser.parse("سجل ملاحظة مراجعة التصميم"))
+        assertEquals(CompanionIntent.SetTheme(mode = ThemeMode.LIGHT), CompanionCommandParser.parse("الوضع الفاتح"))
+        assertEquals(CompanionIntent.ToggleBubble(true), CompanionCommandParser.parse("فعّل الفقاعة"))
+        assertEquals(CompanionIntent.RunDiagnostic, CompanionCommandParser.parse("تشخيص"))
+        assertEquals(CompanionIntent.Silence, CompanionCommandParser.parse("صمت"))
+        assertEquals(CompanionIntent.SurpriseMe, CompanionCommandParser.parse("فاجئني"))
+        assertEquals(
+            CompanionIntent.Navigate(CompanionCommandNavigation.Settings, "Réglages"),
+            CompanionCommandParser.parse("افتح الاعدادات"),
+        )
+    }
+
+    @Test
+    fun `WikiData SpeechTextUtils and TokenEstimator support French English and Arabic`() {
+        val enArticles = WikiData.articlesFor(AppLanguage.EN)
+        val arArticles = WikiData.articlesFor(AppLanguage.AR)
+        assertTrue(enArticles.isNotEmpty())
+        assertEquals(enArticles.size, arArticles.size)
+        assertTrue(WikiData.filterArticles("ollama", WikiCategory.AI_MODES, AppLanguage.EN).any { it.id == "wiki_ai_mode_b" })
+        assertTrue(WikiData.buildOfflineAssistantAnswer("local model", AppLanguage.EN).contains("Mode B"))
+        assertTrue(WikiData.buildOfflineAssistantAnswer("الوضع B أو Ollama", AppLanguage.AR).isNotBlank())
+        assertTrue(WikiData.buildWikiContextForAi(AppLanguage.EN).contains("MFTH Planner"))
+        assertTrue(WikiData.buildWikiContextForAi(AppLanguage.AR).contains("MFTH Planner"))
+
+        assertEquals("fr-FR", SpeechTextUtils.resolveVoiceTag("", AppLanguage.FR))
+        assertEquals("en-US", SpeechTextUtils.resolveVoiceTag("", AppLanguage.EN))
+        assertEquals("ar-SA", SpeechTextUtils.resolveVoiceTag("", AppLanguage.AR))
+        assertEquals("en-GB", SpeechTextUtils.resolveVoiceTag("en-GB", AppLanguage.AR))
+        assertTrue(SpeechTextUtils.stripMarkdownForSpeech("```kt\nval a=1\n```", AppLanguage.EN).contains("Code block"))
+        assertTrue(SpeechTextUtils.stripMarkdownForSpeech("```kt\nval a=1\n```", AppLanguage.AR).contains("كتلة كود"))
+
+        assertTrue(TokenEstimator.formatStats("Hello world", AppLanguage.EN).contains("chars"))
+        assertTrue(TokenEstimator.formatStats("مرحبا بكم", AppLanguage.AR).contains("حرف"))
+        assertEquals("New block", TokenEstimator.autoTitleFromText("", lang = AppLanguage.EN))
+        assertEquals("بطاقة جديدة", TokenEstimator.autoTitleFromText("", lang = AppLanguage.AR))
+    }
+
+    @Test
+    fun `Enriched SeedData library has expected counts unique IDs and full FR EN AR localization`() {
+        assertEquals(18, SeedData.defaultTemplates.size)
+        assertEquals(26, SeedData.defaultActions.size)
+        assertEquals(26, SeedData.defaultPromptPresets.size)
+        assertEquals(18, SeedData.defaultTemplates.map { it.id }.toSet().size)
+        assertEquals(26, SeedData.defaultActions.map { it.id }.toSet().size)
+        assertEquals(26, SeedData.defaultPromptPresets.map { it.id }.toSet().size)
+
+        listOf(AppLanguage.FR, AppLanguage.EN, AppLanguage.AR).forEach { lang ->
+            SeedData.defaultTemplates.forEach { tpl ->
+                assertTrue("template name blank for ${tpl.id}/$lang", tpl.localizedName(lang).isNotBlank())
+                assertTrue("template desc blank for ${tpl.id}/$lang", tpl.localizedDescription(lang).isNotBlank())
+            }
+            SeedData.defaultActions.forEach { act ->
+                assertTrue("action name blank for ${act.id}/$lang", act.localizedName(lang).isNotBlank())
+                assertTrue("action instruction blank for ${act.id}/$lang", act.localizedInstruction(lang).isNotBlank())
+            }
+            SeedData.defaultPromptPresets.forEach { pre ->
+                assertTrue("preset title blank for ${pre.id}/$lang", pre.localizedTitle(lang).isNotBlank())
+                assertTrue("preset desc blank for ${pre.id}/$lang", pre.localizedDescription(lang).isNotBlank())
+                assertTrue("preset content blank for ${pre.id}/$lang", pre.localizedContent(lang).isNotBlank())
+            }
+        }
+        assertEquals(
+            "Marketing campaign",
+            SeedData.defaultTemplates.first { it.id == "tpl_marketing_campaign" }.localizedName(AppLanguage.EN),
+        )
+        assertEquals(
+            "تدقيق أمني",
+            SeedData.defaultActions.first { it.id == "act_security_check" }.localizedName(AppLanguage.AR),
+        )
+        assertTrue(
+            WikiData.articles.first { it.id == "wiki_themes" }.summary.contains("24 palettes")
+        )
+    }
+
+    @Test
+    fun `AiOrchestrator strips mid-string unclosed reasoning tags and sanitizes JSON`() {
+        assertEquals("Final answer", AiOrchestrator.stripReasoningTags("<think>draft</think> Final answer"))
+        assertEquals("Clean intro", AiOrchestrator.stripReasoningTags("Clean intro <think>cut off mid-stream"))
+        assertEquals("{\"a\":1}", AiOrchestrator.sanitizeJsonCandidate("\uFEFF{\"a\":1,}"))
+        assertEquals("[1,2]", AiOrchestrator.sanitizeJsonCandidate("[1,2, ]"))
+    }
+
+    @Test
+    fun `AiPrompts produces localized FR EN and AR system instructions`() {
+        assertTrue(
+            AiPrompts.buildFinalPromptSystem(FinalPromptLength.DETAILED, FinalPromptDestination.GEMINI_STUDIO, false, AppLanguage.FR)
+                .contains("PROMPT FINAL")
+        )
+        assertTrue(
+            AiPrompts.buildFinalPromptSystem(FinalPromptLength.DETAILED, FinalPromptDestination.GEMINI_STUDIO, false, AppLanguage.EN)
+                .contains("FINAL PROMPT")
+        )
+        assertTrue(
+            AiPrompts.buildFinalPromptSystem(FinalPromptLength.DETAILED, FinalPromptDestination.GEMINI_STUDIO, false, AppLanguage.AR)
+                .contains("أمر نهائي")
+        )
+        assertTrue(AiPrompts.buildContradictionCheckSystem(AppLanguage.EN).contains("strict JSON"))
+        assertTrue(AiPrompts.buildContradictionCheckSystem(AppLanguage.AR).contains("التناقضات"))
+        assertTrue(AiPrompts.buildSplitTextSystem(listOf("Ideas"), AppLanguage.EN).contains("Existing project sections"))
+        assertTrue(AiPrompts.buildSplitTextSystem(listOf("الأفكار"), AppLanguage.AR).contains("الأقسام الحالية"))
+        assertTrue(AiPrompts.buildAssistantSystem("Proj", "Goal", AppLanguage.EN).contains("Always reply in English"))
+        assertTrue(AiPrompts.buildAssistantSystem("مشروع", "هدف", AppLanguage.AR).contains("أجب دائماً بالعربية"))
+    }
+
+    @Test
+    fun `UrlUtils supports IPv6 single-label LAN Tailscale and endpoint suffix cleanup`() {
+        assertTrue(UrlUtils.isValidHttpUrl("http://[::1]:8080/v1"))
+        assertTrue(UrlUtils.isValidHttpUrl("http://[fe80::1]:11434/v1"))
+        assertTrue(UrlUtils.isValidHttpUrl("http://ollama:11434/v1"))
+        assertTrue(UrlUtils.isValidHttpUrl("http://termux-phone:8080"))
+        assertTrue(UrlUtils.isValidHttpUrl("https://api.openai.com/v1"))
+        assertFalse(UrlUtils.isValidHttpUrl("http://bad host/v1"))
+        assertFalse(UrlUtils.isValidHttpUrl("http://127.0.0.1:99999/v1"))
+        assertFalse(UrlUtils.isValidHttpUrl("ftp://example.com"))
+
+        assertTrue(UrlUtils.isLocalEndpoint("http://[::1]:8080/v1"))
+        assertTrue(UrlUtils.isLocalEndpoint("http://0.0.0.0:8080/v1"))
+        assertTrue(UrlUtils.isLocalEndpoint("http://ollama:11434/v1"))
+        assertTrue(UrlUtils.isLocalEndpoint("http://100.80.1.2:11434/v1"))
+        assertTrue(UrlUtils.isLocalEndpoint("http://my-pc.ts.net:11434/v1"))
+        assertTrue(UrlUtils.isLocalEndpoint("http://169.254.1.10:8080/v1"))
+        assertFalse(UrlUtils.isLocalEndpoint("https://api.openai.com/v1"))
+        assertFalse(UrlUtils.isLocalEndpoint("https://openrouter.ai/api/v1"))
+
+        assertEquals("http://192.168.1.50:1234/v1", UrlUtils.normalizeWithScheme("192.168.1.50:1234/v1"))
+        assertEquals("http://ollama:11434/v1", UrlUtils.normalizeWithScheme("ollama:11434/v1/api/tags"))
+        assertEquals("http://[::1]:8080/v1", UrlUtils.normalizeWithScheme("[::1]:8080/v1/props"))
+        assertEquals("https://api.openai.com/v1", UrlUtils.normalizeWithScheme("api.openai.com/v1/chat/completions"))
+        assertEquals("http://127.0.0.1:11434", UrlUtils.stripVersionSegment("http://127.0.0.1:11434/v1"))
+        assertEquals("::1", UrlUtils.extractHost("http://[::1]:8080/v1"))
+        assertEquals(8080, UrlUtils.extractPort("http://[::1]:8080/v1"))
+    }
+
+    @Test
+    fun `AiClient parses OpenAI Ollama string-array llama-cpp and KoboldCpp model payloads`() {
+        val openai = AiClient.parseModelsJson("""{"data":[{"id":"gpt-4o-mini","display_name":"GPT-4o Mini"}]}""")
+        assertEquals(listOf("gpt-4o-mini"), openai.map { it.modelId })
+        assertEquals("GPT-4o Mini", openai.first().displayName)
+
+        val ollama = AiClient.parseModelsJson("""{"models":[{"model":"qwen2.5:1.5b"},{"name":"llama3.2:1b"}]}""")
+        assertEquals(listOf("llama3.2:1b", "qwen2.5:1.5b"), ollama.map { it.modelId })
+
+        val strings = AiClient.parseModelsJson("""["phi4-mini","smollm2:1.7b"]""")
+        assertEquals(listOf("phi4-mini", "smollm2:1.7b"), strings.map { it.modelId })
+
+        val llamaProps = AiClient.parseModelsJson("""{"model_path":"/models/Qwen2.5-1.5B-Q4_K_M.gguf"}""")
+        assertEquals(listOf("Qwen2.5-1.5B-Q4_K_M.gguf"), llamaProps.map { it.modelId })
+
+        val kobold = AiClient.parseModelsJson("""{"result":"koboldcpp/gemma-3-1b"}""")
+        assertEquals(listOf("koboldcpp/gemma-3-1b"), kobold.map { it.modelId })
+        assertEquals("gemma-3-1b", kobold.first().displayName)
+    }
+
+    @Test
+    fun `AiClient parseModelListInput supports bulk text JSON comments and deduplication`() {
+        val rawText = """
+            # Small local models
+            - qwen2.5:1.5b | Qwen 1.5B
+            llama3.2:1b, phi4-mini; QWEN2.5:1.5B
+            * smollm2:1.7b
+        """.trimIndent()
+        val parsed = AiClient.parseModelListInput(rawText)
+        assertEquals(listOf("qwen2.5:1.5b", "llama3.2:1b", "phi4-mini", "smollm2:1.7b"), parsed.map { it.modelId })
+        assertEquals("Qwen 1.5B", parsed.first().displayName)
+
+        val fromJson = AiClient.parseModelListInput("""{"models":[{"name":"gemma3:1b"}]}""")
+        assertEquals(listOf("gemma3:1b"), fromJson.map { it.modelId })
+
+        assertTrue(com.example.data.model.SmallModelPresets.ALL.size >= 10)
+        assertEquals(
+            com.example.data.model.SmallModelPresets.ALL.size,
+            com.example.data.model.SmallModelPresets.ALL.map { it.modelId.lowercase() }.toSet().size,
+        )
     }
 }

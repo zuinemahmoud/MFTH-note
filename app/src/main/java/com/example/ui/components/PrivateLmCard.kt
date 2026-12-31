@@ -34,7 +34,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import com.example.companion.CompanionCopy
 import com.example.data.ai.PrivateLmStatus
+import com.example.data.i18n.LocalAppLanguage
+import com.example.data.i18n.LocalStrings
 import com.example.ui.theme.MfthThemeTokens
 
 @Composable
@@ -46,6 +49,8 @@ fun PrivateLmAutoConnectCard(
     onAutoConnectChange: (Boolean) -> Unit,
     onConnectNow: (host: String, portText: String, apiKey: String) -> Unit,
 ) {
+    val s = LocalStrings.current
+    val lang = LocalAppLanguage.current
     var hostInput by remember(savedHost) { mutableStateOf(savedHost) }
     var portInput by remember(savedPort) { mutableStateOf(savedPort.toString()) }
     var apiKeyInput by remember { mutableStateOf("") }
@@ -53,27 +58,32 @@ fun PrivateLmAutoConnectCard(
 
     val (badgeLabel, badgeBg, badgeFg) = when (status) {
         is PrivateLmStatus.Connected -> Triple(
-            "Connecté · ${status.modelCount} mod.",
+            CompanionCopy.t(
+                lang,
+                "Connecté · ${status.modelCount} mod.",
+                "Connected · ${status.modelCount} mod.",
+                "متصل · ${status.modelCount}",
+            ),
             MfthThemeTokens.status.valid.container,
             MfthThemeTokens.status.valid.content,
         )
         is PrivateLmStatus.NeedsApiKey -> Triple(
-            "Clé requise",
+            CompanionCopy.t(lang, "Clé requise", "Key required", "مفتاح مطلوب"),
             MfthThemeTokens.status.toVerify.container,
             MfthThemeTokens.status.toVerify.content,
         )
         is PrivateLmStatus.Checking -> Triple(
-            "Recherche…",
+            CompanionCopy.t(lang, "Recherche…", "Checking…", "جارٍ الفحص…"),
             MaterialTheme.colorScheme.secondaryContainer,
             MaterialTheme.colorScheme.onSecondaryContainer,
         )
         is PrivateLmStatus.Offline -> Triple(
-            "Hors ligne",
+            s.common.offline,
             MaterialTheme.colorScheme.surfaceContainerHighest,
             MaterialTheme.colorScheme.onSurfaceVariant,
         )
         PrivateLmStatus.Idle -> Triple(
-            "En veille",
+            CompanionCopy.t(lang, "En veille", "Idle", "في الانتظار"),
             MaterialTheme.colorScheme.surfaceContainerHighest,
             MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -103,9 +113,14 @@ fun PrivateLmAutoConnectCard(
                         modifier = Modifier.size(20.dp),
                     )
                     Column {
-                        Text("PrivateLM — Connexion auto", style = MaterialTheme.typography.titleSmall)
+                        Text(s.providers.privateLmTitle, style = MaterialTheme.typography.titleSmall)
                         Text(
-                            "Détecte et relie automatiquement votre serveur local PrivateLM.",
+                            CompanionCopy.t(
+                                lang,
+                                "Détecte et relie automatiquement votre serveur local PrivateLM.",
+                                "Automatically detects and links your local PrivateLM server.",
+                                "يكتشف ويربط خادم PrivateLM المحلي تلقائياً.",
+                            ),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -127,7 +142,7 @@ fun PrivateLmAutoConnectCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Text(
-                    "Connecter automatiquement au retour dans l'app",
+                    s.providers.privateLmAutoToggle,
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.weight(1f).padding(end = 8.dp),
                 )
@@ -145,7 +160,7 @@ fun PrivateLmAutoConnectCard(
                 OutlinedTextField(
                     value = hostInput,
                     onValueChange = { hostInput = it },
-                    label = { Text("Hôte / IP PrivateLM") },
+                    label = { Text(s.providers.privateLmHostHint) },
                     singleLine = true,
                     modifier = Modifier
                         .weight(1.5f)
@@ -154,7 +169,7 @@ fun PrivateLmAutoConnectCard(
                 OutlinedTextField(
                     value = portInput,
                     onValueChange = { portInput = it.filter { ch -> ch.isDigit() }.take(5) },
-                    label = { Text("Port") },
+                    label = { Text(s.providers.privateLmPortHint) },
                     singleLine = true,
                     modifier = Modifier
                         .weight(0.8f)
@@ -165,14 +180,23 @@ fun PrivateLmAutoConnectCard(
             OutlinedTextField(
                 value = apiKeyInput,
                 onValueChange = { apiKeyInput = it },
-                label = { Text("Clé API PrivateLM (optionnelle, chiffrée Keystore)") },
+                label = {
+                    Text(
+                        CompanionCopy.t(
+                            lang,
+                            "Clé API PrivateLM (optionnelle, chiffrée Keystore)",
+                            "PrivateLM API key (optional, Keystore encrypted)",
+                            "مفتاح PrivateLM API (اختياري، مشفر)",
+                        )
+                    )
+                },
                 singleLine = true,
                 visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
                 trailingIcon = {
                     IconButton(onClick = { showKey = !showKey }) {
                         Icon(
                             if (showKey) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
-                            contentDescription = if (showKey) "Masquer la clé" else "Afficher la clé",
+                            contentDescription = CompanionCopy.t(lang, "Afficher ou masquer la clé", "Toggle key visibility", "إظهار أو إخفاء المفتاح"),
                         )
                     }
                 },
@@ -182,11 +206,31 @@ fun PrivateLmAutoConnectCard(
             )
 
             val detailLine = when (status) {
-                is PrivateLmStatus.Connected -> "Actif sur ${status.baseUrl} (${status.label})"
-                is PrivateLmStatus.NeedsApiKey -> "Serveur trouvé sur ${status.baseUrl} : renseignez sa clé API locale."
+                is PrivateLmStatus.Connected -> CompanionCopy.t(
+                    lang,
+                    "Actif sur ${status.baseUrl} (${status.label})",
+                    "Active on ${status.baseUrl} (${status.label})",
+                    "نشط على ${status.baseUrl} (${status.label})",
+                )
+                is PrivateLmStatus.NeedsApiKey -> CompanionCopy.t(
+                    lang,
+                    "Serveur trouvé sur ${status.baseUrl} : renseignez sa clé API locale.",
+                    "Server found at ${status.baseUrl}: enter its local API key.",
+                    "تم العثور على الخادم ${status.baseUrl}: أدخل مفتاح API المحلي.",
+                )
                 is PrivateLmStatus.Offline -> status.detail
-                PrivateLmStatus.Checking -> "Recherche rapide des ports PrivateLM…"
-                PrivateLmStatus.Idle -> "Lancez le serveur dans PrivateLM puis appuyez sur Connecter."
+                PrivateLmStatus.Checking -> CompanionCopy.t(
+                    lang,
+                    "Recherche rapide des ports PrivateLM…",
+                    "Scanning PrivateLM ports…",
+                    "جارٍ فحص منافذ PrivateLM…",
+                )
+                PrivateLmStatus.Idle -> CompanionCopy.t(
+                    lang,
+                    "Lancez le serveur dans PrivateLM puis appuyez sur Connecter.",
+                    "Start your PrivateLM server then tap Connect.",
+                    "شغّل الخادم في PrivateLM ثم اضغط اتصال.",
+                )
             }
             Text(
                 text = detailLine,
@@ -211,11 +255,11 @@ fun PrivateLmAutoConnectCard(
                         color = MaterialTheme.colorScheme.onPrimary,
                     )
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Connexion à PrivateLM…")
+                    Text(CompanionCopy.t(lang, "Connexion à PrivateLM…", "Connecting to PrivateLM…", "جارٍ الاتصال بـ PrivateLM…"))
                 } else {
                     Icon(Icons.Outlined.Bolt, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Connecter PrivateLM maintenant")
+                    Text(s.providers.privateLmConnectNow)
                 }
             }
         }

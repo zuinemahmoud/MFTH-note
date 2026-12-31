@@ -1,0 +1,14 @@
+<resources>
+    <string name="app_name">MFTH Planner</string>
+    <string name="share_action_label">إرسال إلى MFTH Planner</string>
+    <string name="shortcut_paste_short">لصق كتلة</string>
+    <string name="shortcut_paste_long">لصق الحافظة داخل المشروع</string>
+    <string name="shortcut_new_project_short">مشروع جديد</string>
+    <string name="shortcut_new_project_long">إنشاء مشروع جديد</string>
+    <string name="shortcut_clipboard_short">الحافظة</string>
+    <string name="shortcut_clipboard_long">فتح مدير الحافظة الذكي</string>
+    <string name="shortcut_wiki_short">الموسوعة والمساعدة</string>
+    <string name="shortcut_wiki_long">فتح الدليل التفاعلي دون إنترنت</string>
+    <string name="companion_channel_name">رفيق MFTH</string>
+    <string name="companion_channel_desc">إشعارات وتنبيهات ذكية من رفيق MFTH Planner.</string>
+</resources>

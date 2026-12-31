@@ -16,14 +16,17 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.outlined.AutoAwesome
@@ -32,8 +35,11 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.Face
 import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.outlined.ViewKanban
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -53,6 +59,9 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import com.example.companion.CompanionCopy
+import com.example.data.i18n.LocalAppLanguage
+import com.example.data.i18n.LocalStrings
 import kotlin.math.roundToInt
 
 /**
@@ -62,17 +71,27 @@ import kotlin.math.roundToInt
 @Composable
 fun FloatingQuickMenu(
     batterySaverMode: Boolean,
+    bubbleSizeDp: Int = 50,
+    bubbleOpacity: Float = 0.95f,
+    edgeDockEnabled: Boolean = true,
     onOpenHome: () -> Unit,
     onOpenClipboard: () -> Unit,
     onOpenProviders: () -> Unit,
     onOpenThemes: () -> Unit,
     onOpenWiki: () -> Unit,
     onOpenSettings: () -> Unit,
-    onOpenBackgroundBubble: () -> Unit = {},
+    onOpenApps: () -> Unit = {},
     onOpenCompanion: () -> Unit = {},
+    onOpenTemplates: () -> Unit = {},
+    onOpenAiActions: () -> Unit = {},
+    onOpenAbout: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
+    val s = LocalStrings.current
+    val lang = LocalAppLanguage.current
     var expanded by remember { mutableStateOf(false) }
+    val clampedSizeDp = bubbleSizeDp.coerceIn(42, 64)
+    val clampedOpacity = bubbleOpacity.coerceIn(0.45f, 1.0f)
 
     BoxWithConstraints(
         modifier = modifier
@@ -81,7 +100,7 @@ fun FloatingQuickMenu(
             .navigationBarsPadding(),
     ) {
         val density = LocalDensity.current
-        val bubbleSizePx = with(density) { 50.dp.toPx() }
+        val bubbleSizePx = with(density) { clampedSizeDp.dp.toPx() }
         val marginPx = with(density) { 12.dp.toPx() }
         val maxX = (constraints.maxWidth - bubbleSizePx - marginPx).coerceAtLeast(marginPx)
         val maxY = (constraints.maxHeight - bubbleSizePx - with(density) { 78.dp.toPx() }).coerceAtLeast(marginPx)
@@ -97,17 +116,19 @@ fun FloatingQuickMenu(
         ) {
             Surface(
                 shape = CircleShape,
-                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.94f),
+                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = if (expanded) 0.98f else clampedOpacity),
                 shadowElevation = 6.dp,
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 modifier = Modifier
                     .minimumInteractiveComponentSize()
-                    .size(48.dp)
-                    .pointerInput(maxX, maxY) {
+                    .size(clampedSizeDp.dp)
+                    .pointerInput(maxX, maxY, edgeDockEnabled) {
                         detectDragGestures(
                             onDragEnd = {
-                                val mid = (marginPx + maxX) / 2f
-                                offsetX = if (resolvedX < mid) marginPx else maxX
+                                if (edgeDockEnabled) {
+                                    val mid = (marginPx + maxX) / 2f
+                                    offsetX = if (resolvedX < mid) marginPx else maxX
+                                }
                             },
                         ) { change, dragAmount ->
                             change.consume()
@@ -123,14 +144,16 @@ fun FloatingQuickMenu(
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = if (expanded) Icons.Outlined.Close else Icons.Outlined.Bolt,
-                        contentDescription = if (expanded) "Fermer le menu flottant" else "Accès rapide flottant",
+                        contentDescription = if (expanded) s.common.close else s.home.quickMenuTooltip,
                         tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                        modifier = Modifier.size(22.dp),
+                        modifier = Modifier.size((clampedSizeDp * 0.44f).dp),
                     )
                 }
             }
         }
 
+        val bubbleOnLeft = resolvedX < ((marginPx + maxX) / 2f)
+        val panelAlignment = if (bubbleOnLeft) Alignment.BottomStart else Alignment.BottomEnd
         AnimatedVisibility(
             visible = expanded,
             enter = fadeIn(tween(if (batterySaverMode) 60 else 180)) +
@@ -138,55 +161,78 @@ fun FloatingQuickMenu(
             exit = fadeOut(tween(if (batterySaverMode) 50 else 140)) +
                 scaleOut(tween(if (batterySaverMode) 50 else 140), targetScale = 0.92f),
             modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(end = 16.dp, bottom = 84.dp),
+                .align(panelAlignment)
+                .padding(horizontal = 16.dp, vertical = 16.dp)
+                .padding(bottom = 68.dp),
         ) {
             Surface(
                 shape = RoundedCornerShape(18.dp),
                 color = MaterialTheme.colorScheme.surface,
                 shadowElevation = 10.dp,
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                modifier = Modifier.widthIn(min = 210.dp, max = 260.dp),
+                modifier = Modifier
+                    .widthIn(min = 215.dp, max = 268.dp)
+                    .heightIn(max = 420.dp),
             ) {
                 Column(
-                    modifier = Modifier.padding(10.dp),
+                    modifier = Modifier
+                        .verticalScroll(rememberScrollState())
+                        .padding(10.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Text(
-                        text = "Accès rapide MFTH",
+                        text = s.home.quickMenuTooltip,
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                     )
-                    FloatingMenuRow(Icons.Outlined.Face, "Compagnon & musique") {
+                    FloatingMenuRow(Icons.Outlined.Face, s.companion.title) {
                         expanded = false
                         onOpenCompanion()
                     }
-                    FloatingMenuRow(Icons.Outlined.Home, "Accueil projets") {
+                    FloatingMenuRow(Icons.Outlined.Home, s.home.projectsTitle) {
                         expanded = false
                         onOpenHome()
                     }
-                    FloatingMenuRow(Icons.Outlined.ContentPaste, "Presse-papiers auto") {
+                    FloatingMenuRow(Icons.Outlined.ContentPaste, s.clipboard.title) {
                         expanded = false
                         onOpenClipboard()
                     }
-                    FloatingMenuRow(Icons.Outlined.AutoAwesome, "IA Mode A / Mode B") {
+                    FloatingMenuRow(Icons.Outlined.ViewKanban, s.providers.templatesTitle) {
+                        expanded = false
+                        onOpenTemplates()
+                    }
+                    FloatingMenuRow(Icons.Outlined.Tune, s.providers.aiActionsTitle) {
+                        expanded = false
+                        onOpenAiActions()
+                    }
+                    FloatingMenuRow(Icons.Outlined.AutoAwesome, s.providers.title) {
                         expanded = false
                         onOpenProviders()
                     }
-                    FloatingMenuRow(Icons.Outlined.Palette, "Thèmes & couleurs") {
+                    FloatingMenuRow(Icons.Outlined.Palette, s.home.quickThemeTitle) {
                         expanded = false
                         onOpenThemes()
                     }
-                    FloatingMenuRow(Icons.AutoMirrored.Outlined.MenuBook, "Wiki & guides") {
+                    FloatingMenuRow(Icons.AutoMirrored.Outlined.MenuBook, s.wiki.title) {
                         expanded = false
                         onOpenWiki()
                     }
-                    FloatingMenuRow(Icons.Outlined.Bolt, "Bulle arrière-plan") {
+                    FloatingMenuRow(
+                        Icons.Outlined.Bolt,
+                        CompanionCopy.t(lang, "Apps & Sites web", "Apps & Web", "التطبيقات والمواقع"),
+                    ) {
                         expanded = false
-                        onOpenBackgroundBubble()
+                        onOpenApps()
                     }
-                    FloatingMenuRow(Icons.Outlined.Settings, "Réglages") {
+                    FloatingMenuRow(
+                        Icons.Outlined.Info,
+                        CompanionCopy.t(lang, "Diagnostic & Aide", "Diagnostic & Help", "التشخيص والمساعدة"),
+                    ) {
+                        expanded = false
+                        onOpenAbout()
+                    }
+                    FloatingMenuRow(Icons.Outlined.Settings, s.settings.title) {
                         expanded = false
                         onOpenSettings()
                     }

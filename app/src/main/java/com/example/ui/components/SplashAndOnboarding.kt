@@ -10,6 +10,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -27,9 +29,11 @@ import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.ContentPaste
+import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.material.icons.outlined.ViewKanban
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -54,6 +58,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.example.data.i18n.LocalAppLanguage
+import com.example.data.i18n.LocalStrings
+import com.example.data.i18n.displayLabel
+import com.example.data.model.AppLanguage
 import com.example.data.model.ThemePalette
 import kotlinx.coroutines.delay
 
@@ -64,6 +72,7 @@ fun MfthSplashOverlay(
     onFinished: () -> Unit,
 ) {
     var showLogo by remember { mutableStateOf(false) }
+    val s = LocalStrings.current
 
     LaunchedEffect(visible, batterySaverMode) {
         if (!visible) return@LaunchedEffect
@@ -123,12 +132,12 @@ fun MfthSplashOverlay(
                         color = MaterialTheme.colorScheme.primary,
                     )
                     Text(
-                        text = "MFTH Planner",
+                        text = s.common.appName,
                         style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
                         color = MaterialTheme.colorScheme.onBackground,
                     )
                     Text(
-                        text = "Organiser · Copier · Assembler hors ligne",
+                        text = s.home.greetingSub,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center,
@@ -147,46 +156,123 @@ private data class OnboardingStep(
     val bullets: List<String>,
 )
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun OnboardingTutorialDialog(
     onComplete: () -> Unit,
+    currentLanguage: AppLanguage? = null,
+    onSelectLanguage: ((AppLanguage) -> Unit)? = null,
 ) {
-    val steps = remember {
-        listOf(
-            OnboardingStep(
-                title = "1. Projets, rubriques & 3 statuts",
-                badge = "En 10 secondes",
-                icon = Icons.Outlined.ViewKanban,
-                summary = "Regroupez vos idées, notes, liens et morceaux de code sous forme de blocs réorganisables.",
-                bullets = listOf(
-                    "Chaque bloc affiche 3 pastilles cliquables : Envoi, Validité, Avancement.",
-                    "Appuyez longuement sur un bloc pour activer la sélection multiple.",
-                    "Réorganisez, épinglez ou assemblez un prompt final complet même sans réseau.",
+    val s = LocalStrings.current
+    val lang = LocalAppLanguage.current
+    val steps = remember(lang) {
+        when (lang) {
+            AppLanguage.EN -> listOf(
+                OnboardingStep(
+                    title = "1. Projects, sections & 3 statuses",
+                    badge = "10 sec overview",
+                    icon = Icons.Outlined.ViewKanban,
+                    summary = s.home.onboardingStep1Desc,
+                    bullets = listOf(
+                        "Each block has 3 tappable status pills: Sent, Validity, and Progress.",
+                        "Long-press a block to enable multi-selection, merge, or batch updates.",
+                        "Organize, pin, or assemble a full final prompt completely offline.",
+                    ),
                 ),
-            ),
-            OnboardingStep(
-                title = "2. Presse-papiers auto & Popup intelligent",
-                badge = "Productivité rapide",
-                icon = Icons.Outlined.ContentPaste,
-                summary = "Vos copies réalisées dans d'autres applications sont capturées et classées automatiquement au retour.",
-                bullets = listOf(
-                    "Classement local instantané : Liens, Code, Prompts, Contact, Tâches, Données.",
-                    "Touchez l'éclair ⚡ en haut ou le bouton flottant déplaçable pour vos accès rapides.",
-                    "${ThemePalette.entries.size} thèmes clair/sombre et données sensibles filtrées par défaut.",
+                OnboardingStep(
+                    title = "2. Auto Clipboard & Smart Popup",
+                    badge = "Fast workflow",
+                    icon = Icons.Outlined.ContentPaste,
+                    summary = "Snippets copied in other apps are automatically captured and classified when you return.",
+                    bullets = listOf(
+                        "Instant local sorting: Links, Code, Prompts, Contact, Tasks, Data.",
+                        "Tap the lightning icon ⚡ or the draggable floating quick button.",
+                        "${ThemePalette.entries.size} light/dark themes and sensitive secrets filtered automatically.",
+                    ),
                 ),
-            ),
-            OnboardingStep(
-                title = "3. IA Mode A, Mode B & 100 % Hors ligne",
-                badge = "Selon vos besoins",
-                icon = Icons.Outlined.AutoAwesome,
-                summary = "Utilisez vos API personnalisées (Mode A), vos petits modèles locaux (Mode B) ou travaillez entièrement hors ligne.",
-                bullets = listOf(
-                    "Mode A : OpenAI, Anthropic, Groq, OpenRouter… clés chiffrées par Android Keystore.",
-                    "Mode B : détection auto des serveurs locaux (Ollama, LM Studio, llama.cpp).",
-                    "Bascule automatique entre Mode A et Mode B configurable dans Réglages > Fournisseurs IA.",
+                OnboardingStep(
+                    title = "3. AI Mode A/B & Living Companion",
+                    badge = "Flexible & smart",
+                    icon = Icons.Outlined.AutoAwesome,
+                    summary = s.home.onboardingStep3Desc,
+                    bullets = listOf(
+                        "Mode A: OpenAI, Anthropic, Groq, OpenRouter — keys encrypted via Android Keystore.",
+                        "Mode B: auto-connect PrivateLM, Ollama, LM Studio, or llama.cpp locally.",
+                        "Talk to your companion, launch apps, play music, and hear notifications.",
+                    ),
                 ),
-            ),
-        )
+            )
+            AppLanguage.AR -> listOf(
+                OnboardingStep(
+                    title = "1. المشاريع، الأقسام و3 حالات مستقلة",
+                    badge = "في 10 ثوانٍ",
+                    icon = Icons.Outlined.ViewKanban,
+                    summary = s.home.onboardingStep1Desc,
+                    bullets = listOf(
+                        "كل بطاقة تعرض 3 شارات تفاعلية: الإرسال، الصلاحية، والإنجاز.",
+                        "اضغط مطولاً على أي بطاقة لتفعيل التحديد المتعدد والدمج والتعديل الجماعي.",
+                        "رتّب وثبّت وجمّع الأمر النهائي كاملاً حتى دون اتصال بالإنترنت.",
+                    ),
+                ),
+                OnboardingStep(
+                    title = "2. الحافظة التلقائية والنافذة الذكية",
+                    badge = "إنتاجية عالية",
+                    icon = Icons.Outlined.ContentPaste,
+                    summary = "كل نص تنسخه من تطبيقات أخرى يتم التقاطه وتصنيفه تلقائياً عند العودة.",
+                    bullets = listOf(
+                        "تصنيف محلي فوري: روابط، كود، أوامر ذكية، تواصل، مهام، بيانات.",
+                        "اضغط أيقونة البرق ⚡ أو استخدم زر الوصول السريع العائم داخل التطبيق.",
+                        "${ThemePalette.entries.size} مظهراً فاتحاً وداكناً مع تصفية المفاتيح السرية تلقائياً.",
+                    ),
+                ),
+                OnboardingStep(
+                    title = "3. الذكاء A/B والرفيق الحي",
+                    badge = "مرن وذكي",
+                    icon = Icons.Outlined.AutoAwesome,
+                    summary = s.home.onboardingStep3Desc,
+                    bullets = listOf(
+                        "الوضع A: واجهات OpenAI و Anthropic و Groq بمفاتيح مشفرة عبر Keystore.",
+                        "الوضع B: اتصال تلقائي بخوادم PrivateLM و Ollama و LM Studio المحلية.",
+                        "تحدّث مع رفيقك، افتح التطبيقات، شغّل الموسيقى، واستمع للإشعارات.",
+                    ),
+                ),
+            )
+            else -> listOf(
+                OnboardingStep(
+                    title = "1. Projets, rubriques & 3 statuts",
+                    badge = "En 10 secondes",
+                    icon = Icons.Outlined.ViewKanban,
+                    summary = "Regroupez vos idées, notes, liens et morceaux de code sous forme de blocs réorganisables.",
+                    bullets = listOf(
+                        "Chaque bloc affiche 3 pastilles cliquables : Envoi, Validité, Avancement.",
+                        "Appuyez longuement sur un bloc pour activer la sélection multiple.",
+                        "Réorganisez, épinglez ou assemblez un prompt final complet même sans réseau.",
+                    ),
+                ),
+                OnboardingStep(
+                    title = "2. Presse-papiers auto & Popup intelligent",
+                    badge = "Productivité rapide",
+                    icon = Icons.Outlined.ContentPaste,
+                    summary = "Vos copies réalisées dans d'autres applications sont capturées et classées automatiquement au retour.",
+                    bullets = listOf(
+                        "Classement local instantané : Liens, Code, Prompts, Contact, Tâches, Données.",
+                        "Touchez l'éclair ⚡ en haut ou le bouton flottant déplaçable pour vos accès rapides.",
+                        "${ThemePalette.entries.size} thèmes clair/sombre et données sensibles filtrées par défaut.",
+                    ),
+                ),
+                OnboardingStep(
+                    title = "3. IA Mode A, Mode B & Compagnon",
+                    badge = "Selon vos besoins",
+                    icon = Icons.Outlined.AutoAwesome,
+                    summary = "Utilisez vos API personnalisées (Mode A), vos serveurs locaux (Mode B) et votre compagnon vocal.",
+                    bullets = listOf(
+                        "Mode A : OpenAI, Anthropic, Groq, OpenRouter… clés chiffrées par Android Keystore.",
+                        "Mode B : connexion auto PrivateLM, Ollama, LM Studio ou llama.cpp.",
+                        "Parlez au compagnon, écoutez vos notifications et pilotez la musique hors ligne.",
+                    ),
+                ),
+            )
+        }
     }
 
     var page by remember { mutableIntStateOf(0) }
@@ -213,7 +299,7 @@ fun OnboardingTutorialDialog(
                     color = MaterialTheme.colorScheme.secondaryContainer,
                 ) {
                     Text(
-                        text = "Bienvenue · ${step.badge} (${page + 1}/${steps.size})",
+                        text = "${step.badge} (${page + 1}/${steps.size})",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSecondaryContainer,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
@@ -229,6 +315,41 @@ fun OnboardingTutorialDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
+                if (page == 0 && currentLanguage != null && onSelectLanguage != null) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Icon(
+                                    Icons.Outlined.Translate,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Text(s.home.onboardingPickLangTitle, style = MaterialTheme.typography.labelMedium)
+                            }
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                AppLanguage.entries.forEach { option ->
+                                    FilterChip(
+                                        selected = option == currentLanguage,
+                                        onClick = { onSelectLanguage(option) },
+                                        label = { Text(option.displayLabel(lang)) },
+                                        modifier = Modifier.testTag("onboarding_lang_${option.name.lowercase()}"),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
                 LinearProgressIndicator(
                     progress = { (page + 1).toFloat() / steps.size.toFloat() },
                     strokeCap = StrokeCap.Round,
@@ -269,13 +390,13 @@ fun OnboardingTutorialDialog(
         confirmButton = {
             if (page < steps.lastIndex) {
                 Button(onClick = { page++ }, modifier = Modifier.testTag("onboarding_next_button")) {
-                    Text("Suivant")
+                    Text(s.home.onboardingNext)
                 }
             } else {
                 Button(onClick = onComplete, modifier = Modifier.testTag("onboarding_finish_button")) {
                     Icon(Icons.Outlined.Bolt, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("C'est parti")
+                    Text(s.home.onboardingStart)
                 }
             }
         },
@@ -284,12 +405,12 @@ fun OnboardingTutorialDialog(
                 OutlinedButton(
                     onClick = { page-- },
                     modifier = Modifier.testTag("onboarding_prev_button"),
-                ) { Text("Précédent") }
+                ) { Text(s.common.previous) }
             } else {
                 TextButton(
                     onClick = onComplete,
                     modifier = Modifier.testTag("onboarding_skip_button"),
-                ) { Text("Passer") }
+                ) { Text(s.home.onboardingSkip) }
             }
         },
     )

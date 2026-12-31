@@ -61,6 +61,11 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.MfthApplication
 import com.example.companion.CompanionCommandNavigation
+import com.example.companion.CompanionCopy
+import com.example.data.i18n.LocalAppLanguage
+import com.example.data.i18n.LocalStrings
+import com.example.data.i18n.label
+import com.example.data.model.AppLanguage
 import com.example.data.prefs.UserPrefs
 import com.example.ui.components.CompanionLivingOrb
 import com.example.ui.components.rememberVoiceMicTrigger
@@ -79,6 +84,8 @@ fun CompanionScreen(
     onNavigateModule: (CompanionCommandNavigation) -> Unit,
 ) {
     val context = LocalContext.current
+    val lang = LocalAppLanguage.current
+    val s = LocalStrings.current
     val container = remember(context) { (context.applicationContext as MfthApplication).container }
     val prefs by container.prefs.prefsFlow.collectAsStateWithLifecycle(initialValue = UserPrefs())
     val mood by container.companionEngine.mood.collectAsStateWithLifecycle()
@@ -149,14 +156,14 @@ fun CompanionScreen(
             TopAppBar(
                 navigationIcon = {
                     IconButton(onClick = onBack, modifier = Modifier.testTag("companion_back_button")) {
-                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Retour")
+                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = s.common.back)
                     }
                 },
                 title = {
                     Column {
                         Text(prefs.companionName, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
                         Text(
-                            text = "${prefs.companionPersonality.labelFr} · ${mood.labelFr}",
+                            text = "${prefs.companionPersonality.label(lang)} · ${mood.label(lang)}",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.primary,
                         )
@@ -164,10 +171,10 @@ fun CompanionScreen(
                 },
                 actions = {
                     IconButton(onClick = { container.companionEngine.triggerInitiativeNow() }) {
-                        Icon(Icons.Outlined.Bolt, contentDescription = "Initiative spontanée", tint = MaterialTheme.colorScheme.tertiary)
+                        Icon(Icons.Outlined.Bolt, contentDescription = s.companion.surpriseBtn, tint = MaterialTheme.colorScheme.tertiary)
                     }
                     IconButton(onClick = { container.companionEngine.announceNotificationsNow() }) {
-                        Icon(Icons.Outlined.NotificationsActive, contentDescription = "Lire notifications")
+                        Icon(Icons.Outlined.NotificationsActive, contentDescription = s.companion.readNotifsBtn)
                     }
                     IconButton(
                         onClick = {
@@ -177,7 +184,7 @@ fun CompanionScreen(
                     ) {
                         Icon(
                             if (isSpeaking) Icons.AutoMirrored.Outlined.VolumeOff else Icons.AutoMirrored.Outlined.VolumeUp,
-                            contentDescription = if (isSpeaking) "Couper la voix" else "Écouter",
+                            contentDescription = if (isSpeaking) s.common.stop else s.project.aiStreamReadAloud,
                         )
                     }
                 },
@@ -212,13 +219,13 @@ fun CompanionScreen(
                             ) {
                                 Icon(
                                     if (isListening) Icons.Outlined.StopCircle else Icons.Outlined.Mic,
-                                    contentDescription = "Dicter au compagnon",
+                                    contentDescription = s.voice.dictateBtn,
                                 )
                             }
                             OutlinedTextField(
                                 value = draft,
                                 onValueChange = { draft = it },
-                                placeholder = { Text("Parle-moi ou donne une commande…") },
+                                placeholder = { Text(s.companion.talkTabHint) },
                                 singleLine = true,
                                 shape = RoundedCornerShape(16.dp),
                                 modifier = Modifier
@@ -236,7 +243,7 @@ fun CompanionScreen(
                                 enabled = draft.isNotBlank(),
                                 modifier = Modifier.testTag("companion_send_button"),
                             ) {
-                                Icon(Icons.AutoMirrored.Outlined.Send, contentDescription = "Envoyer")
+                                Icon(Icons.AutoMirrored.Outlined.Send, contentDescription = s.companion.sendCmdBtn)
                             }
                         }
                     }
@@ -250,10 +257,10 @@ fun CompanionScreen(
                 .padding(padding),
         ) {
             PrimaryTabRow(selectedTabIndex = selectedTab) {
-                Tab(selected = selectedTab == 0, onClick = { selectedTab = 0 }, text = { Text("Ami") })
-                Tab(selected = selectedTab == 1, onClick = { selectedTab = 1 }, text = { Text("Musique") })
-                Tab(selected = selectedTab == 2, onClick = { selectedTab = 2 }, text = { Text("Apps") })
-                Tab(selected = selectedTab == 3, onClick = { selectedTab = 3 }, text = { Text("Autonomie") })
+                Tab(selected = selectedTab == 0, onClick = { selectedTab = 0 }, text = { Text(s.companion.tabChat) })
+                Tab(selected = selectedTab == 1, onClick = { selectedTab = 1 }, text = { Text(s.companion.tabMusic) })
+                Tab(selected = selectedTab == 2, onClick = { selectedTab = 2 }, text = { Text(s.companion.tabApps) })
+                Tab(selected = selectedTab == 3, onClick = { selectedTab = 3 }, text = { Text(s.companion.tabLife) })
             }
 
             if (isThinking) {
@@ -303,17 +310,41 @@ fun CompanionScreen(
                         }
 
                         item {
+                            val quickPrompts = remember(lang) {
+                                when (lang.resolve()) {
+                                    AppLanguage.EN -> listOf(
+                                        "Surprise me" to "Surprise me",
+                                        "Play Lo-Fi" to "Play focus lo-fi",
+                                        "Soft rain" to "Play soft rain",
+                                        "Pause music" to "Pause music",
+                                        "Read notifs" to "Read notifications",
+                                        "Summarize" to "Summarize my projects",
+                                        "Diagnostic" to "Run diagnostic",
+                                        "Dark mode" to "Dark mode",
+                                    )
+                                    AppLanguage.AR -> listOf(
+                                        "فاجئني" to "فاجئني",
+                                        "شغّل لو فاي" to "شغّل موسيقى لو فاي",
+                                        "مطر هادئ" to "شغّل مطر هادئ",
+                                        "أوقف الموسيقى" to "أوقف الموسيقى",
+                                        "اقرأ الإشعارات" to "اقرأ الإشعارات",
+                                        "لخّص مشاريعي" to "لخص مشاريعي",
+                                        "تشخيص" to "شغل التشخيص",
+                                        "الوضع الداكن" to "الوضع الداكن",
+                                    )
+                                    else -> listOf(
+                                        "Surprends-moi" to "Surprends-moi",
+                                        "Joue Lo-Fi" to "Joue focus lo-fi",
+                                        "Pluie douce" to "Mets pluie douce",
+                                        "Pause musique" to "Pause musique",
+                                        "Lis les notifs" to "Lis les notifications",
+                                        "Résume projets" to "Résume mes projets",
+                                        "Auto-diagnostic" to "Lance un diagnostic",
+                                        "Mode sombre" to "Mode sombre",
+                                    )
+                                }
+                            }
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                val quickPrompts = listOf(
-                                    "Surprends-moi" to "Surprends-moi",
-                                    "Joue Lo-Fi" to "Joue focus lo-fi",
-                                    "Pluie douce" to "Mets pluie douce",
-                                    "Pause musique" to "Pause musique",
-                                    "Lis les notifs" to "Lis les notifications",
-                                    "Résume projets" to "Résume mes projets",
-                                    "Auto-diagnostic" to "Lance un diagnostic",
-                                    "Mode sombre" to "Mode sombre",
-                                )
                                 items(quickPrompts) { (label, command) ->
                                     FilterChip(
                                         selected = false,
@@ -352,7 +383,7 @@ fun CompanionScreen(
                                             else MaterialTheme.colorScheme.onSurface,
                                         )
                                         Text(
-                                            text = DateFormatHelper.formatRelative(msg.timestampMs),
+                                            text = DateFormatHelper.formatRelative(msg.timestampMs, lang),
                                             style = MaterialTheme.typography.labelSmall,
                                             color = if (msg.isFromUser) MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.75f)
                                             else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -369,8 +400,21 @@ fun CompanionScreen(
                     onAddTracksCount = { added ->
                         scope.launch {
                             snackbarHostState.showSnackbar(
-                                if (added > 0) "$added piste(s) ajoutée(s) au lecteur."
-                                else "Piste(s) déjà présente(s) ou illisible(s)."
+                                if (added > 0) {
+                                    CompanionCopy.t(
+                                        lang,
+                                        "$added piste(s) ajoutée(s) au lecteur.",
+                                        "$added track(s) added to player.",
+                                        "تمت إضافة $added مقطع إلى المشغّل.",
+                                    )
+                                } else {
+                                    CompanionCopy.t(
+                                        lang,
+                                        "Piste(s) déjà présente(s) ou illisible(s).",
+                                        "Track(s) already added or unreadable.",
+                                        "المقاطع مضافة مسبقاً أو غير قابلة للقراءة.",
+                                    )
+                                },
                             )
                         }
                     },
@@ -412,7 +456,7 @@ fun CompanionScreen(
                     onNotifyClipChange = { v -> scope.launch { container.prefs.setCompanionNotifyClipboard(v) } },
                     onNotifySystemChange = { v -> scope.launch { container.prefs.setCompanionNotifySystem(v) } },
                     onAutoDuckChange = { v -> scope.launch { container.prefs.setMusicAutoDuckOnSpeech(v) } },
-                    onIntervalChange = { s -> scope.launch { container.prefs.setCompanionIntervalSec(s) } },
+                    onIntervalChange = { sec -> scope.launch { container.prefs.setCompanionIntervalSec(sec) } },
                     onTriggerNow = { container.companionEngine.triggerInitiativeNow() },
                     onEmitSampleNotif = { container.companionEngine.emitSampleNotificationAndSpeak() },
                 )

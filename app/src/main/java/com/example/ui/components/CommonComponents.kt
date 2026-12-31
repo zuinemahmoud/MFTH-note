@@ -52,6 +52,9 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.example.companion.CompanionCopy
+import com.example.data.i18n.LocalAppLanguage
+import com.example.data.i18n.LocalStrings
 import com.example.ui.theme.AccentPalette
 import com.example.ui.theme.MfthThemeTokens
 
@@ -133,10 +136,12 @@ fun EmptyStateCard(
 fun ConfirmDangerDialog(
     title: String,
     message: String,
-    confirmLabel: String = "Supprimer",
+    confirmLabel: String? = null,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val s = LocalStrings.current
+    val resolvedConfirm = confirmLabel ?: s.common.delete
     AlertDialog(
         onDismissRequest = onDismiss,
         icon = {
@@ -154,12 +159,12 @@ fun ConfirmDangerDialog(
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
                 modifier = Modifier.testTag("confirm_danger_button"),
             ) {
-                Text(confirmLabel)
+                Text(resolvedConfirm)
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Annuler")
+                Text(s.common.cancel)
             }
         },
     )
@@ -199,6 +204,8 @@ fun ColorDotPicker(
 
 @Composable
 fun OfflineBanner(modifier: Modifier = Modifier) {
+    val lang = LocalAppLanguage.current
+    val s = LocalStrings.current
     val pair = MfthThemeTokens.status.toVerify
     Surface(
         modifier = modifier.fillMaxWidth(),
@@ -213,12 +220,17 @@ fun OfflineBanner(modifier: Modifier = Modifier) {
         ) {
             Icon(
                 imageVector = Icons.Outlined.WifiOff,
-                contentDescription = "Hors ligne",
+                contentDescription = s.common.offline,
                 tint = pair.content,
                 modifier = Modifier.size(18.dp),
             )
             Text(
-                text = "Mode hors ligne détecté. Vos projets et notes restent utilisables normalement (seule l'IA nécessite Internet).",
+                text = CompanionCopy.t(
+                    lang,
+                    "Mode hors ligne détecté. Vos projets et notes restent utilisables normalement (seule l'IA cloud nécessite Internet).",
+                    "Offline mode detected. Your projects and notes work normally (only cloud AI needs Internet).",
+                    "أنت في وضع عدم الاتصال. مشاريعك وملاحظاتك تعمل بشكل طبيعي (الذكاء السحابي فقط يحتاج الإنترنت).",
+                ),
                 style = MaterialTheme.typography.bodySmall,
                 color = pair.content,
             )

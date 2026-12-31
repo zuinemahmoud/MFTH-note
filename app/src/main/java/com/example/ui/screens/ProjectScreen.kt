@@ -92,6 +92,11 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.companion.CompanionCopy
+import com.example.data.i18n.LocalAppLanguage
+import com.example.data.i18n.LocalStrings
+import com.example.data.i18n.label
+import com.example.data.model.AiRoutingMode
 import com.example.data.model.BlockEntity
 import com.example.data.model.BlockFilter
 import com.example.data.model.BlockType
@@ -99,6 +104,7 @@ import com.example.data.model.ProgressStatus
 import com.example.data.model.SectionEntity
 import com.example.data.model.SendDestination
 import com.example.data.model.SendStatus
+import com.example.data.model.ThemePalette
 import com.example.data.model.ValidityStatus
 import com.example.ui.components.AiStreamBottomSheet
 import com.example.ui.components.BlockCard
@@ -108,7 +114,6 @@ import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.OfflineBanner
 import com.example.ui.components.ProjectStatsDialog
 import com.example.ui.components.QuickActionItem
-import com.example.ui.components.QuickActionsSheet
 import com.example.ui.components.QuickHelpDialog
 import com.example.ui.components.QuickThemeSheet
 import com.example.ui.components.SectionDotHeader
@@ -132,6 +137,8 @@ fun ProjectScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val lang = LocalAppLanguage.current
+    val s = LocalStrings.current
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -173,12 +180,12 @@ fun ProjectScreen(
         )
         if (state.autoMarkSentOnCopy) {
             viewModel.markSent(block, true)
-            showToast("Copié et marqué comme envoyé.")
+            showToast(CompanionCopy.t(lang, "Copié et marqué comme envoyé.", "Copied and marked as sent.", "تم النسخ وتحديدها كمُرسلة."))
         } else {
             scope.launch {
                 val res = snackbarHostState.showSnackbar(
-                    message = "Copié. Marquer comme envoyé ?",
-                    actionLabel = "Envoyé",
+                    message = CompanionCopy.t(lang, "Copié. Marquer comme envoyé ?", "Copied. Mark as sent?", "تم النسخ. تحديد كمُرسل؟"),
+                    actionLabel = SendStatus.SENT.label(lang),
                     duration = SnackbarDuration.Short,
                 )
                 if (res == SnackbarResult.ActionPerformed) {
@@ -193,28 +200,53 @@ fun ProjectScreen(
         topBar = {
             if (isSelectionMode) {
                 TopAppBar(
-                    title = { Text("${state.selectedBlockIds.size} sélectionné(s)") },
+                    title = {
+                        Text(
+                            CompanionCopy.t(
+                                lang,
+                                "${state.selectedBlockIds.size} sélectionné(s)",
+                                "${state.selectedBlockIds.size} selected",
+                                "${state.selectedBlockIds.size} محددة",
+                            )
+                        )
+                    },
                     navigationIcon = {
                         IconButton(onClick = viewModel::clearSelection) {
-                            Icon(Icons.Outlined.Close, contentDescription = "Annuler la sélection")
+                            Icon(Icons.Outlined.Close, contentDescription = s.common.cancel)
                         }
                     },
                     actions = {
                         IconButton(onClick = viewModel::selectAllVisible) {
-                            Icon(Icons.Outlined.SelectAll, contentDescription = "Tout sélectionner")
+                            Icon(
+                                Icons.Outlined.SelectAll,
+                                contentDescription = CompanionCopy.t(lang, "Tout sélectionner", "Select all", "تحديد الكل"),
+                            )
                         }
                         IconButton(onClick = {
                             val chosen = state.blocks.filter { it.id in state.selectedBlockIds }
-                            ClipboardHelper.copyText(context, "Sélection", viewModel.formatBlocksForCopy(chosen), vibrate = state.prefs.vibrateOnCopy, playSound = state.prefs.soundFeedbackEnabled)
-                            showToast("${chosen.size} bloc(s) copiés ensemble.")
+                            ClipboardHelper.copyText(
+                                context,
+                                CompanionCopy.t(lang, "Sélection", "Selection", "تحديد"),
+                                viewModel.formatBlocksForCopy(chosen),
+                                vibrate = state.prefs.vibrateOnCopy,
+                                playSound = state.prefs.soundFeedbackEnabled,
+                            )
+                            showToast(
+                                CompanionCopy.t(
+                                    lang,
+                                    "${chosen.size} bloc(s) copiés ensemble.",
+                                    "${chosen.size} block(s) copied together.",
+                                    "تم نسخ ${chosen.size} بطاقة معاً.",
+                                )
+                            )
                         }) {
-                            Icon(Icons.Outlined.ContentCopy, contentDescription = "Copier ensemble")
+                            Icon(Icons.Outlined.ContentCopy, contentDescription = s.project.copySelected)
                         }
                         IconButton(onClick = {
                             val chosen = state.blocks.filter { it.id in state.selectedBlockIds }
                             showAiPickerFor = chosen
                         }) {
-                            Icon(Icons.Outlined.AutoAwesome, contentDescription = "Action IA", tint = MaterialTheme.colorScheme.secondary)
+                            Icon(Icons.Outlined.AutoAwesome, contentDescription = s.editor.aiToolsTitle, tint = MaterialTheme.colorScheme.secondary)
                         }
                     },
                 )
@@ -222,19 +254,24 @@ fun ProjectScreen(
                 TopAppBar(
                     navigationIcon = {
                         IconButton(onClick = onBack, modifier = Modifier.testTag("project_back_button")) {
-                            Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Retour")
+                            Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = s.common.back)
                         }
                     },
                     title = {
                         Column(modifier = Modifier.clickable { showEditProject = true }) {
                             Text(
-                                text = project?.name ?: "Projet",
+                                text = project?.name ?: CompanionCopy.t(lang, "Projet", "Project", "المشروع"),
                                 style = MaterialTheme.typography.titleLarge,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Text(
-                                text = "${state.allBlocksUnfiltered.size} bloc(s) · ${state.sections.size} rubrique(s)",
+                                text = CompanionCopy.t(
+                                    lang,
+                                    "${state.allBlocksUnfiltered.size} bloc(s) · ${state.sections.size} rubrique(s)",
+                                    "${state.allBlocksUnfiltered.size} block(s) · ${state.sections.size} section(s)",
+                                    "${state.allBlocksUnfiltered.size} بطاقة · ${state.sections.size} قسم",
+                                ),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
@@ -243,64 +280,70 @@ fun ProjectScreen(
                     },
                     actions = {
                         IconButton(onClick = { showQuickActions = true }, modifier = Modifier.testTag("project_quick_actions_button")) {
-                            Icon(Icons.Outlined.Bolt, contentDescription = "Actions rapides", tint = MaterialTheme.colorScheme.tertiary)
+                            Icon(Icons.Outlined.Bolt, contentDescription = s.home.quickActionsTitle, tint = MaterialTheme.colorScheme.tertiary)
                         }
                         IconButton(onClick = { showSearch = !showSearch }, modifier = Modifier.testTag("project_search_toggle")) {
-                            Icon(Icons.Outlined.Search, contentDescription = "Rechercher")
+                            Icon(Icons.Outlined.Search, contentDescription = s.common.search)
                         }
                         IconButton(onClick = { showFilterSheet = true }, modifier = Modifier.testTag("project_filter_button")) {
                             Icon(
                                 Icons.Outlined.FilterList,
-                                contentDescription = "Filtres",
+                                contentDescription = s.project.filterBtn,
                                 tint = if (state.filter.isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
                         Box {
                             IconButton(onClick = { showMoreMenu = true }) {
-                                Icon(Icons.Outlined.MoreVert, contentDescription = "Plus d'options")
+                                Icon(Icons.Outlined.MoreVert, contentDescription = s.common.moreOptions)
                             }
                             DropdownMenu(expanded = showMoreMenu, onDismissRequest = { showMoreMenu = false }) {
                                 DropdownMenuItem(
-                                    text = { Text("Modifier le projet") },
+                                    text = { Text(CompanionCopy.t(lang, "Modifier le projet", "Edit project", "تعديل المشروع")) },
                                     leadingIcon = { Icon(Icons.Outlined.Edit, contentDescription = null) },
                                     onClick = { showMoreMenu = false; showEditProject = true },
                                 )
                                 DropdownMenuItem(
-                                    text = { Text("Statistiques") },
+                                    text = { Text(CompanionCopy.t(lang, "Statistiques", "Statistics", "الإحصائيات")) },
                                     leadingIcon = { Icon(Icons.Outlined.BarChart, contentDescription = null) },
                                     onClick = { showMoreMenu = false; showStatsDialog = true },
                                 )
                                 DropdownMenuItem(
-                                    text = { Text("Tout réduire") },
+                                    text = { Text(CompanionCopy.t(lang, "Tout réduire", "Collapse all", "طي الكل")) },
                                     leadingIcon = { Icon(Icons.Outlined.UnfoldLess, contentDescription = null) },
                                     onClick = { showMoreMenu = false; viewModel.setAllCollapsed(true) },
                                 )
                                 DropdownMenuItem(
-                                    text = { Text("Tout agrandir") },
+                                    text = { Text(CompanionCopy.t(lang, "Tout agrandir", "Expand all", "توسيع الكل")) },
                                     leadingIcon = { Icon(Icons.Outlined.UnfoldMore, contentDescription = null) },
                                     onClick = { showMoreMenu = false; viewModel.setAllCollapsed(false) },
                                 )
                                 DropdownMenuItem(
-                                    text = { Text("Nouvelle rubrique") },
+                                    text = { Text(s.project.addSection) },
                                     leadingIcon = { Icon(Icons.Outlined.Add, contentDescription = null) },
                                     onClick = { showMoreMenu = false; showNewSectionDialog = true },
                                 )
                                 DropdownMenuItem(
-                                    text = { Text("Découper avec l'IA") },
+                                    text = { Text(s.project.splitTextBtn) },
                                     leadingIcon = { Icon(Icons.AutoMirrored.Outlined.CallSplit, contentDescription = null) },
                                     onClick = { showMoreMenu = false; showSplitDialog = true },
                                 )
                                 DropdownMenuItem(
-                                    text = { Text("Tout copier (projet)") },
+                                    text = { Text(CompanionCopy.t(lang, "Tout copier (projet)", "Copy all (project)", "نسخ الكل (المشروع)")) },
                                     leadingIcon = { Icon(Icons.Outlined.ContentCopy, contentDescription = null) },
                                     onClick = {
                                         showMoreMenu = false
-                                        ClipboardHelper.copyText(context, project?.name ?: "Projet", viewModel.formatProjectForCopy(), vibrate = state.prefs.vibrateOnCopy, playSound = state.prefs.soundFeedbackEnabled)
-                                        showToast("Projet copié.")
+                                        ClipboardHelper.copyText(
+                                            context,
+                                            project?.name ?: CompanionCopy.t(lang, "Projet", "Project", "المشروع"),
+                                            viewModel.formatProjectForCopy(),
+                                            vibrate = state.prefs.vibrateOnCopy,
+                                            playSound = state.prefs.soundFeedbackEnabled,
+                                        )
+                                        showToast(CompanionCopy.t(lang, "Projet copié.", "Project copied.", "تم نسخ المشروع."))
                                     },
                                 )
                                 DropdownMenuItem(
-                                    text = { Text("Exporter JSON (sans clés)") },
+                                    text = { Text(CompanionCopy.t(lang, "Exporter JSON (sans clés)", "Export JSON (no keys)", "تصدير JSON (دون مفاتيح)")) },
                                     leadingIcon = { Icon(Icons.Outlined.Share, contentDescription = null) },
                                     onClick = {
                                         showMoreMenu = false
@@ -310,7 +353,7 @@ fun ProjectScreen(
                                     },
                                 )
                                 DropdownMenuItem(
-                                    text = { Text("Exporter Markdown") },
+                                    text = { Text(s.clipboard.exportMarkdown) },
                                     leadingIcon = { Icon(Icons.Outlined.Share, contentDescription = null) },
                                     onClick = {
                                         showMoreMenu = false
@@ -320,7 +363,7 @@ fun ProjectScreen(
                                     },
                                 )
                                 DropdownMenuItem(
-                                    text = { Text("Enregistrer comme modèle") },
+                                    text = { Text(CompanionCopy.t(lang, "Enregistrer comme modèle", "Save as template", "حفظ كقالب")) },
                                     leadingIcon = { Icon(Icons.Outlined.BookmarkAdd, contentDescription = null) },
                                     onClick = { showMoreMenu = false; showSaveTemplateDialog = true },
                                 )
@@ -342,25 +385,28 @@ fun ProjectScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         TextButton(
-                            onClick = { viewModel.mergeSelected(); showToast("Blocs fusionnés.") },
+                            onClick = {
+                                viewModel.mergeSelected()
+                                showToast(CompanionCopy.t(lang, "Blocs fusionnés.", "Blocks merged.", "تم دمج البطاقات."))
+                            },
                             enabled = state.selectedBlockIds.size >= 2,
                         ) {
                             Icon(Icons.Outlined.Merge, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("Fusionner")
+                            Text(s.project.mergeBlocks)
                         }
                         TextButton(onClick = { showBulkStatusSheet = true }) {
                             Icon(Icons.Outlined.CheckCircle, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("Statuts")
+                            Text(CompanionCopy.t(lang, "Statuts", "Statuses", "الحالات"))
                         }
                         TextButton(onClick = { showMoveTargets = state.selectedBlockIds }) {
                             Icon(Icons.AutoMirrored.Outlined.DriveFileMove, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("Déplacer")
+                            Text(s.project.moveBlocks)
                         }
                         IconButton(onClick = { showDeleteConfirm = state.selectedBlockIds }) {
-                            Icon(Icons.Outlined.DeleteOutline, contentDescription = "Supprimer", tint = MaterialTheme.colorScheme.error)
+                            Icon(Icons.Outlined.DeleteOutline, contentDescription = s.common.delete, tint = MaterialTheme.colorScheme.error)
                         }
                     }
                 }
@@ -383,13 +429,20 @@ fun ProjectScreen(
                             onClick = {
                                 val text = ClipboardHelper.readText(context)
                                 if (text.isNullOrBlank()) {
-                                    showToast("Presse-papiers vide.")
+                                    showToast(s.common.noTextInClipboard)
                                 } else {
                                     viewModel.checkDuplicate(text) { isDup ->
                                         if (isDup) duplicatePendingText = text
                                         else {
                                             viewModel.createBlock(null, "", text, BlockType.NOTE, emptyList())
-                                            showToast("Collé dans Boîte de réception !")
+                                            showToast(
+                                                CompanionCopy.t(
+                                                    lang,
+                                                    "Collé dans Boîte de réception !",
+                                                    "Pasted into Inbox!",
+                                                    "تم اللصق في صندوق الوارد!",
+                                                )
+                                            )
                                         }
                                     }
                                 }
@@ -401,7 +454,7 @@ fun ProjectScreen(
                         ) {
                             Icon(Icons.Outlined.ContentPaste, contentDescription = null, modifier = Modifier.size(20.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Coller")
+                            Text(s.project.pasteBottom)
                         }
                         FilledTonalButton(
                             onClick = { showFinalPromptSheet = true },
@@ -412,7 +465,7 @@ fun ProjectScreen(
                         ) {
                             Icon(Icons.Outlined.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("Prompt final", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(s.project.finalPromptBtn, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         IconButton(
                             onClick = onOpenAssistant,
@@ -420,7 +473,7 @@ fun ProjectScreen(
                                 .size(48.dp)
                                 .testTag("open_assistant_button"),
                         ) {
-                            Icon(Icons.AutoMirrored.Outlined.Chat, contentDescription = "Assistant IA", tint = MaterialTheme.colorScheme.secondary)
+                            Icon(Icons.AutoMirrored.Outlined.Chat, contentDescription = s.project.assistantBtn, tint = MaterialTheme.colorScheme.secondary)
                         }
                         IconButton(
                             onClick = { showNewBlockDialog = true },
@@ -428,7 +481,7 @@ fun ProjectScreen(
                                 .size(48.dp)
                                 .testTag("new_block_button"),
                         ) {
-                            Icon(Icons.Outlined.Add, contentDescription = "Nouveau bloc")
+                            Icon(Icons.Outlined.Add, contentDescription = s.project.newBlock)
                         }
                     }
                 }
@@ -449,11 +502,11 @@ fun ProjectScreen(
                 OutlinedTextField(
                     value = state.searchQuery,
                     onValueChange = viewModel::onSearchChange,
-                    placeholder = { Text("Filtrer par titre, contenu ou tag…") },
+                    placeholder = { Text(s.project.searchBlocksHint) },
                     leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
                     trailingIcon = {
                         IconButton(onClick = { viewModel.onSearchChange(""); showSearch = false }) {
-                            Icon(Icons.Outlined.Close, contentDescription = "Fermer recherche")
+                            Icon(Icons.Outlined.Close, contentDescription = s.common.close)
                         }
                     },
                     singleLine = true,
@@ -476,7 +529,7 @@ fun ProjectScreen(
                     FilterChip(
                         selected = !state.filter.isActive,
                         onClick = viewModel::clearFilters,
-                        label = { Text("Tous (${state.allBlocksUnfiltered.size})") },
+                        label = { Text("${s.common.all} (${state.allBlocksUnfiltered.size})") },
                     )
                 }
                 item {
@@ -486,7 +539,7 @@ fun ProjectScreen(
                         onClick = {
                             viewModel.updateFilter(if (active) BlockFilter() else BlockFilter(sendStatuses = setOf(SendStatus.NOT_SENT)))
                         },
-                        label = { Text("Non envoyés") },
+                        label = { Text(SendStatus.NOT_SENT.label(lang)) },
                     )
                 }
                 item {
@@ -496,7 +549,7 @@ fun ProjectScreen(
                         onClick = {
                             viewModel.updateFilter(if (active) BlockFilter() else BlockFilter(validityStatuses = setOf(ValidityStatus.TO_VERIFY)))
                         },
-                        label = { Text("À vérifier") },
+                        label = { Text(ValidityStatus.TO_VERIFY.label(lang)) },
                     )
                 }
                 item {
@@ -506,7 +559,7 @@ fun ProjectScreen(
                         onClick = {
                             viewModel.updateFilter(if (active) BlockFilter() else BlockFilter(onlyModifiedSinceSent = true))
                         },
-                        label = { Text("Modifiés") },
+                        label = { Text(CompanionCopy.t(lang, "Modifiés", "Modified", "معدّلة")) },
                     )
                 }
                 item {
@@ -516,7 +569,7 @@ fun ProjectScreen(
                         onClick = {
                             viewModel.updateFilter(if (active) BlockFilter() else BlockFilter(validityStatuses = setOf(ValidityStatus.VALID)))
                         },
-                        label = { Text("Valides") },
+                        label = { Text(ValidityStatus.VALID.label(lang)) },
                     )
                 }
                 item {
@@ -526,7 +579,7 @@ fun ProjectScreen(
                         onClick = {
                             viewModel.updateFilter(if (active) BlockFilter() else BlockFilter(progressStatuses = setOf(ProgressStatus.TODO)))
                         },
-                        label = { Text("À faire") },
+                        label = { Text(ProgressStatus.TODO.label(lang)) },
                     )
                 }
             }
@@ -542,9 +595,14 @@ fun ProjectScreen(
                     item {
                         EmptyStateCard(
                             icon = Icons.Outlined.FilterList,
-                            title = "Aucun bloc ne correspond",
-                            description = "Ajustez ou réinitialisez les filtres actifs.",
-                            actionLabel = "Effacer les filtres",
+                            title = CompanionCopy.t(lang, "Aucun bloc ne correspond", "No matching blocks", "لا توجد بطاقات مطابقة"),
+                            description = CompanionCopy.t(
+                                lang,
+                                "Ajustez ou réinitialisez les filtres actifs.",
+                                "Adjust or reset active filters.",
+                                "عدّل الفلاتر النشطة أو أعد ضبطها.",
+                            ),
+                            actionLabel = CompanionCopy.t(lang, "Effacer les filtres", "Clear filters", "مسح الفلاتر"),
                             onAction = viewModel::clearFilters,
                         )
                     }
@@ -563,21 +621,42 @@ fun ProjectScreen(
                                 Row {
                                     if (secBlocks.isNotEmpty()) {
                                         IconButton(onClick = {
-                                            ClipboardHelper.copyText(context, section.name, viewModel.formatSectionForCopy(section.id), vibrate = state.prefs.vibrateOnCopy, playSound = state.prefs.soundFeedbackEnabled)
-                                            showToast("Rubrique « ${section.name} » copiée.")
+                                            ClipboardHelper.copyText(
+                                                context,
+                                                section.name,
+                                                viewModel.formatSectionForCopy(section.id),
+                                                vibrate = state.prefs.vibrateOnCopy,
+                                                playSound = state.prefs.soundFeedbackEnabled,
+                                            )
+                                            showToast(
+                                                CompanionCopy.t(
+                                                    lang,
+                                                    "Rubrique « ${section.name} » copiée.",
+                                                    "Section \"${section.name}\" copied.",
+                                                    "تم نسخ القسم «${section.name}».",
+                                                )
+                                            )
                                         }) {
-                                            Icon(Icons.Outlined.ContentCopy, contentDescription = "Copier la rubrique", modifier = Modifier.size(18.dp))
+                                            Icon(
+                                                Icons.Outlined.ContentCopy,
+                                                contentDescription = CompanionCopy.t(lang, "Copier la rubrique", "Copy section", "نسخ القسم"),
+                                                modifier = Modifier.size(18.dp),
+                                            )
                                         }
                                     }
                                     if (!section.isInbox) {
                                         IconButton(onClick = { sectionToEdit = section }) {
-                                            Icon(Icons.Outlined.Edit, contentDescription = "Modifier rubrique", modifier = Modifier.size(18.dp))
+                                            Icon(Icons.Outlined.Edit, contentDescription = s.project.renameSection, modifier = Modifier.size(18.dp))
                                         }
                                     }
                                     IconButton(onClick = { viewModel.toggleSectionCollapsed(section) }) {
                                         Icon(
                                             if (section.isCollapsed) Icons.Outlined.ExpandMore else Icons.Outlined.ExpandLess,
-                                            contentDescription = if (section.isCollapsed) "Déplier" else "Replier",
+                                            contentDescription = if (section.isCollapsed) {
+                                                CompanionCopy.t(lang, "Déplier", "Expand", "توسيع")
+                                            } else {
+                                                CompanionCopy.t(lang, "Replier", "Collapse", "طي")
+                                            },
                                             modifier = Modifier.size(20.dp),
                                         )
                                     }
@@ -596,9 +675,16 @@ fun ProjectScreen(
                                     modifier = Modifier.fillMaxWidth(),
                                 ) {
                                     Text(
-                                        text = if (section.isInbox)
-                                            "Appuyez sur « Coller » ci-dessous pour déposer un bloc ici."
-                                        else "Rubrique vide — ajoutez ou déplacez un bloc ici.",
+                                        text = if (section.isInbox) {
+                                            CompanionCopy.t(
+                                                lang,
+                                                "Appuyez sur « Coller » ci-dessous pour déposer un bloc ici.",
+                                                "Tap \"Paste\" below to drop a block here.",
+                                                "اضغط على «لصق» أدناه لإضافة بطاقة هنا.",
+                                            )
+                                        } else {
+                                            s.project.emptySection
+                                        },
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.padding(14.dp),
@@ -623,12 +709,14 @@ fun ProjectScreen(
                                     onAi = { showAiPickerFor = listOf(block) },
                                     onDuplicate = {
                                         viewModel.duplicateBlock(block)
-                                        showToast("Bloc dupliqué.")
+                                        showToast(CompanionCopy.t(lang, "Bloc dupliqué.", "Block duplicated.", "تم تكرار البطاقة."))
                                     },
                                     onMove = { showMoveTargets = setOf(block.id) },
                                     onShare = {
                                         if (!ClipboardHelper.shareText(context, block.title, block.content)) {
-                                            showToast("Aucune application de partage trouvée.")
+                                            showToast(
+                                                CompanionCopy.t(lang, "Aucune application de partage trouvée.", "No sharing app found.", "لم يتم العثور على تطبيق للمشاركة.")
+                                            )
                                         }
                                     },
                                     onDelete = { showDeleteConfirm = setOf(block.id) },
@@ -661,7 +749,7 @@ fun ProjectScreen(
             if (unsentCount > 0) {
                 add(
                     SmartInsight(
-                        "$unsentCount non envoyé(s)",
+                        CompanionCopy.t(lang, "$unsentCount non envoyé(s)", "$unsentCount unsent", "$unsentCount غير مرسل"),
                         Icons.AutoMirrored.Outlined.Send,
                         statusColors.neutral.content,
                         statusColors.neutral.container,
@@ -672,7 +760,7 @@ fun ProjectScreen(
             if (toVerifyCount > 0) {
                 add(
                     SmartInsight(
-                        "$toVerifyCount à vérifier",
+                        CompanionCopy.t(lang, "$toVerifyCount à vérifier", "$toVerifyCount to verify", "$toVerifyCount للمراجعة"),
                         Icons.AutoMirrored.Outlined.HelpOutline,
                         statusColors.toVerify.content,
                         statusColors.toVerify.container,
@@ -683,7 +771,7 @@ fun ProjectScreen(
             if (modifiedCount > 0) {
                 add(
                     SmartInsight(
-                        "$modifiedCount modifié(s)",
+                        CompanionCopy.t(lang, "$modifiedCount modifié(s)", "$modifiedCount modified", "$modifiedCount معدّل"),
                         Icons.Outlined.Edit,
                         statusColors.toVerify.content,
                         statusColors.toVerify.container,
@@ -693,8 +781,13 @@ fun ProjectScreen(
             }
         }
         SmartPopupSheet(
-            title = "Popup intelligent — Projet",
-            subtitle = "${state.allBlocksUnfiltered.size} bloc(s) · ${state.sections.size} rubrique(s)",
+            title = "${s.home.smartPopupTitle} — ${project?.name ?: CompanionCopy.t(lang, "Projet", "Project", "المشروع")}",
+            subtitle = CompanionCopy.t(
+                lang,
+                "${state.allBlocksUnfiltered.size} bloc(s) · ${state.sections.size} rubrique(s)",
+                "${state.allBlocksUnfiltered.size} block(s) · ${state.sections.size} section(s)",
+                "${state.allBlocksUnfiltered.size} بطاقة · ${state.sections.size} قسم",
+            ),
             insights = insights,
             onPasteClipAsBlock = { clipText ->
                 viewModel.checkDuplicate(clipText) { isDup ->
@@ -709,7 +802,14 @@ fun ProjectScreen(
                             type = info.category.suggestedBlockType,
                             tags = info.autoTags,
                         ) {
-                            showToast("Bloc créé (${info.category.labelFr}) depuis le presse-papiers.")
+                            showToast(
+                                CompanionCopy.t(
+                                    lang,
+                                    "Bloc créé (${info.category.label(lang)}) depuis le presse-papiers.",
+                                    "Block created (${info.category.label(lang)}) from clipboard.",
+                                    "تم إنشاء بطاقة (${info.category.label(lang)}) من الحافظة.",
+                                )
+                            )
                         }
                     }
                 }
@@ -723,40 +823,91 @@ fun ProjectScreen(
             onOpenTheme = { showThemeSheet = true },
             isOnline = state.isOnline,
             activeModelCount = state.activeModelCount,
+            aiRoutingMode = state.prefs.aiRoutingMode,
+            vibrateOnCopy = state.prefs.vibrateOnCopy,
+            playSoundOnAction = state.prefs.soundFeedbackEnabled,
             actions = listOf(
-                QuickActionItem(Icons.Outlined.AutoAwesome, "Prompt final", "IA ou Markdown hors ligne") {
+                QuickActionItem(
+                    Icons.Outlined.AutoAwesome,
+                    s.project.finalPromptBtn,
+                    CompanionCopy.t(lang, "IA ou Markdown hors ligne", "AI or offline Markdown", "ذكاء أو Markdown دون اتصال"),
+                ) {
                     showFinalPromptSheet = true
                 },
-                QuickActionItem(Icons.Outlined.ContentCopy, "Prompt brut MD", "Copier tout hors ligne") {
+                QuickActionItem(
+                    Icons.Outlined.ContentCopy,
+                    CompanionCopy.t(lang, "Prompt brut MD", "Raw MD prompt", "أمر MD خام"),
+                    CompanionCopy.t(lang, "Copier tout hors ligne", "Copy everything offline", "نسخ الكل دون اتصال"),
+                ) {
                     val raw = com.example.data.ai.AiPrompts.buildRawMarkdownPrompt(
-                        projectName = project?.name ?: "Projet",
+                        projectName = project?.name ?: CompanionCopy.t(lang, "Projet", "Project", "المشروع"),
                         objective = project?.objective.orEmpty(),
                         sections = state.sections,
                         blocks = state.allBlocksUnfiltered.filter { it.validityStatus != ValidityStatus.INVALID },
                         isUpdateMode = false,
+                        lang = lang,
                     )
-                    ClipboardHelper.copyText(context, "Prompt brut MD", raw, vibrate = state.prefs.vibrateOnCopy, playSound = state.prefs.soundFeedbackEnabled)
-                    showToast("Prompt Markdown brut copié (hors ligne).")
+                    ClipboardHelper.copyText(
+                        context,
+                        CompanionCopy.t(lang, "Prompt brut MD", "Raw MD prompt", "أمر MD خام"),
+                        raw,
+                        vibrate = state.prefs.vibrateOnCopy,
+                        playSound = state.prefs.soundFeedbackEnabled,
+                    )
+                    showToast(CompanionCopy.t(lang, "Prompt Markdown brut copié (hors ligne).", "Raw Markdown prompt copied (offline).", "تم نسخ أمر Markdown الخام (دون إنترنت)."))
                 },
-                QuickActionItem(Icons.AutoMirrored.Outlined.CallSplit, "Découper avec l'IA", "Coller un long texte brut") {
+                QuickActionItem(
+                    Icons.AutoMirrored.Outlined.CallSplit,
+                    s.project.splitTextBtn,
+                    CompanionCopy.t(lang, "Coller un long texte brut", "Paste long raw text", "لصق نص طويل خام"),
+                ) {
                     showSplitDialog = true
                 },
-                QuickActionItem(Icons.Outlined.ContentPaste, "Presse-papiers auto", "Extraits capturés & classés") {
+                QuickActionItem(
+                    Icons.Outlined.ContentPaste,
+                    s.clipboard.title,
+                    s.clipboard.subtitle,
+                ) {
                     onOpenClipboard()
                 },
-                QuickActionItem(Icons.AutoMirrored.Outlined.Chat, "Assistant IA", "Planifier & réorganiser") {
+                QuickActionItem(
+                    Icons.AutoMirrored.Outlined.Chat,
+                    s.project.assistantTitle,
+                    CompanionCopy.t(lang, "Planifier & réorganiser", "Plan & reorganize", "تخطيط وإعادة تنظيم"),
+                ) {
                     onOpenAssistant()
                 },
-                QuickActionItem(Icons.Outlined.BarChart, "Statistiques", "Tokens, mots et statuts") {
+                QuickActionItem(
+                    Icons.Outlined.BarChart,
+                    CompanionCopy.t(lang, "Statistiques", "Statistics", "الإحصائيات"),
+                    CompanionCopy.t(lang, "Tokens, mots et statuts", "Tokens, words & statuses", "الرموز والكلمات والحالات"),
+                ) {
                     showStatsDialog = true
                 },
-                QuickActionItem(Icons.Outlined.UnfoldLess, "Tout réduire", "Vue compacte") {
+                QuickActionItem(
+                    Icons.Outlined.UnfoldLess,
+                    CompanionCopy.t(lang, "Tout réduire", "Collapse all", "طي الكل"),
+                    CompanionCopy.t(lang, "Vue compacte", "Compact view", "عرض مضغوط"),
+                ) {
                     viewModel.setAllCollapsed(true)
                 },
-                QuickActionItem(Icons.Outlined.UnfoldMore, "Tout agrandir", "Vue détaillée") {
+                QuickActionItem(
+                    Icons.Outlined.UnfoldMore,
+                    CompanionCopy.t(lang, "Tout agrandir", "Expand all", "توسيع الكل"),
+                    CompanionCopy.t(lang, "Vue détaillée", "Detailed view", "عرض تفصيلي"),
+                ) {
                     viewModel.setAllCollapsed(false)
                 },
-                QuickActionItem(Icons.Outlined.Palette, "Changer de thème", "${com.example.data.model.ThemePalette.entries.size} palettes clair / sombre") {
+                QuickActionItem(
+                    Icons.Outlined.Palette,
+                    s.home.quickThemeTitle,
+                    CompanionCopy.t(
+                        lang,
+                        "${ThemePalette.entries.size} palettes clair / sombre",
+                        "${ThemePalette.entries.size} light / dark palettes",
+                        "${ThemePalette.entries.size} لوحة ألوان فاتح / داكن",
+                    ),
+                ) {
                     showThemeSheet = true
                 },
             ),
@@ -766,7 +917,7 @@ fun ProjectScreen(
 
     if (showStatsDialog) {
         ProjectStatsDialog(
-            projectName = project?.name ?: "Projet",
+            projectName = project?.name ?: CompanionCopy.t(lang, "Projet", "Project", "المشروع"),
             blocks = state.allBlocksUnfiltered,
             onDismiss = { showStatsDialog = false },
         )
@@ -779,6 +930,8 @@ fun ProjectScreen(
             onSelectMode = viewModel::setThemeMode,
             onSelectPalette = viewModel::setThemePalette,
             onDismiss = { showThemeSheet = false },
+            currentLanguage = state.prefs.appLanguage,
+            onSelectLanguage = viewModel::setAppLanguage,
         )
     }
 
@@ -801,17 +954,33 @@ fun ProjectScreen(
     duplicatePendingText?.let { dupText ->
         AlertDialog(
             onDismissRequest = { duplicatePendingText = null },
-            title = { Text("Contenu déjà présent") },
-            text = { Text("Un bloc contenant exactement (ou presque) ce texte existe déjà dans ce projet. Voulez-vous tout de même l'ajouter ?") },
+            title = { Text(CompanionCopy.t(lang, "Contenu déjà présent", "Duplicate content", "محتوى مكرر")) },
+            text = {
+                Text(
+                    CompanionCopy.t(
+                        lang,
+                        "Un bloc contenant exactement (ou presque) ce texte existe déjà dans ce projet. Voulez-vous tout de même l'ajouter ?",
+                        "A block with identical (or nearly identical) text already exists in this project. Add it anyway?",
+                        "توجد بالفعل بطاقة تحتوي على نص مطابق أو مشابه جداً في هذا المشروع. هل تريد إضافتها على أي حال؟",
+                    )
+                )
+            },
             confirmButton = {
                 Button(onClick = {
                     viewModel.createBlock(null, "", dupText, BlockType.NOTE, emptyList())
                     duplicatePendingText = null
-                    showToast("Doublon ajouté dans Boîte de réception.")
-                }) { Text("Ajouter quand même") }
+                    showToast(
+                        CompanionCopy.t(
+                            lang,
+                            "Doublon ajouté dans Boîte de réception.",
+                            "Duplicate added to Inbox.",
+                            "تمت إضافة التكرار في صندوق الوارد.",
+                        )
+                    )
+                }) { Text(CompanionCopy.t(lang, "Ajouter quand même", "Add anyway", "إضافة على أي حال")) }
             },
             dismissButton = {
-                TextButton(onClick = { duplicatePendingText = null }) { Text("Annuler") }
+                TextButton(onClick = { duplicatePendingText = null }) { Text(s.common.cancel) }
             },
         )
     }
@@ -850,7 +1019,14 @@ fun ProjectScreen(
             onDelete = {
                 sectionToEdit = null
                 viewModel.deleteSection(sec.id)
-                showToast("Rubrique supprimée (blocs déplacés en Boîte de réception).")
+                showToast(
+                    CompanionCopy.t(
+                        lang,
+                        "Rubrique supprimée (blocs déplacés en Boîte de réception).",
+                        "Section deleted (blocks moved to Inbox).",
+                        "تم حذف القسم (نُقلت البطاقات إلى صندوق الوارد).",
+                    )
+                )
             },
         )
     }
@@ -858,7 +1034,16 @@ fun ProjectScreen(
     showMoveTargets?.let { ids ->
         AlertDialog(
             onDismissRequest = { showMoveTargets = null },
-            title = { Text("Déplacer ${ids.size} bloc(s) vers…") },
+            title = {
+                Text(
+                    CompanionCopy.t(
+                        lang,
+                        "Déplacer ${ids.size} bloc(s) vers…",
+                        "Move ${ids.size} block(s) to…",
+                        "نقل ${ids.size} بطاقة إلى…",
+                    )
+                )
+            },
             text = {
                 Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                     state.sections.forEach { sec ->
@@ -869,7 +1054,14 @@ fun ProjectScreen(
                                     if (isSelectionMode) viewModel.moveSelectedToSection(sec.id)
                                     else ids.forEach { viewModel.moveBlock(it, sec.id) }
                                     showMoveTargets = null
-                                    showToast("Déplacé vers ${sec.name}.")
+                                    showToast(
+                                        CompanionCopy.t(
+                                            lang,
+                                            "Déplacé vers ${sec.name}.",
+                                            "Moved to ${sec.name}.",
+                                            "تم النقل إلى ${sec.name}.",
+                                        )
+                                    )
                                 }
                                 .padding(vertical = 12.dp, horizontal = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -885,15 +1077,20 @@ fun ProjectScreen(
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { showMoveTargets = null }) { Text("Fermer") } },
+            confirmButton = { TextButton(onClick = { showMoveTargets = null }) { Text(s.common.close) } },
         )
     }
 
     showDeleteConfirm?.let { ids ->
         ConfirmDangerDialog(
-            title = "Déplacer vers la corbeille ?",
-            message = "${ids.size} bloc(s) seront envoyés dans la corbeille (récupérables à tout moment).",
-            confirmLabel = "Corbeille",
+            title = CompanionCopy.t(lang, "Déplacer vers la corbeille ?", "Move to trash?", "نقل إلى سلة المهملات؟"),
+            message = CompanionCopy.t(
+                lang,
+                "${ids.size} bloc(s) seront envoyés dans la corbeille (récupérables à tout moment).",
+                "${ids.size} block(s) will be sent to Trash (recoverable anytime).",
+                "سيتم إرسال ${ids.size} بطاقة إلى المهملات (يمكن استعادتها في أي وقت).",
+            ),
+            confirmLabel = s.providers.trashTitle,
             onConfirm = {
                 val deletedIds = ids.toSet()
                 viewModel.deleteBlocks(deletedIds)
@@ -905,8 +1102,13 @@ fun ProjectScreen(
                 )
                 scope.launch {
                     val res = snackbarHostState.showSnackbar(
-                        message = "${deletedIds.size} bloc(s) envoyé(s) à la corbeille.",
-                        actionLabel = "Annuler",
+                        message = CompanionCopy.t(
+                            lang,
+                            "${deletedIds.size} bloc(s) envoyé(s) à la corbeille.",
+                            "${deletedIds.size} block(s) moved to Trash.",
+                            "تم نقل ${deletedIds.size} بطاقة إلى المهملات.",
+                        ),
+                        actionLabel = s.common.undo,
                         duration = SnackbarDuration.Short,
                     )
                     if (res == SnackbarResult.ActionPerformed) {
@@ -921,7 +1123,9 @@ fun ProjectScreen(
     showSendDestFor?.let { block ->
         AlertDialog(
             onDismissRequest = { showSendDestFor = null },
-            title = { Text("Marquer comme envoyé vers") },
+            title = {
+                Text(CompanionCopy.t(lang, "Marquer comme envoyé vers", "Mark as sent to", "تحديد كمُرسل إلى"))
+            },
             text = {
                 Column {
                     SendDestination.entries.forEach { dest ->
@@ -937,12 +1141,12 @@ fun ProjectScreen(
                         ) {
                             Icon(Icons.AutoMirrored.Outlined.Send, contentDescription = null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
                             Spacer(modifier = Modifier.width(12.dp))
-                            Text(dest.labelFr, style = MaterialTheme.typography.bodyLarge)
+                            Text(dest.label(lang), style = MaterialTheme.typography.bodyLarge)
                         }
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { showSendDestFor = null }) { Text("Annuler") } },
+            confirmButton = { TextButton(onClick = { showSendDestFor = null }) { Text(s.common.cancel) } },
         )
     }
 
@@ -963,31 +1167,36 @@ fun ProjectScreen(
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Text(
-                    text = "Actions IA (${targets.size} bloc(s))",
+                    text = CompanionCopy.t(
+                        lang,
+                        "Actions IA (${targets.size} bloc(s))",
+                        "AI Actions (${targets.size} block(s))",
+                        "إجراءات الذكاء (${targets.size} بطاقة)",
+                    ),
                     style = MaterialTheme.typography.titleLarge,
                     modifier = Modifier.padding(bottom = 4.dp),
                 )
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     item {
                         FilterChip(
-                            selected = state.prefs.aiRoutingMode == com.example.data.model.AiRoutingMode.AUTO_CLOUD_FIRST,
-                            onClick = { viewModel.setAiRoutingMode(com.example.data.model.AiRoutingMode.AUTO_CLOUD_FIRST) },
-                            label = { Text("Auto") },
+                            selected = state.prefs.aiRoutingMode == AiRoutingMode.AUTO_CLOUD_FIRST,
+                            onClick = { viewModel.setAiRoutingMode(AiRoutingMode.AUTO_CLOUD_FIRST) },
+                            label = { Text(AiRoutingMode.AUTO_CLOUD_FIRST.label(lang)) },
                         )
                     }
                     item {
                         FilterChip(
-                            selected = state.prefs.aiRoutingMode == com.example.data.model.AiRoutingMode.CLOUD_ONLY,
-                            onClick = { viewModel.setAiRoutingMode(com.example.data.model.AiRoutingMode.CLOUD_ONLY) },
-                            label = { Text("Mode A (API)") },
+                            selected = state.prefs.aiRoutingMode == AiRoutingMode.CLOUD_ONLY,
+                            onClick = { viewModel.setAiRoutingMode(AiRoutingMode.CLOUD_ONLY) },
+                            label = { Text(AiRoutingMode.CLOUD_ONLY.label(lang)) },
                         )
                     }
                     item {
                         FilterChip(
-                            selected = state.prefs.aiRoutingMode == com.example.data.model.AiRoutingMode.LOCAL_ONLY ||
-                                state.prefs.aiRoutingMode == com.example.data.model.AiRoutingMode.LOCAL_FIRST,
-                            onClick = { viewModel.setAiRoutingMode(com.example.data.model.AiRoutingMode.LOCAL_FIRST) },
-                            label = { Text("Mode B (Local)") },
+                            selected = state.prefs.aiRoutingMode == AiRoutingMode.LOCAL_ONLY ||
+                                state.prefs.aiRoutingMode == AiRoutingMode.LOCAL_FIRST,
+                            onClick = { viewModel.setAiRoutingMode(AiRoutingMode.LOCAL_FIRST) },
+                            label = { Text(AiRoutingMode.LOCAL_FIRST.label(lang)) },
                         )
                     }
                 }
@@ -1002,7 +1211,7 @@ fun ProjectScreen(
                     OutlinedTextField(
                         value = customInstruction,
                         onValueChange = { customInstruction = it },
-                        placeholder = { Text("Instruction rapide libre…") },
+                        placeholder = { Text(s.editor.customInstructionHint) },
                         singleLine = true,
                         modifier = Modifier.weight(1f),
                     )
@@ -1013,7 +1222,7 @@ fun ProjectScreen(
                             viewModel.runCustomAiInstruction(instr, targets)
                         },
                         enabled = customInstruction.isNotBlank(),
-                    ) { Text("Go") }
+                    ) { Text(s.editor.runActionBtn) }
                 }
                 HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
                 state.actions.forEach { action ->
@@ -1072,20 +1281,44 @@ fun ProjectScreen(
                     .padding(bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Text("Changer les statuts (${state.selectedBlockIds.size} blocs)", style = MaterialTheme.typography.titleLarge)
+                Text(
+                    CompanionCopy.t(
+                        lang,
+                        "Changer les statuts (${state.selectedBlockIds.size} blocs)",
+                        "Update statuses (${state.selectedBlockIds.size} blocks)",
+                        "تغيير الحالات (${state.selectedBlockIds.size} بطاقة)",
+                    ),
+                    style = MaterialTheme.typography.titleLarge,
+                )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { viewModel.bulkUpdateStatus(send = SendStatus.SENT); showBulkStatusSheet = false }) { Text("Envoyé") }
-                    OutlinedButton(onClick = { viewModel.bulkUpdateStatus(send = SendStatus.NOT_SENT); showBulkStatusSheet = false }) { Text("Pas envoyé") }
+                    OutlinedButton(onClick = { viewModel.bulkUpdateStatus(send = SendStatus.SENT); showBulkStatusSheet = false }) {
+                        Text(SendStatus.SENT.label(lang))
+                    }
+                    OutlinedButton(onClick = { viewModel.bulkUpdateStatus(send = SendStatus.NOT_SENT); showBulkStatusSheet = false }) {
+                        Text(SendStatus.NOT_SENT.label(lang))
+                    }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { viewModel.bulkUpdateStatus(validity = ValidityStatus.VALID); showBulkStatusSheet = false }) { Text("Valide") }
-                    OutlinedButton(onClick = { viewModel.bulkUpdateStatus(validity = ValidityStatus.TO_VERIFY); showBulkStatusSheet = false }) { Text("À vérifier") }
-                    OutlinedButton(onClick = { viewModel.bulkUpdateStatus(validity = ValidityStatus.INVALID); showBulkStatusSheet = false }) { Text("Non valide") }
+                    OutlinedButton(onClick = { viewModel.bulkUpdateStatus(validity = ValidityStatus.VALID); showBulkStatusSheet = false }) {
+                        Text(ValidityStatus.VALID.label(lang))
+                    }
+                    OutlinedButton(onClick = { viewModel.bulkUpdateStatus(validity = ValidityStatus.TO_VERIFY); showBulkStatusSheet = false }) {
+                        Text(ValidityStatus.TO_VERIFY.label(lang))
+                    }
+                    OutlinedButton(onClick = { viewModel.bulkUpdateStatus(validity = ValidityStatus.INVALID); showBulkStatusSheet = false }) {
+                        Text(ValidityStatus.INVALID.label(lang))
+                    }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { viewModel.bulkUpdateStatus(progress = ProgressStatus.TODO); showBulkStatusSheet = false }) { Text("À faire") }
-                    OutlinedButton(onClick = { viewModel.bulkUpdateStatus(progress = ProgressStatus.IN_PROGRESS); showBulkStatusSheet = false }) { Text("En cours") }
-                    OutlinedButton(onClick = { viewModel.bulkUpdateStatus(progress = ProgressStatus.DONE); showBulkStatusSheet = false }) { Text("Fait") }
+                    OutlinedButton(onClick = { viewModel.bulkUpdateStatus(progress = ProgressStatus.TODO); showBulkStatusSheet = false }) {
+                        Text(ProgressStatus.TODO.label(lang))
+                    }
+                    OutlinedButton(onClick = { viewModel.bulkUpdateStatus(progress = ProgressStatus.IN_PROGRESS); showBulkStatusSheet = false }) {
+                        Text(ProgressStatus.IN_PROGRESS.label(lang))
+                    }
+                    OutlinedButton(onClick = { viewModel.bulkUpdateStatus(progress = ProgressStatus.DONE); showBulkStatusSheet = false }) {
+                        Text(ProgressStatus.DONE.label(lang))
+                    }
                 }
             }
         }
@@ -1096,21 +1329,31 @@ fun ProjectScreen(
         var tplDesc by remember { mutableStateOf(project?.objective.orEmpty()) }
         AlertDialog(
             onDismissRequest = { showSaveTemplateDialog = false },
-            title = { Text("Enregistrer comme modèle") },
+            title = { Text(CompanionCopy.t(lang, "Enregistrer comme modèle", "Save as template", "حفظ كقالب")) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = tplName, onValueChange = { tplName = it }, label = { Text("Nom du modèle") }, singleLine = true)
-                    OutlinedTextField(value = tplDesc, onValueChange = { tplDesc = it }, label = { Text("Description") }, maxLines = 2)
+                    OutlinedTextField(
+                        value = tplName,
+                        onValueChange = { tplName = it },
+                        label = { Text(CompanionCopy.t(lang, "Nom du modèle", "Template name", "اسم القالب")) },
+                        singleLine = true,
+                    )
+                    OutlinedTextField(
+                        value = tplDesc,
+                        onValueChange = { tplDesc = it },
+                        label = { Text(CompanionCopy.t(lang, "Description", "Description", "الوصف")) },
+                        maxLines = 2,
+                    )
                 }
             },
             confirmButton = {
                 Button(onClick = {
                     viewModel.saveAsTemplate(tplName, tplDesc)
                     showSaveTemplateDialog = false
-                    showToast("Modèle enregistré !")
-                }) { Text("Enregistrer") }
+                    showToast(CompanionCopy.t(lang, "Modèle enregistré !", "Template saved!", "تم حفظ القالب!"))
+                }) { Text(s.common.save) }
             },
-            dismissButton = { TextButton(onClick = { showSaveTemplateDialog = false }) { Text("Annuler") } },
+            dismissButton = { TextButton(onClick = { showSaveTemplateDialog = false }) { Text(s.common.cancel) } },
         )
     }
 
@@ -1120,7 +1363,9 @@ fun ProjectScreen(
             onDismiss = { showSplitDialog = false; viewModel.clearSplitState() },
             onImported = { count ->
                 showSplitDialog = false
-                showToast("$count bloc(s) importé(s).")
+                showToast(
+                    CompanionCopy.t(lang, "$count bloc(s) importé(s).", "$count block(s) imported.", "تم استيراد $count بطاقة.")
+                )
             },
         )
     }
@@ -1130,7 +1375,16 @@ fun ProjectScreen(
             state = state,
             viewModel = viewModel,
             onOpenProviders = onOpenProviders,
-            onCopiedRaw = { count -> showToast("Prompt Markdown brut copié ($count blocs).") },
+            onCopiedRaw = { count ->
+                showToast(
+                    CompanionCopy.t(
+                        lang,
+                        "Prompt Markdown brut copié ($count blocs).",
+                        "Raw Markdown prompt copied ($count blocks).",
+                        "تم نسخ أمر Markdown الخام ($count بطاقات).",
+                    )
+                )
+            },
             onDismiss = { showFinalPromptSheet = false; viewModel.clearContradictions() },
         )
     }
@@ -1140,7 +1394,14 @@ fun ProjectScreen(
         onStop = viewModel::stopAiStream,
         onReplace = { edited ->
             viewModel.applyAiReplace(edited)
-            showToast("Bloc mis à jour (ancienne version conservée).")
+            showToast(
+                CompanionCopy.t(
+                    lang,
+                    "Bloc mis à jour (ancienne version conservée).",
+                    "Block updated (previous version kept).",
+                    "تم تحديث البطاقة (مع الاحتفاظ بالنسخة السابقة).",
+                )
+            )
         },
         onSaveAsNew = { edited ->
             viewModel.applyAiSaveAsNew(edited) { msg -> showToast(msg) }
@@ -1153,11 +1414,13 @@ fun ProjectScreen(
                 vibrate = state.prefs.vibrateOnCopy,
                 playSound = state.prefs.soundFeedbackEnabled,
             )
-            showToast("Réponse copiée.")
+            showToast(s.common.copiedToast)
         },
         onShare = { edited ->
             if (!ClipboardHelper.shareText(context, state.aiStream.title, edited)) {
-                showToast("Aucune application de partage trouvée.")
+                showToast(
+                    CompanionCopy.t(lang, "Aucune application de partage trouvée.", "No sharing app found.", "لم يتم العثور على تطبيق للمشاركة.")
+                )
             }
         },
         onRetryNext = { viewModel.retryAiStream(skipLastModel = true) },
@@ -1175,6 +1438,8 @@ private fun NewBlockDialog(
     onCreate: (String?, String, String, BlockType, List<String>) -> Unit,
 ) {
     val context = LocalContext.current
+    val lang = LocalAppLanguage.current
+    val s = LocalStrings.current
     var title by remember { mutableStateOf("") }
     var content by remember { mutableStateOf("") }
     var tags by remember { mutableStateOf("") }
@@ -1183,7 +1448,7 @@ private fun NewBlockDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Nouveau bloc") },
+        title = { Text(s.project.newBlock) },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -1193,24 +1458,43 @@ private fun NewBlockDialog(
                     val clip = ClipboardHelper.readText(context)
                     if (!clip.isNullOrBlank()) {
                         content = clip
-                        if (title.isBlank()) title = com.example.util.TokenEstimator.autoTitleFromText(clip)
+                        if (title.isBlank()) title = com.example.util.TokenEstimator.autoTitleFromText(clip, lang = lang)
                     }
                 }) {
                     Icon(Icons.Outlined.ContentPaste, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Coller le presse-papiers")
+                    Text(CompanionCopy.t(lang, "Coller le presse-papiers", "Paste clipboard", "لصق من الحافظة"))
                 }
-                OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Titre (auto si vide)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = content, onValueChange = { content = it }, label = { Text("Contenu") }, minLines = 4, maxLines = 8, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = tags, onValueChange = { tags = it }, label = { Text("Tags (séparés par virgule)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                Text("Type", style = MaterialTheme.typography.labelLarge)
+                OutlinedTextField(
+                    value = title,
+                    onValueChange = { title = it },
+                    label = { Text(CompanionCopy.t(lang, "Titre (auto si vide)", "Title (auto if empty)", "العنوان (تلقائي إذا فارغ)")) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = content,
+                    onValueChange = { content = it },
+                    label = { Text(CompanionCopy.t(lang, "Contenu", "Content", "المحتوى")) },
+                    minLines = 4,
+                    maxLines = 8,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = tags,
+                    onValueChange = { tags = it },
+                    label = { Text(s.editor.addTagHint) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Text(s.editor.blockTypeLabel, style = MaterialTheme.typography.labelLarge)
                 @OptIn(ExperimentalLayoutApi::class)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     BlockType.entries.forEach { t ->
-                        FilterChip(selected = selectedType == t, onClick = { selectedType = t }, label = { Text(t.labelFr) })
+                        FilterChip(selected = selectedType == t, onClick = { selectedType = t }, label = { Text(t.label(lang)) })
                     }
                 }
-                Text("Rubrique", style = MaterialTheme.typography.labelLarge)
+                Text(s.editor.sectionLabel, style = MaterialTheme.typography.labelLarge)
                 @OptIn(ExperimentalLayoutApi::class)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     sections.forEach { sec ->
@@ -1222,9 +1506,9 @@ private fun NewBlockDialog(
         confirmButton = {
             Button(onClick = {
                 onCreate(selectedSectionId, title, content, selectedType, tags.split(",").map { it.trim() }.filter { it.isNotEmpty() })
-            }) { Text("Ajouter") }
+            }) { Text(s.common.add) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Annuler") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(s.common.cancel) } },
     )
 }
 
@@ -1235,37 +1519,50 @@ private fun SectionEditDialog(
     onSave: (String, Long) -> Unit,
     onDelete: (() -> Unit)?,
 ) {
+    val lang = LocalAppLanguage.current
+    val s = LocalStrings.current
     var name by remember { mutableStateOf(existing?.name.orEmpty()) }
     var color by remember { mutableLongStateOf(existing?.colorHex ?: AccentPalette.first()) }
     var confirmDelete by remember { mutableStateOf(false) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (existing == null) "Nouvelle rubrique" else "Modifier la rubrique") },
+        title = { Text(if (existing == null) s.project.addSection else s.project.renameSection) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Nom de la rubrique") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text(s.project.sectionNameHint) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
                 ColorDotPicker(selectedHex = color, onSelect = { color = it })
                 if (onDelete != null) {
                     TextButton(onClick = { confirmDelete = true }) {
                         Icon(Icons.Outlined.DeleteOutline, contentDescription = null, tint = MaterialTheme.colorScheme.error)
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("Supprimer la rubrique", color = MaterialTheme.colorScheme.error)
+                        Text(s.project.deleteSection, color = MaterialTheme.colorScheme.error)
                     }
                 }
             }
         },
         confirmButton = {
-            Button(onClick = { if (name.isNotBlank()) onSave(name, color) }) { Text("Enregistrer") }
+            Button(onClick = { if (name.isNotBlank()) onSave(name, color) }) { Text(s.common.save) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Annuler") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(s.common.cancel) } },
     )
 
     if (confirmDelete && onDelete != null) {
         ConfirmDangerDialog(
-            title = "Supprimer cette rubrique ?",
-            message = "Les blocs de « ${existing?.name.orEmpty()} » seront déplacés vers la Boîte de réception (aucune perte de texte).",
-            confirmLabel = "Supprimer",
+            title = s.project.deleteSection,
+            message = CompanionCopy.t(
+                lang,
+                "Les blocs de « ${existing?.name.orEmpty()} » seront déplacés vers la Boîte de réception (aucune perte de texte).",
+                "Blocks from \"${existing?.name.orEmpty()}\" will be moved to Inbox (no text lost).",
+                "سيتم نقل بطاقات «${existing?.name.orEmpty()}» إلى صندوق الوارد (دون فقدان أي نص).",
+            ),
+            confirmLabel = s.common.delete,
             onConfirm = {
                 confirmDelete = false
                 onDelete()
@@ -1283,6 +1580,8 @@ private fun FilterBottomSheet(
     onApply: (BlockFilter) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val lang = LocalAppLanguage.current
+    val s = LocalStrings.current
     var sendSet by remember { mutableStateOf(current.sendStatuses) }
     var validSet by remember { mutableStateOf(current.validityStatuses) }
     var progSet by remember { mutableStateOf(current.progressStatuses) }
@@ -1303,59 +1602,71 @@ private fun FilterBottomSheet(
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Text("Filtres combinables", style = MaterialTheme.typography.titleLarge)
+            Text(
+                CompanionCopy.t(lang, "Filtres combinables", "Combinable filters", "فلاتر قابلة للدمج"),
+                style = MaterialTheme.typography.titleLarge,
+            )
 
-            Text("Envoi", style = MaterialTheme.typography.labelLarge)
+            Text(
+                CompanionCopy.t(lang, "Envoi", "Send status", "حالة الإرسال"),
+                style = MaterialTheme.typography.labelLarge,
+            )
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                SendStatus.entries.forEach { s ->
+                SendStatus.entries.forEach { st ->
                     FilterChip(
-                        selected = s in sendSet,
-                        onClick = { sendSet = if (s in sendSet) sendSet - s else sendSet + s },
-                        label = { Text(s.labelFr) },
+                        selected = st in sendSet,
+                        onClick = { sendSet = if (st in sendSet) sendSet - st else sendSet + st },
+                        label = { Text(st.label(lang)) },
                     )
                 }
                 FilterChip(
                     selected = onlyMod,
                     onClick = { onlyMod = !onlyMod },
-                    label = { Text("Modifié depuis l'envoi") },
+                    label = { Text(s.project.modifiedSinceSent) },
                 )
             }
 
-            Text("Validité", style = MaterialTheme.typography.labelLarge)
+            Text(
+                CompanionCopy.t(lang, "Validité", "Validity", "الصلاحية"),
+                style = MaterialTheme.typography.labelLarge,
+            )
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ValidityStatus.entries.forEach { s ->
+                ValidityStatus.entries.forEach { st ->
                     FilterChip(
-                        selected = s in validSet,
-                        onClick = { validSet = if (s in validSet) validSet - s else validSet + s },
-                        label = { Text(s.labelFr) },
+                        selected = st in validSet,
+                        onClick = { validSet = if (st in validSet) validSet - st else validSet + st },
+                        label = { Text(st.label(lang)) },
                     )
                 }
             }
 
-            Text("Avancement", style = MaterialTheme.typography.labelLarge)
+            Text(
+                CompanionCopy.t(lang, "Avancement", "Progress", "التقدّم"),
+                style = MaterialTheme.typography.labelLarge,
+            )
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ProgressStatus.entries.forEach { s ->
+                ProgressStatus.entries.forEach { st ->
                     FilterChip(
-                        selected = s in progSet,
-                        onClick = { progSet = if (s in progSet) progSet - s else progSet + s },
-                        label = { Text(s.labelFr) },
+                        selected = st in progSet,
+                        onClick = { progSet = if (st in progSet) progSet - st else progSet + st },
+                        label = { Text(st.label(lang)) },
                     )
                 }
             }
 
-            Text("Type de bloc", style = MaterialTheme.typography.labelLarge)
+            Text(s.editor.blockTypeLabel, style = MaterialTheme.typography.labelLarge)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 BlockType.entries.forEach { t ->
                     FilterChip(
                         selected = t in typeSet,
                         onClick = { typeSet = if (t in typeSet) typeSet - t else typeSet + t },
-                        label = { Text(t.labelFr) },
+                        label = { Text(t.label(lang)) },
                     )
                 }
             }
 
             if (availableTags.isNotEmpty()) {
-                Text("Tags", style = MaterialTheme.typography.labelLarge)
+                Text(s.editor.tagsLabel, style = MaterialTheme.typography.labelLarge)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     availableTags.forEach { tag ->
                         FilterChip(
@@ -1369,11 +1680,13 @@ private fun FilterBottomSheet(
 
             HorizontalDivider()
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { onApply(BlockFilter()) }, modifier = Modifier.weight(1f)) { Text("Tout effacer") }
+                OutlinedButton(onClick = { onApply(BlockFilter()) }, modifier = Modifier.weight(1f)) {
+                    Text(CompanionCopy.t(lang, "Tout effacer", "Clear all", "مسح الكل"))
+                }
                 Button(
                     onClick = { onApply(BlockFilter(sendSet, validSet, progSet, typeSet, tagSet, onlyMod)) },
                     modifier = Modifier.weight(1f),
-                ) { Text("Appliquer") }
+                ) { Text(s.common.apply) }
             }
         }
     }

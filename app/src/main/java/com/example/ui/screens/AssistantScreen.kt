@@ -28,6 +28,7 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.NoteAdd
 import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.automirrored.outlined.Undo
+import androidx.compose.material.icons.automirrored.outlined.VolumeUp
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCopy
@@ -36,7 +37,6 @@ import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.StopCircle
 import androidx.compose.material.icons.outlined.Visibility
-import androidx.compose.material.icons.outlined.VolumeUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
@@ -74,7 +74,12 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.MfthApplication
+import com.example.companion.CompanionCopy
+import com.example.data.i18n.LocalAppLanguage
+import com.example.data.i18n.LocalStrings
+import com.example.data.i18n.label
 import com.example.data.model.AiRoutingMode
+import com.example.data.model.AppLanguage
 import com.example.data.model.AssistantActionProposal
 import com.example.data.model.ChatMessageEntity
 import com.example.ui.components.AiStatusChip
@@ -89,13 +94,29 @@ import com.example.util.SpeechTextUtils
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 
-private val AssistantQuickPrompts = listOf(
-    "Résume le projet en points clés",
-    "Quels manques ou contradictions vois-tu ?",
-    "Propose 5 tâches concrètes à ajouter",
-    "Comment mieux organiser les rubriques ?",
-    "Prépare un plan d'action priorisé",
-)
+private fun assistantQuickPrompts(lang: AppLanguage): List<String> = when (lang.resolve()) {
+    AppLanguage.EN -> listOf(
+        "Summarize the project in key points",
+        "What gaps or contradictions do you see?",
+        "Propose 5 concrete tasks to add",
+        "How can we better organize sections?",
+        "Prepare a prioritized action plan",
+    )
+    AppLanguage.AR -> listOf(
+        "لخّص المشروع في نقاط رئيسية",
+        "ما الثغرات أو التعارضات التي تراها؟",
+        "اقترح 5 مهام عملية للإضافة",
+        "كيف ننظم الأقسام بشكل أفضل؟",
+        "أعد خطة عمل مرتبة حسب الأولوية",
+    )
+    else -> listOf(
+        "Résume le projet en points clés",
+        "Quels manques ou contradictions vois-tu ?",
+        "Propose 5 tâches concrètes à ajouter",
+        "Comment mieux organiser les rubriques ?",
+        "Prépare un plan d'action priorisé",
+    )
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -106,10 +127,13 @@ fun AssistantScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val lang = LocalAppLanguage.current
+    val s = LocalStrings.current
     val snackbarHostState = remember { SnackbarHostState() }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val json = remember { Json { ignoreUnknownKeys = true; isLenient = true } }
+    val quickPrompts = remember(lang) { assistantQuickPrompts(lang) }
 
     var input by remember { mutableStateOf("") }
     var showPlanDialog by remember { mutableStateOf(false) }
@@ -197,14 +221,14 @@ fun AssistantScreen(
                         onClick = onBack,
                         modifier = Modifier.testTag("assistant_back_button"),
                     ) {
-                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Retour")
+                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = s.common.back)
                     }
                 },
                 title = {
                     Column {
-                        Text("Assistant IA", style = MaterialTheme.typography.titleMedium)
+                        Text(s.project.assistantTitle, style = MaterialTheme.typography.titleMedium)
                         Text(
-                            text = state.project?.name ?: "Projet",
+                            text = state.project?.name ?: CompanionCopy.t(lang, "Projet", "Project", "المشروع"),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -215,14 +239,17 @@ fun AssistantScreen(
                         onClick = { showContextDialog = true },
                         modifier = Modifier.testTag("assistant_context_button"),
                     ) {
-                        Icon(Icons.Outlined.Visibility, contentDescription = "Voir le contexte envoyé")
+                        Icon(
+                            Icons.Outlined.Visibility,
+                            contentDescription = CompanionCopy.t(lang, "Voir le contexte envoyé", "View sent context", "عرض السياق المرسل"),
+                        )
                     }
                     if (state.chatMessages.isNotEmpty()) {
                         IconButton(
                             onClick = { showClearConfirm = true },
                             modifier = Modifier.testTag("assistant_clear_button"),
                         ) {
-                            Icon(Icons.Outlined.DeleteOutline, contentDescription = "Effacer la discussion")
+                            Icon(Icons.Outlined.DeleteOutline, contentDescription = s.project.assistantClearChat)
                         }
                     }
                 },
@@ -254,13 +281,17 @@ fun AssistantScreen(
                                     onClick = {
                                         SoundFeedbackHelper.play(context, state.prefs.soundFeedbackEnabled, SoundFeedbackHelper.SoundKind.UNDO)
                                         viewModel.undoLastAssistantApply()
-                                        scope.launch { snackbarHostState.showSnackbar("Modifications annulées.") }
+                                        scope.launch {
+                                            snackbarHostState.showSnackbar(
+                                                CompanionCopy.t(lang, "Modifications annulées.", "Changes undone.", "تم التراجع عن التغييرات.")
+                                            )
+                                        }
                                     },
                                     modifier = Modifier.testTag("assistant_undo_button"),
                                 ) {
                                     Icon(Icons.AutoMirrored.Outlined.Undo, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
-                                    Text("Annuler")
+                                    Text(s.common.undo)
                                 }
                             }
                         }
@@ -286,7 +317,7 @@ fun AssistantScreen(
                                     modifier = Modifier.size(16.dp),
                                 )
                                 Text(
-                                    text = partialSpeech.ifBlank { "Écoute en cours… parlez maintenant." },
+                                    text = partialSpeech.ifBlank { s.voice.listeningStatus },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onPrimaryContainer,
                                     modifier = Modifier.weight(1f),
@@ -303,7 +334,7 @@ fun AssistantScreen(
                         OutlinedTextField(
                             value = input,
                             onValueChange = { input = it },
-                            placeholder = { Text("Posez une question ou dictez…") },
+                            placeholder = { Text(s.project.assistantHint) },
                             maxLines = 4,
                             shape = RoundedCornerShape(14.dp),
                             modifier = Modifier
@@ -316,7 +347,11 @@ fun AssistantScreen(
                         ) {
                             Icon(
                                 imageVector = if (isListening) Icons.Outlined.StopCircle else Icons.Outlined.Mic,
-                                contentDescription = if (isListening) "Arrêter la dictée" else "Dicter un message",
+                                contentDescription = if (isListening) {
+                                    CompanionCopy.t(lang, "Arrêter la dictée", "Stop dictation", "إيقاف الإملاء")
+                                } else {
+                                    s.voice.dictateBtn
+                                },
                                 tint = if (isListening) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
                             )
                         }
@@ -336,7 +371,7 @@ fun AssistantScreen(
                             if (state.isAssistantBusy) {
                                 CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
                             } else {
-                                Icon(Icons.AutoMirrored.Outlined.Send, contentDescription = "Envoyer", tint = MaterialTheme.colorScheme.primary)
+                                Icon(Icons.AutoMirrored.Outlined.Send, contentDescription = s.project.assistantSend, tint = MaterialTheme.colorScheme.primary)
                             }
                         }
                     }
@@ -368,11 +403,18 @@ fun AssistantScreen(
                     ) {
                         Icon(Icons.Outlined.Key, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary)
                         Text(
-                            "Aucun modèle IA actif. Configurez un fournisseur pour discuter.",
+                            CompanionCopy.t(
+                                lang,
+                                "Aucun modèle IA actif. Configurez un fournisseur pour discuter.",
+                                "No active AI model. Configure a provider to chat.",
+                                "لا يوجد نموذج ذكاء نشط. أعد مزوّداً لبدء المحادثة.",
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                             modifier = Modifier.weight(1f),
                         )
-                        TextButton(onClick = onOpenProviders) { Text("Configurer") }
+                        TextButton(onClick = onOpenProviders) {
+                            Text(CompanionCopy.t(lang, "Configurer", "Configure", "إعداد"))
+                        }
                     }
                 }
             }
@@ -395,7 +437,7 @@ fun AssistantScreen(
                     FilterChip(
                         selected = state.prefs.aiRoutingMode == mode,
                         onClick = { viewModel.setAiRoutingMode(mode) },
-                        label = { Text(mode.labelFr) },
+                        label = { Text(mode.label(lang)) },
                         modifier = Modifier.testTag("assistant_routing_${mode.name.lowercase()}"),
                     )
                 }
@@ -416,10 +458,10 @@ fun AssistantScreen(
                     ) {
                         Icon(Icons.Outlined.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Planifier avec l'IA")
+                        Text(CompanionCopy.t(lang, "Planifier avec l'IA", "Plan with AI", "تخطيط بالذكاء"))
                     }
                 }
-                items(AssistantQuickPrompts) { q ->
+                items(quickPrompts) { q ->
                     AssistChip(
                         onClick = {
                             if (!state.isAssistantBusy) {
@@ -451,7 +493,7 @@ fun AssistantScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
                             Text(
-                                text = state.assistantStatusLine.ifBlank { "Génération en cours…" },
+                                text = state.assistantStatusLine.ifBlank { s.project.aiStreamGenerating },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSecondaryContainer,
                                 modifier = Modifier.weight(1f),
@@ -465,7 +507,7 @@ fun AssistantScreen(
                             ) {
                                 Icon(Icons.Outlined.StopCircle, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text("Arrêter")
+                                Text(s.common.stop)
                             }
                         }
                     }
@@ -492,7 +534,7 @@ fun AssistantScreen(
                             modifier = Modifier.weight(1f),
                         )
                         IconButton(onClick = viewModel::dismissFallbackNotice) {
-                            Icon(Icons.Outlined.Close, contentDescription = "Fermer l'avis de bascule", modifier = Modifier.size(18.dp))
+                            Icon(Icons.Outlined.Close, contentDescription = s.common.close, modifier = Modifier.size(18.dp))
                         }
                     }
                 }
@@ -514,10 +556,14 @@ fun AssistantScreen(
                         )
                         if (
                             err.contains("Aucun modèle", true) ||
+                            err.contains("No active", true) ||
+                            err.contains("نموذج", true) ||
                             err.contains("clé API", true) ||
+                            err.contains("API key", true) ||
                             err.contains("Mode B", true) ||
                             err.contains("local", true) ||
-                            err.contains("hors ligne", true)
+                            err.contains("hors ligne", true) ||
+                            err.contains("offline", true)
                         ) {
                             OutlinedButton(
                                 onClick = onOpenProviders,
@@ -525,7 +571,7 @@ fun AssistantScreen(
                             ) {
                                 Icon(Icons.Outlined.Key, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Ouvrir les fournisseurs IA")
+                                Text(s.common.openAiProviders)
                             }
                         }
                     }
@@ -542,9 +588,18 @@ fun AssistantScreen(
                     item {
                         EmptyStateCard(
                             icon = Icons.Outlined.AutoAwesome,
-                            title = "Assistant du projet",
-                            description = "Il connaît le contenu de vos rubriques et blocs. Demandez-lui de planifier, réorganiser, renommer, fusionner ou changer des statuts — rien n'est appliqué sans votre accord.",
-                            actionLabel = if (state.activeModelCount == 0) "Configurer l'IA" else "Planifier avec l'IA",
+                            title = CompanionCopy.t(lang, "Assistant du projet", "Project assistant", "مساعد المشروع"),
+                            description = CompanionCopy.t(
+                                lang,
+                                "Il connaît le contenu de vos rubriques et blocs. Demandez-lui de planifier, réorganiser, renommer, fusionner ou changer des statuts — rien n'est appliqué sans votre accord.",
+                                "It reads your project sections and blocks. Ask it to plan, reorganize, rename, merge, or update statuses — nothing changes without your approval.",
+                                "يقرأ محتوى أقسامك وبطاقاتك. اطلب منه التخطيط أو إعادة التنظيم أو التسمية أو الدمج أو تعديل الحالات — لن يُطبّق شيء دون موافقتك.",
+                            ),
+                            actionLabel = if (state.activeModelCount == 0) {
+                                CompanionCopy.t(lang, "Configurer l'IA", "Configure AI", "إعداد الذكاء")
+                            } else {
+                                CompanionCopy.t(lang, "Planifier avec l'IA", "Plan with AI", "تخطيط بالذكاء")
+                            },
                             onAction = {
                                 if (state.activeModelCount == 0) onOpenProviders() else showPlanDialog = true
                             },
@@ -568,15 +623,18 @@ fun AssistantScreen(
                             onCopy = { text ->
                                 ClipboardHelper.copyText(
                                     context,
-                                    "Assistant IA",
+                                    s.project.assistantTitle,
                                     text,
                                     vibrate = state.prefs.vibrateOnCopy,
                                     playSound = state.prefs.soundFeedbackEnabled,
                                 )
-                                scope.launch { snackbarHostState.showSnackbar("Réponse copiée.") }
+                                scope.launch { snackbarHostState.showSnackbar(s.common.copiedToast) }
                             },
                             onSaveBlock = { text ->
-                                viewModel.createBlockFromAssistant("Réponse Assistant IA", text) { info ->
+                                viewModel.createBlockFromAssistant(
+                                    CompanionCopy.t(lang, "Réponse Assistant IA", "AI Assistant Reply", "رد المساعد الذكي"),
+                                    text,
+                                ) { info ->
                                     SoundFeedbackHelper.play(context, state.prefs.soundFeedbackEnabled, SoundFeedbackHelper.SoundKind.SUCCESS)
                                     scope.launch { snackbarHostState.showSnackbar(info) }
                                 }
@@ -598,17 +656,24 @@ fun AssistantScreen(
         var sentence by remember { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { showPlanDialog = false },
-            title = { Text("Planifier avec l'IA") },
+            title = { Text(CompanionCopy.t(lang, "Planifier avec l'IA", "Plan with AI", "تخطيط بالذكاء")) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        "Décrivez votre projet en une phrase : l'IA proposera des rubriques et premiers blocs à cocher.",
+                        CompanionCopy.t(
+                            lang,
+                            "Décrivez votre projet en une phrase : l'IA proposera des rubriques et premiers blocs à cocher.",
+                            "Describe your project in one sentence: AI will propose sections and starter blocks to check.",
+                            "صف مشروعك في جملة واحدة: سيقترح الذكاء أقساماً وبطاقات أولى لاختيارها.",
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                     )
                     OutlinedTextField(
                         value = sentence,
                         onValueChange = { sentence = it },
-                        label = { Text("Votre idée en une phrase") },
+                        label = {
+                            Text(CompanionCopy.t(lang, "Votre idée en une phrase", "Your idea in one sentence", "فكرتك في جملة واحدة"))
+                        },
                         minLines = 2,
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -627,9 +692,9 @@ fun AssistantScreen(
                     },
                     enabled = sentence.isNotBlank(),
                     modifier = Modifier.testTag("assistant_plan_confirm_button"),
-                ) { Text("Proposer") }
+                ) { Text(CompanionCopy.t(lang, "Proposer", "Propose", "اقتراح")) }
             },
-            dismissButton = { TextButton(onClick = { showPlanDialog = false }) { Text("Annuler") } },
+            dismissButton = { TextButton(onClick = { showPlanDialog = false }) { Text(s.common.cancel) } },
         )
     }
 
@@ -637,18 +702,25 @@ fun AssistantScreen(
         val ctxPreview = state.lastUsedContextPreview
         AlertDialog(
             onDismissRequest = { showContextDialog = false },
-            title = { Text("Contexte envoyé à l'IA") },
+            title = {
+                Text(CompanionCopy.t(lang, "Contexte envoyé à l'IA", "Context sent to AI", "السياق المرسل إلى الذكاء"))
+            },
             text = {
                 Text(
                     text = ctxPreview.ifBlank {
-                        "Aucun appel effectué pour l'instant. Lors du prochain message, les rubriques et blocs valides/à vérifier seront transmis."
+                        CompanionCopy.t(
+                            lang,
+                            "Aucun appel effectué pour l'instant. Lors du prochain message, les rubriques et blocs valides/à vérifier seront transmis.",
+                            "No call made yet. On your next message, sections and valid/to-verify blocks will be sent.",
+                            "لم يتم إجراء أي طلب بعد. في الرسالة القادمة سيتم إرسال الأقسام والبطاقات الصالحة والتي بحاجة لمراجعة.",
+                        )
                     },
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.verticalScroll(rememberScrollState()),
                 )
             },
             confirmButton = {
-                TextButton(onClick = { showContextDialog = false }) { Text("Fermer") }
+                TextButton(onClick = { showContextDialog = false }) { Text(s.common.close) }
             },
             dismissButton = if (ctxPreview.isNotBlank()) {
                 {
@@ -656,15 +728,15 @@ fun AssistantScreen(
                         onClick = {
                             ClipboardHelper.copyText(
                                 context,
-                                "Contexte IA",
+                                CompanionCopy.t(lang, "Contexte IA", "AI Context", "سياق الذكاء"),
                                 ctxPreview,
                                 vibrate = state.prefs.vibrateOnCopy,
                                 playSound = state.prefs.soundFeedbackEnabled,
                             )
-                            scope.launch { snackbarHostState.showSnackbar("Contexte copié.") }
+                            scope.launch { snackbarHostState.showSnackbar(s.common.copiedToast) }
                         },
                         modifier = Modifier.testTag("assistant_copy_context_button"),
-                    ) { Text("Copier") }
+                    ) { Text(s.common.copy) }
                 }
             } else null,
         )
@@ -672,9 +744,14 @@ fun AssistantScreen(
 
     if (showClearConfirm) {
         ConfirmDangerDialog(
-            title = "Effacer la discussion ?",
-            message = "Tous les messages de l'assistant pour ce projet seront supprimés.",
-            confirmLabel = "Effacer",
+            title = s.project.assistantClearChat,
+            message = CompanionCopy.t(
+                lang,
+                "Tous les messages de l'assistant pour ce projet seront supprimés.",
+                "All assistant messages for this project will be deleted.",
+                "سيتم حذف جميع رسائل المساعد لهذا المشروع.",
+            ),
+            confirmLabel = s.common.clear,
             onConfirm = {
                 showClearConfirm = false
                 viewModel.clearChat()
@@ -694,6 +771,8 @@ private fun ChatBubble(
     onSaveBlock: (String) -> Unit,
     onApply: (List<AssistantActionProposal>) -> Unit,
 ) {
+    val lang = LocalAppLanguage.current
+    val s = LocalStrings.current
     val isUser = msg.role == "user"
     val proposals = remember(msg.proposalsJson) {
         if (msg.proposalsJson.isBlank()) emptyList()
@@ -739,22 +818,25 @@ private fun ChatBubble(
                     Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                         TextButton(onClick = { onToggleSpeak(msg.content) }) {
                             Icon(
-                                if (isSpeakingThis) Icons.Outlined.StopCircle else Icons.Outlined.VolumeUp,
+                                if (isSpeakingThis) Icons.Outlined.StopCircle else Icons.AutoMirrored.Outlined.VolumeUp,
                                 contentDescription = null,
                                 modifier = Modifier.size(15.dp),
                             )
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text(if (isSpeakingThis) "Stop" else "Écouter")
+                            Text(
+                                if (isSpeakingThis) s.common.stop
+                                else CompanionCopy.t(lang, "Écouter", "Listen", "استماع")
+                            )
                         }
                         TextButton(onClick = { onCopy(msg.content) }) {
                             Icon(Icons.Outlined.ContentCopy, contentDescription = null, modifier = Modifier.size(15.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("Copier")
+                            Text(s.common.copy)
                         }
                         TextButton(onClick = { onSaveBlock(msg.content) }) {
                             Icon(Icons.AutoMirrored.Outlined.NoteAdd, contentDescription = null, modifier = Modifier.size(15.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("En bloc")
+                            Text(CompanionCopy.t(lang, "En bloc", "As block", "كبطاقة"))
                         }
                     }
                 }
@@ -767,8 +849,21 @@ private fun ChatBubble(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = if (msg.proposalsApplied) "Actions appliquées (${proposals.size})"
-                            else "Actions proposées (${proposals.count { checkedMap[it.id] == true }}/${proposals.size}) :",
+                            text = if (msg.proposalsApplied) {
+                                CompanionCopy.t(
+                                    lang,
+                                    "Actions appliquées (${proposals.size})",
+                                    "Actions applied (${proposals.size})",
+                                    "تم تطبيق (${proposals.size}) إجراء",
+                                )
+                            } else {
+                                CompanionCopy.t(
+                                    lang,
+                                    "Actions proposées (${proposals.count { checkedMap[it.id] == true }}/${proposals.size}) :",
+                                    "Proposed actions (${proposals.count { checkedMap[it.id] == true }}/${proposals.size}):",
+                                    "إجراءات مقترحة (${proposals.count { checkedMap[it.id] == true }}/${proposals.size}):",
+                                )
+                            },
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.secondary,
                         )
@@ -778,7 +873,7 @@ private fun ChatBubble(
                                 val next = !allChecked
                                 proposals.forEach { checkedMap[it.id] = next }
                             }) {
-                                Text(if (allChecked) "Aucun" else "Tout")
+                                Text(if (allChecked) s.common.none else s.common.all)
                             }
                         }
                     }
@@ -804,7 +899,11 @@ private fun ChatBubble(
                                     style = MaterialTheme.typography.bodySmall,
                                 )
                                 prop.sectionName?.let {
-                                    Text("Rubrique : $it", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(
+                                        "${s.editor.sectionLabel}: $it",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
                                 }
                             }
                         }
@@ -818,7 +917,7 @@ private fun ChatBubble(
                             enabled = proposals.any { checkedMap[it.id] == true },
                             modifier = Modifier.fillMaxWidth(),
                         ) {
-                            Text("Appliquer")
+                            Text(s.common.apply)
                         }
                     }
                 }

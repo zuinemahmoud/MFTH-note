@@ -12,8 +12,8 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * Observe en temps réel l'état réseau (mode avion, Wi-Fi, données mobiles)
- * de manière thread-safe pour mettre à jour instantanément les bannières hors ligne.
+ * Observe en temps réel l'état réseau (Wi-Fi, données mobiles, Ethernet, VPN, hotspot/LAN)
+ * de manière thread-safe sans bloquer à tort les réseaux locaux ou VPN.
  */
 class NetworkMonitor(context: Context) {
     private val connectivityManager =
@@ -22,12 +22,33 @@ class NetworkMonitor(context: Context) {
     fun isCurrentlyOnline(): Boolean {
         return runCatching {
             val cm = connectivityManager ?: return true
-            val network = cm.activeNetwork ?: return false
-            val caps = cm.getNetworkCapabilities(network) ?: return false
-            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            val network = cm.activeNetwork ?: return hasAnyConnectedTransport(cm)
+            val caps = cm.getNetworkCapabilities(network) ?: return hasAnyConnectedTransport(cm)
+            isUsableNetwork(caps) || hasAnyConnectedTransport(cm)
         }.onFailure {
             AppErrorLog.record("NetworkMonitor", "Vérification réseau impossible", it, ErrorSeverity.WARNING)
         }.getOrDefault(true)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun hasAnyConnectedTransport(cm: ConnectivityManager): Boolean {
+        return runCatching {
+            cm.allNetworks.any { net ->
+                val c = cm.getNetworkCapabilities(net) ?: return@any false
+                isUsableNetwork(c)
+            }
+        }.getOrDefault(false)
+    }
+
+    private fun isUsableNetwork(caps: NetworkCapabilities): Boolean {
+        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) ||
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) ||
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) ||
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) ||
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) ||
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_BLUETOOTH) ||
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_USB)
     }
 
     val isOnlineFlow: Flow<Boolean> = callbackFlow {
@@ -53,8 +74,7 @@ class NetworkMonitor(context: Context) {
             }
 
             override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
-                val hasInternet = networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-                if (hasInternet) {
+                if (isUsableNetwork(networkCapabilities)) {
                     activeNetworks.add(network)
                 } else {
                     activeNetworks.remove(network)
@@ -63,9 +83,7 @@ class NetworkMonitor(context: Context) {
             }
         }
 
-        val request = NetworkRequest.Builder()
-            .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-            .build()
+        val request = NetworkRequest.Builder().build()
 
         runCatching { cm.registerNetworkCallback(request, callback) }
             .onFailure {

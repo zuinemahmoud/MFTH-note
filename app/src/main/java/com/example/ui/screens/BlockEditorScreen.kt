@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.VolumeUp
 import androidx.compose.material.icons.outlined.AutoFixHigh
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.ContentCopy
@@ -30,7 +31,6 @@ import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.Restore
 import androidx.compose.material.icons.outlined.Save
 import androidx.compose.material.icons.outlined.StopCircle
-import androidx.compose.material.icons.outlined.VolumeUp
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -67,6 +67,13 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.MfthApplication
+import com.example.companion.CompanionCopy
+import com.example.data.i18n.LocalAppLanguage
+import com.example.data.i18n.LocalStrings
+import com.example.data.i18n.SeedDataLocalized.localizedInstruction
+import com.example.data.i18n.SeedDataLocalized.localizedName
+import com.example.data.i18n.label
+import com.example.data.model.AiRoutingMode
 import com.example.data.model.BlockType
 import com.example.data.model.ProgressStatus
 import com.example.data.model.SendStatus
@@ -96,6 +103,8 @@ fun BlockEditorScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val lang = LocalAppLanguage.current
+    val s = LocalStrings.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -161,12 +170,12 @@ fun BlockEditorScreen(
                         onClick = { viewModel.persistNow { onBack() } },
                         modifier = Modifier.testTag("editor_back_button"),
                     ) {
-                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Retour et sauvegarder")
+                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = s.common.back)
                     }
                 },
                 title = {
                     Column {
-                        Text("Édition du bloc", style = MaterialTheme.typography.titleMedium)
+                        Text(s.editor.title, style = MaterialTheme.typography.titleMedium)
                         Text(
                             text = state.saveIndicator,
                             style = MaterialTheme.typography.labelSmall,
@@ -179,7 +188,7 @@ fun BlockEditorScreen(
                         onClick = { showAiSheet = true },
                         modifier = Modifier.testTag("editor_ai_button"),
                     ) {
-                        Icon(Icons.Outlined.AutoAwesome, contentDescription = "Actions IA", tint = MaterialTheme.colorScheme.secondary)
+                        Icon(Icons.Outlined.AutoAwesome, contentDescription = s.editor.aiToolsTitle, tint = MaterialTheme.colorScheme.secondary)
                     }
                     IconButton(onClick = {
                         ClipboardHelper.copyText(
@@ -189,18 +198,18 @@ fun BlockEditorScreen(
                             vibrate = state.vibrateOnCopy,
                             playSound = state.soundFeedbackEnabled,
                         )
-                        scope.launch { snackbarHostState.showSnackbar("Texte copié.") }
+                        scope.launch { snackbarHostState.showSnackbar(s.common.copiedToast) }
                     }) {
-                        Icon(Icons.Outlined.ContentCopy, contentDescription = "Copier")
+                        Icon(Icons.Outlined.ContentCopy, contentDescription = s.common.copy)
                     }
                     IconButton(onClick = { showHistory = true }, modifier = Modifier.testTag("editor_history_button")) {
-                        Icon(Icons.Outlined.History, contentDescription = "Historique (${state.versions.size})")
+                        Icon(Icons.Outlined.History, contentDescription = "${s.editor.versionsTitle} (${state.versions.size})")
                     }
                     IconButton(onClick = { viewModel.persistNow() }) {
-                        Icon(Icons.Outlined.Save, contentDescription = "Sauvegarder maintenant")
+                        Icon(Icons.Outlined.Save, contentDescription = s.common.save)
                     }
                     IconButton(onClick = { showDeleteConfirm = true }) {
-                        Icon(Icons.Outlined.DeleteOutline, contentDescription = "Supprimer", tint = MaterialTheme.colorScheme.error)
+                        Icon(Icons.Outlined.DeleteOutline, contentDescription = s.common.delete, tint = MaterialTheme.colorScheme.error)
                     }
                 },
             )
@@ -217,13 +226,18 @@ fun BlockEditorScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = TokenEstimator.formatStats(state.content),
+                        text = TokenEstimator.formatStats(state.content, lang),
                         style = MaterialTheme.typography.labelMedium,
                         fontFamily = MonoFontFamily,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Text(
-                        text = "${state.versions.size} version(s)",
+                        text = CompanionCopy.t(
+                            lang,
+                            "${state.versions.size} version(s)",
+                            "${state.versions.size} version(s)",
+                            "${state.versions.size} نسخة",
+                        ),
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.primary,
                     )
@@ -284,7 +298,7 @@ fun BlockEditorScreen(
             OutlinedTextField(
                 value = state.title,
                 onValueChange = viewModel::onTitleChange,
-                label = { Text("Titre") },
+                label = { Text(s.editor.blockTitleHint) },
                 singleLine = true,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -306,7 +320,12 @@ fun BlockEditorScreen(
                             modifier = Modifier.size(18.dp),
                         )
                     },
-                    label = { Text(if (isListening) "Arrêter la dictée" else "Dicter (STT)") },
+                    label = {
+                        Text(
+                            if (isListening) CompanionCopy.t(lang, "Arrêter la dictée", "Stop dictation", "إيقاف الإملاء")
+                            else s.voice.dictateBtn
+                        )
+                    },
                     modifier = Modifier.testTag("editor_mic_button"),
                 )
                 FilterChip(
@@ -324,22 +343,32 @@ fun BlockEditorScreen(
                     },
                     leadingIcon = {
                         Icon(
-                            if (isSpeaking) Icons.Outlined.StopCircle else Icons.Outlined.VolumeUp,
+                            if (isSpeaking) Icons.Outlined.StopCircle else Icons.AutoMirrored.Outlined.VolumeUp,
                             contentDescription = null,
                             modifier = Modifier.size(18.dp),
                         )
                     },
-                    label = { Text(if (isSpeaking) "Arrêter lecture" else "Écouter (TTS)") },
+                    label = {
+                        Text(if (isSpeaking) s.voice.stopReadingBtn else s.editor.readBlockAloud)
+                    },
                     modifier = Modifier.testTag("editor_tts_button"),
                 )
                 AssistChip(
                     onClick = {
                         val cleaned = ClipboardHelper.cleanClipText(state.content)
                         if (cleaned == state.content) {
-                            scope.launch { snackbarHostState.showSnackbar("Mise en forme déjà propre.") }
+                            scope.launch {
+                                snackbarHostState.showSnackbar(
+                                    CompanionCopy.t(lang, "Mise en forme déjà propre.", "Formatting already clean.", "التنسيق نظيف بالفعل.")
+                                )
+                            }
                         } else {
                             viewModel.onContentChange(cleaned)
-                            scope.launch { snackbarHostState.showSnackbar("Espaces et retours nettoyés.") }
+                            scope.launch {
+                                snackbarHostState.showSnackbar(
+                                    CompanionCopy.t(lang, "Espaces et retours nettoyés.", "Whitespace and line breaks cleaned.", "تم تنظيف المسافات والأسطر.")
+                                )
+                            }
                         }
                     },
                     enabled = state.content.isNotBlank(),
@@ -350,7 +379,7 @@ fun BlockEditorScreen(
                             modifier = Modifier.size(18.dp),
                         )
                     },
-                    label = { Text("Nettoyer") },
+                    label = { Text(CompanionCopy.t(lang, "Nettoyer", "Clean", "تنظيف")) },
                     modifier = Modifier.testTag("editor_clean_button"),
                 )
             }
@@ -372,7 +401,7 @@ fun BlockEditorScreen(
             OutlinedTextField(
                 value = state.content,
                 onValueChange = viewModel::onContentChange,
-                label = { Text("Contenu (longueur illimitée)") },
+                label = { Text(s.editor.blockContentHint) },
                 minLines = 10,
                 textStyle = MaterialTheme.typography.bodyLarge.copy(
                     fontFamily = if (state.type == BlockType.CODE) MonoFontFamily
@@ -386,23 +415,23 @@ fun BlockEditorScreen(
             OutlinedTextField(
                 value = state.tagsText,
                 onValueChange = viewModel::onTagsChange,
-                label = { Text("Tags (séparés par des virgules)") },
+                label = { Text(s.editor.addTagHint) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
 
-            Text("Type de bloc", style = MaterialTheme.typography.labelLarge)
+            Text(s.editor.blockTypeLabel, style = MaterialTheme.typography.labelLarge)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 BlockType.entries.forEach { t ->
                     FilterChip(
                         selected = state.type == t,
                         onClick = { viewModel.onTypeChange(t) },
-                        label = { Text(t.labelFr) },
+                        label = { Text(t.label(lang)) },
                     )
                 }
             }
 
-            Text("Rubrique", style = MaterialTheme.typography.labelLarge)
+            Text(s.editor.sectionLabel, style = MaterialTheme.typography.labelLarge)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 state.sections.forEach { sec ->
                     FilterChip(
@@ -431,29 +460,29 @@ fun BlockEditorScreen(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Text("Actions IA sur ce bloc", style = MaterialTheme.typography.titleLarge)
+                Text(s.editor.aiToolsTitle, style = MaterialTheme.typography.titleLarge)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     FilterChip(
-                        selected = state.aiRoutingMode == com.example.data.model.AiRoutingMode.AUTO_CLOUD_FIRST,
-                        onClick = { viewModel.setAiRoutingMode(com.example.data.model.AiRoutingMode.AUTO_CLOUD_FIRST) },
-                        label = { Text("Auto") },
+                        selected = state.aiRoutingMode == AiRoutingMode.AUTO_CLOUD_FIRST,
+                        onClick = { viewModel.setAiRoutingMode(AiRoutingMode.AUTO_CLOUD_FIRST) },
+                        label = { Text(AiRoutingMode.AUTO_CLOUD_FIRST.label(lang)) },
                     )
                     FilterChip(
-                        selected = state.aiRoutingMode == com.example.data.model.AiRoutingMode.CLOUD_ONLY,
-                        onClick = { viewModel.setAiRoutingMode(com.example.data.model.AiRoutingMode.CLOUD_ONLY) },
-                        label = { Text("Mode A (API)") },
+                        selected = state.aiRoutingMode == AiRoutingMode.CLOUD_ONLY,
+                        onClick = { viewModel.setAiRoutingMode(AiRoutingMode.CLOUD_ONLY) },
+                        label = { Text(AiRoutingMode.CLOUD_ONLY.label(lang)) },
                     )
                     FilterChip(
-                        selected = state.aiRoutingMode == com.example.data.model.AiRoutingMode.LOCAL_ONLY ||
-                            state.aiRoutingMode == com.example.data.model.AiRoutingMode.LOCAL_FIRST,
-                        onClick = { viewModel.setAiRoutingMode(com.example.data.model.AiRoutingMode.LOCAL_FIRST) },
-                        label = { Text("Mode B (Local)") },
+                        selected = state.aiRoutingMode == AiRoutingMode.LOCAL_ONLY ||
+                            state.aiRoutingMode == AiRoutingMode.LOCAL_FIRST,
+                        onClick = { viewModel.setAiRoutingMode(AiRoutingMode.LOCAL_FIRST) },
+                        label = { Text(AiRoutingMode.LOCAL_FIRST.label(lang)) },
                     )
                 }
                 if (!state.isOnline) OfflineBanner(modifier = Modifier.padding(vertical = 4.dp))
                 if (state.activeModelCount == 0) {
                     androidx.compose.material3.OutlinedButton(onClick = { showAiSheet = false; onOpenProviders() }) {
-                        Text("Aucun modèle actif — Configurer l'IA")
+                        Text(s.common.openAiProviders)
                     }
                 }
                 Row(
@@ -464,7 +493,7 @@ fun BlockEditorScreen(
                     OutlinedTextField(
                         value = customInstruction,
                         onValueChange = { customInstruction = it },
-                        placeholder = { Text("Instruction rapide libre…") },
+                        placeholder = { Text(s.editor.customInstructionHint) },
                         singleLine = true,
                         modifier = Modifier.weight(1f),
                     )
@@ -475,7 +504,7 @@ fun BlockEditorScreen(
                             viewModel.runCustomAi(instr)
                         },
                         enabled = customInstruction.isNotBlank() && state.content.isNotBlank(),
-                    ) { Text("Go") }
+                    ) { Text(s.editor.runActionBtn) }
                 }
                 HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
                 state.actions.forEach { act ->
@@ -496,8 +525,8 @@ fun BlockEditorScreen(
                             Icon(Icons.Outlined.AutoAwesome, contentDescription = null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(act.name, style = MaterialTheme.typography.titleSmall)
-                                Text(act.instruction, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(act.localizedName(lang), style = MaterialTheme.typography.titleSmall)
+                                Text(act.localizedInstruction(lang), style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                     }
@@ -520,10 +549,10 @@ fun BlockEditorScreen(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Text("Historique des versions", style = MaterialTheme.typography.titleLarge)
+                Text(s.editor.versionsTitle, style = MaterialTheme.typography.titleLarge)
                 if (state.versions.isEmpty()) {
                     Text(
-                        "Aucune ancienne version enregistrée pour ce bloc. Une sauvegarde automatique est créée avant chaque modification importante ou remplacement par l'IA.",
+                        s.editor.noVersions,
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -537,7 +566,11 @@ fun BlockEditorScreen(
                                 .clickable {
                                     viewModel.restoreVersion(ver)
                                     showHistory = false
-                                    scope.launch { snackbarHostState.showSnackbar("Version restaurée.") }
+                                    scope.launch {
+                                        snackbarHostState.showSnackbar(
+                                            CompanionCopy.t(lang, "Version restaurée.", "Version restored.", "تمت استعادة النسخة.")
+                                        )
+                                    }
                                 },
                         ) {
                             Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -547,14 +580,14 @@ fun BlockEditorScreen(
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     Text(
-                                        text = "${ver.reason} · ${DateFormatHelper.formatShort(ver.createdAt)}",
+                                        text = "${ver.reason} · ${DateFormatHelper.formatShort(ver.createdAt, lang)}",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.primary,
                                     )
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Icon(Icons.Outlined.Restore, contentDescription = null, modifier = Modifier.size(16.dp))
                                         Spacer(modifier = Modifier.width(4.dp))
-                                        Text("Restaurer", style = MaterialTheme.typography.labelSmall)
+                                        Text(s.editor.restoreVersion, style = MaterialTheme.typography.labelSmall)
                                     }
                                 }
                                 Text(ver.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -570,9 +603,14 @@ fun BlockEditorScreen(
 
     if (showDeleteConfirm) {
         ConfirmDangerDialog(
-            title = "Déplacer vers la corbeille ?",
-            message = "Ce bloc sera récupérable dans la corbeille.",
-            confirmLabel = "Corbeille",
+            title = CompanionCopy.t(lang, "Déplacer vers la corbeille ?", "Move to trash?", "نقل إلى المهملات؟"),
+            message = CompanionCopy.t(
+                lang,
+                "Ce bloc sera récupérable dans la corbeille.",
+                "This block can be recovered from Trash.",
+                "يمكن استعادة هذه البطاقة من سلة المهملات.",
+            ),
+            confirmLabel = s.providers.trashTitle,
             onConfirm = {
                 showDeleteConfirm = false
                 viewModel.deleteBlock { onBack() }
@@ -586,7 +624,16 @@ fun BlockEditorScreen(
         onStop = viewModel::stopAiStream,
         onReplace = { edited ->
             viewModel.applyAiReplace(edited)
-            scope.launch { snackbarHostState.showSnackbar("Texte remplacé (ancienne version conservée).") }
+            scope.launch {
+                snackbarHostState.showSnackbar(
+                    CompanionCopy.t(
+                        lang,
+                        "Texte remplacé (ancienne version conservée).",
+                        "Text replaced (previous version kept).",
+                        "تم استبدال النص (مع الاحتفاظ بالنسخة السابقة).",
+                    )
+                )
+            }
         },
         onSaveAsNew = { edited ->
             viewModel.applyAiSaveAsNew(edited) { msg ->
@@ -601,11 +648,15 @@ fun BlockEditorScreen(
                 vibrate = state.vibrateOnCopy,
                 playSound = state.soundFeedbackEnabled,
             )
-            scope.launch { snackbarHostState.showSnackbar("Réponse copiée.") }
+            scope.launch { snackbarHostState.showSnackbar(s.common.copiedToast) }
         },
         onShare = { edited ->
             if (!ClipboardHelper.shareText(context, state.aiStream.title, edited)) {
-                scope.launch { snackbarHostState.showSnackbar("Aucune application de partage trouvée.") }
+                scope.launch {
+                    snackbarHostState.showSnackbar(
+                        CompanionCopy.t(lang, "Aucune application de partage trouvée.", "No sharing app found.", "لم يتم العثور على تطبيق للمشاركة.")
+                    )
+                }
             }
         },
         onRetryNext = { viewModel.retryAiStream(skipLast = true) },

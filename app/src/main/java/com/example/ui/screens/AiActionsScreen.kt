@@ -64,6 +64,12 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.companion.CompanionCopy
+import com.example.data.i18n.LocalAppLanguage
+import com.example.data.i18n.LocalStrings
+import com.example.data.i18n.SeedDataLocalized.localizedInstruction
+import com.example.data.i18n.SeedDataLocalized.localizedName
+import com.example.data.i18n.label
 import com.example.data.model.AiActionEntity
 import com.example.data.model.AiActionSlot
 import com.example.ui.components.ConfirmDangerDialog
@@ -84,6 +90,8 @@ fun AiActionsScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
+    val lang = LocalAppLanguage.current
+    val s = LocalStrings.current
 
     var editing by remember { mutableStateOf<AiActionEntity?>(null) }
     var showDialog by remember { mutableStateOf(false) }
@@ -111,7 +119,10 @@ fun AiActionsScreen(
                 }.isSuccess
             }
             if (ok) triggerFeedback(SoundFeedbackHelper.SoundKind.SUCCESS)
-            snackbarHostState.showSnackbar(if (ok) "Actions IA exportées." else "Erreur d'écriture.")
+            snackbarHostState.showSnackbar(
+                if (ok) CompanionCopy.t(lang, "Actions IA exportées.", "AI actions exported.", "تم تصدير إجراءات الذكاء.")
+                else CompanionCopy.t(lang, "Erreur d'écriture.", "Write error.", "خطأ في الكتابة.")
+            )
         }
     }
 
@@ -131,17 +142,22 @@ fun AiActionsScreen(
                     scope.launch { snackbarHostState.showSnackbar(msg) }
                 }
             } else {
-                snackbarHostState.showSnackbar("Fichier illisible.")
+                snackbarHostState.showSnackbar(
+                    CompanionCopy.t(lang, "Fichier illisible.", "Unreadable file.", "ملف غير قابل للقراءة.")
+                )
             }
         }
     }
 
-    val filtered = remember(state.actions, query, selectedSlotFilter, onlyFavorites, state.prefs.favoriteActionIds) {
+    val filtered = remember(state.actions, query, selectedSlotFilter, onlyFavorites, state.prefs.favoriteActionIds, lang) {
         val q = query.trim().lowercase()
         val favs = state.prefs.favoriteActionIds
         state.actions
             .filter { act ->
+                val locName = act.localizedName(lang).lowercase()
+                val locInst = act.localizedInstruction(lang).lowercase()
                 val matchQuery = q.isEmpty() ||
+                    locName.contains(q) || locInst.contains(q) ||
                     act.name.lowercase().contains(q) ||
                     act.instruction.lowercase().contains(q)
                 val matchSlot = selectedSlotFilter == null || act.preferredSlot == selectedSlotFilter?.key
@@ -157,16 +173,16 @@ fun AiActionsScreen(
             TopAppBar(
                 navigationIcon = {
                     IconButton(onClick = onBack, modifier = Modifier.testTag("ai_actions_back_button")) {
-                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Retour")
+                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = s.common.back)
                     }
                 },
-                title = { Text("Actions IA (${filtered.size}/${state.actions.size})") },
+                title = { Text("${s.providers.aiActionsTitle} (${filtered.size}/${state.actions.size})") },
                 actions = {
                     IconButton(
                         onClick = { exportActionsLauncher.launch("mfth-actions-ia.json") },
                         modifier = Modifier.testTag("ai_actions_export_button"),
                     ) {
-                        Icon(Icons.Outlined.Download, contentDescription = "Exporter actions JSON")
+                        Icon(Icons.Outlined.Download, contentDescription = s.common.exportLabel)
                     }
                     IconButton(
                         onClick = {
@@ -175,13 +191,13 @@ fun AiActionsScreen(
                         },
                         modifier = Modifier.testTag("ai_actions_import_button"),
                     ) {
-                        Icon(Icons.Outlined.Upload, contentDescription = "Importer actions JSON")
+                        Icon(Icons.Outlined.Upload, contentDescription = s.common.importLabel)
                     }
                     IconButton(
                         onClick = { editing = null; showDialog = true },
                         modifier = Modifier.testTag("ai_actions_add_button"),
                     ) {
-                        Icon(Icons.Outlined.Add, contentDescription = "Nouvelle action")
+                        Icon(Icons.Outlined.Add, contentDescription = s.providers.newActionBtn)
                     }
                 },
             )
@@ -197,12 +213,12 @@ fun AiActionsScreen(
             OutlinedTextField(
                 value = query,
                 onValueChange = { query = it },
-                placeholder = { Text("Rechercher une action IA…") },
+                placeholder = { Text(CompanionCopy.t(lang, "Rechercher une action IA…", "Search an AI action…", "ابحث عن إجراء ذكاء…")) },
                 leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
                 trailingIcon = {
                     if (query.isNotEmpty()) {
                         IconButton(onClick = { query = "" }) {
-                            Icon(Icons.Outlined.Close, contentDescription = "Effacer")
+                            Icon(Icons.Outlined.Close, contentDescription = s.common.clear)
                         }
                     }
                 },
@@ -222,21 +238,21 @@ fun AiActionsScreen(
                                 modifier = Modifier.size(16.dp),
                             )
                         },
-                        label = { Text("Favoris") },
+                        label = { Text(s.common.favorites) },
                     )
                 }
                 item {
                     FilterChip(
                         selected = selectedSlotFilter == null,
                         onClick = { selectedSlotFilter = null },
-                        label = { Text("Toutes") },
+                        label = { Text(s.common.all) },
                     )
                 }
                 items(AiActionSlot.entries) { slot ->
                     FilterChip(
                         selected = selectedSlotFilter == slot,
                         onClick = { selectedSlotFilter = if (selectedSlotFilter == slot) null else slot },
-                        label = { Text(slot.labelFr.substringBefore(" (")) },
+                        label = { Text(slot.label(lang).substringBefore(" (")) },
                     )
                 }
             }
@@ -246,7 +262,8 @@ fun AiActionsScreen(
                 contentPadding = PaddingValues(bottom = 24.dp),
             ) {
                 items(filtered, key = { it.id }) { act ->
-                    val slotLabel = AiActionSlot.entries.firstOrNull { it.key == act.preferredSlot }?.labelFr ?: "Par défaut"
+                    val slotLabel = AiActionSlot.entries.firstOrNull { it.key == act.preferredSlot }?.label(lang)
+                        ?: AiActionSlot.DEFAULT.label(lang)
                     val isFav = act.id in state.prefs.favoriteActionIds
                     Surface(
                         shape = RoundedCornerShape(14.dp),
@@ -264,16 +281,16 @@ fun AiActionsScreen(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text(act.name, style = MaterialTheme.typography.titleSmall)
+                                Text(act.localizedName(lang), style = MaterialTheme.typography.titleSmall)
                                 Text(
-                                    text = act.instruction,
+                                    text = act.localizedInstruction(lang),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 Text(
-                                    text = if (act.isBuiltIn) "Intégrée · $slotLabel" else "Personnalisée · $slotLabel",
+                                    text = (if (act.isBuiltIn) CompanionCopy.t(lang, "Intégrée", "Built-in", "مدمج") else s.common.custom) + " · $slotLabel",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.primary,
                                 )
@@ -284,7 +301,7 @@ fun AiActionsScreen(
                             }) {
                                 Icon(
                                     if (isFav) Icons.Filled.Star else Icons.Outlined.StarOutline,
-                                    contentDescription = if (isFav) "Retirer des favoris" else "Ajouter aux favoris",
+                                    contentDescription = s.common.favorite,
                                     tint = if (isFav) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
@@ -292,14 +309,14 @@ fun AiActionsScreen(
                                 triggerFeedback(SoundFeedbackHelper.SoundKind.SUCCESS)
                                 viewModel.duplicateAction(act)
                             }) {
-                                Icon(Icons.Outlined.ContentCopy, contentDescription = "Dupliquer")
+                                Icon(Icons.Outlined.ContentCopy, contentDescription = s.common.duplicate)
                             }
                             IconButton(onClick = { editing = act; showDialog = true }) {
-                                Icon(Icons.Outlined.Edit, contentDescription = "Modifier")
+                                Icon(Icons.Outlined.Edit, contentDescription = s.common.edit)
                             }
                             if (!act.isBuiltIn) {
                                 IconButton(onClick = { pendingDelete = act }) {
-                                    Icon(Icons.Outlined.DeleteOutline, contentDescription = "Supprimer", tint = MaterialTheme.colorScheme.error)
+                                    Icon(Icons.Outlined.DeleteOutline, contentDescription = s.common.delete, tint = MaterialTheme.colorScheme.error)
                                 }
                             }
                         }
@@ -319,22 +336,76 @@ fun AiActionsScreen(
         }
         AlertDialog(
             onDismissRequest = { showDialog = false },
-            title = { Text(if (editing == null) "Nouvelle action IA" else "Modifier l'action") },
+            title = { Text(if (editing == null) s.providers.newActionBtn else s.common.edit) },
             text = {
                 Column(
                     modifier = Modifier.verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     if (editing == null) {
-                        Text("Modèles rapides", style = MaterialTheme.typography.labelLarge)
+                        Text(CompanionCopy.t(lang, "Modèles rapides", "Quick presets", "قوالب سريعة"), style = MaterialTheme.typography.labelLarge)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             listOf(
-                                Triple("Clarifier", "Réécris ce texte pour le rendre limpide, structuré avec des titres courts et sans perte d'information.", AiActionSlot.DEFAULT),
-                                Triple("Checklist", "Transforme ce contenu en liste de tâches concrètes et ordonnées, prêtes à exécuter.", AiActionSlot.FAST),
-                                Triple("Risques", "Identifie les risques, angles morts et questions ouvertes à trancher dans ce texte.", AiActionSlot.ASSISTANT),
-                                Triple("En anglais", "Traduis fidèlement ce texte en anglais naturel et précis sans perdre les termes techniques.", AiActionSlot.FAST),
-                                Triple("Brief 5 lignes", "Condense ce texte en un brief décisionnel de 5 lignes maximum avec la prochaine action.", AiActionSlot.FAST),
-                                Triple("Plan d'étapes", "Construis un plan d'exécution numéroté en 5 à 7 étapes concrètes avec critères de réussite.", AiActionSlot.DEFAULT),
+                                Triple(
+                                    CompanionCopy.t(lang, "Clarifier", "Clarify", "توضيح"),
+                                    CompanionCopy.t(
+                                        lang,
+                                        "Réécris ce texte pour le rendre limpide, structuré avec des titres courts et sans perte d'information.",
+                                        "Rewrite this text to make it crystal clear, structured with short headings and without losing any details.",
+                                        "أعد صياغة هذا النص ليكون واضحاً ومهيكلاً بعناوين قصيرة دون فقدان أي معلومة.",
+                                    ),
+                                    AiActionSlot.DEFAULT,
+                                ),
+                                Triple(
+                                    CompanionCopy.t(lang, "Checklist", "Checklist", "قائمة مهام"),
+                                    CompanionCopy.t(
+                                        lang,
+                                        "Transforme ce contenu en liste de tâches concrètes et ordonnées, prêtes à exécuter.",
+                                        "Turn this content into an ordered list of concrete, actionable tasks.",
+                                        "حوّل هذا المحتوى إلى قائمة مهام عملية ومرتبة جاهزة للتنفيذ.",
+                                    ),
+                                    AiActionSlot.FAST,
+                                ),
+                                Triple(
+                                    CompanionCopy.t(lang, "Risques", "Risks", "المخاطر"),
+                                    CompanionCopy.t(
+                                        lang,
+                                        "Identifie les risques, angles morts et questions ouvertes à trancher dans ce texte.",
+                                        "Identify risks, blind spots, and open questions to resolve in this text.",
+                                        "حدد المخاطر والثغرات والأسئلة المفتوحة التي يجب حسمها في هذا النص.",
+                                    ),
+                                    AiActionSlot.ASSISTANT,
+                                ),
+                                Triple(
+                                    CompanionCopy.t(lang, "En anglais", "Translate EN", "ترجمة للإنجليزية"),
+                                    CompanionCopy.t(
+                                        lang,
+                                        "Traduis fidèlement ce texte en anglais naturel et précis sans perdre les termes techniques.",
+                                        "Translate this text faithfully into natural, accurate English preserving technical terms.",
+                                        "ترجم هذا النص بدقة إلى إنجليزية طبيعية مع الحفاظ على المصطلحات التقنية.",
+                                    ),
+                                    AiActionSlot.FAST,
+                                ),
+                                Triple(
+                                    CompanionCopy.t(lang, "Brief 5 lignes", "5-line brief", "ملخص 5 أسطر"),
+                                    CompanionCopy.t(
+                                        lang,
+                                        "Condense ce texte en un brief décisionnel de 5 lignes maximum avec la prochaine action.",
+                                        "Condense this text into a 5-line executive brief ending with the next action.",
+                                        "لخّص هذا النص في موجز تنفيذي من 5 أسطر كحد أقصى مع الخطوة التالية.",
+                                    ),
+                                    AiActionSlot.FAST,
+                                ),
+                                Triple(
+                                    CompanionCopy.t(lang, "Plan d'étapes", "Action plan", "خطة خطوات"),
+                                    CompanionCopy.t(
+                                        lang,
+                                        "Construis un plan d'exécution numéroté en 5 à 7 étapes concrètes avec critères de réussite.",
+                                        "Build a numbered 5 to 7 step execution plan with clear success criteria.",
+                                        "أنشئ خطة تنفيذ مرقمة من 5 إلى 7 خطوات عملية مع معايير النجاح.",
+                                    ),
+                                    AiActionSlot.DEFAULT,
+                                ),
                             ).forEach { (pName, pInst, pSlot) ->
                                 FilterChip(
                                     selected = name == pName,
@@ -348,12 +419,24 @@ fun AiActionsScreen(
                             }
                         }
                     }
-                    OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Nom") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(value = instruction, onValueChange = { instruction = it }, label = { Text("Instruction envoyée à l'IA") }, minLines = 4, modifier = Modifier.fillMaxWidth())
-                    Text("Type de modèle préféré", style = MaterialTheme.typography.labelLarge)
+                    OutlinedTextField(
+                        value = name,
+                        onValueChange = { name = it },
+                        label = { Text(CompanionCopy.t(lang, "Nom", "Name", "الاسم")) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = instruction,
+                        onValueChange = { instruction = it },
+                        label = { Text(CompanionCopy.t(lang, "Instruction envoyée à l'IA", "Instruction sent to AI", "التعليمة المرسلة للذكاء")) },
+                        minLines = 4,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Text(CompanionCopy.t(lang, "Type de modèle préféré", "Preferred model slot", "نوع النموذج المفضل"), style = MaterialTheme.typography.labelLarge)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        AiActionSlot.entries.forEach { s ->
-                            FilterChip(selected = slot == s, onClick = { slot = s }, label = { Text(s.labelFr) })
+                        AiActionSlot.entries.forEach { slotItem ->
+                            FilterChip(selected = slot == slotItem, onClick = { slot = slotItem }, label = { Text(slotItem.label(lang)) })
                         }
                     }
                 }
@@ -366,16 +449,16 @@ fun AiActionsScreen(
                         showDialog = false
                     },
                     enabled = name.isNotBlank() && instruction.isNotBlank(),
-                ) { Text("Enregistrer") }
+                ) { Text(s.common.save) }
             },
-            dismissButton = { TextButton(onClick = { showDialog = false }) { Text("Annuler") } },
+            dismissButton = { TextButton(onClick = { showDialog = false }) { Text(s.common.cancel) } },
         )
     }
 
     if (showImportDialog) {
         AlertDialog(
             onDismissRequest = { showImportDialog = false },
-            title = { Text("Importer des actions IA (JSON)") },
+            title = { Text("${s.common.importLabel} (${s.providers.aiActionsTitle} JSON)") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = {
@@ -384,12 +467,12 @@ fun AiActionsScreen(
                     }) {
                         Icon(Icons.Outlined.Upload, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Choisir un fichier .json")
+                        Text(CompanionCopy.t(lang, "Choisir un fichier .json", "Choose a .json file", "اختر ملف .json"))
                     }
                     OutlinedTextField(
                         value = importInput,
                         onValueChange = { importInput = it },
-                        label = { Text("Ou coller le JSON ici") },
+                        label = { Text(CompanionCopy.t(lang, "Ou coller le JSON ici", "Or paste JSON here", "أو الصق JSON هنا")) },
                         minLines = 4,
                         maxLines = 8,
                         modifier = Modifier.fillMaxWidth(),
@@ -405,17 +488,22 @@ fun AiActionsScreen(
                         }
                     },
                     enabled = importInput.isNotBlank(),
-                ) { Text("Fusionner") }
+                ) { Text(s.settings.importMergeLabel) }
             },
-            dismissButton = { TextButton(onClick = { showImportDialog = false }) { Text("Annuler") } },
+            dismissButton = { TextButton(onClick = { showImportDialog = false }) { Text(s.common.cancel) } },
         )
     }
 
     pendingDelete?.let { act ->
         ConfirmDangerDialog(
-            title = "Supprimer cette action IA ?",
-            message = "L'action « ${act.name} » sera supprimée définitivement.",
-            confirmLabel = "Supprimer",
+            title = CompanionCopy.t(lang, "Supprimer cette action IA ?", "Delete this AI action?", "حذف إجراء الذكاء هذا؟"),
+            message = CompanionCopy.t(
+                lang,
+                "L'action « ${act.name} » sera supprimée définitivement.",
+                "Action \"${act.name}\" will be permanently deleted.",
+                "سيُحذف الإجراء « ${act.name} » نهائياً.",
+            ),
+            confirmLabel = s.common.delete,
             onConfirm = {
                 viewModel.deleteAction(act.id)
                 pendingDelete = null

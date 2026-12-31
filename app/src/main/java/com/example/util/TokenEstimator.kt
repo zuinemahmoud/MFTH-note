@@ -1,7 +1,9 @@
 package com.example.util
 
+import com.example.data.model.AppLanguage
+
 /**
- * Estimation pragmatique du nombre de tokens pour le français/anglais/code (~3.6 car/token).
+ * Estimation pragmatique du nombre de tokens pour le français/anglais/arabe/code (~3.7 car/token).
  */
 object TokenEstimator {
     fun estimateTokens(text: String): Int {
@@ -13,17 +15,26 @@ object TokenEstimator {
         return maxOf(1, (byChars + byWords) / 2)
     }
 
-    fun formatStats(text: String): String {
+    fun formatStats(text: String, lang: AppLanguage = AppLanguage.FR): String {
         val chars = text.length
         val tokens = estimateTokens(text)
-        return "$chars car. · ~$tokens tokens"
+        return when (lang.resolve()) {
+            AppLanguage.EN -> "$chars chars · ~$tokens tokens"
+            AppLanguage.AR -> "$chars حرف · ~$tokens رمز"
+            else -> "$chars car. · ~$tokens tokens"
+        }
     }
 
-    fun autoTitleFromText(text: String, maxLen: Int = 56): String {
+    fun autoTitleFromText(text: String, maxLen: Int = 56, lang: AppLanguage = AppLanguage.FR): String {
+        val fallback = when (lang.resolve()) {
+            AppLanguage.EN -> "New block"
+            AppLanguage.AR -> "بطاقة جديدة"
+            else -> "Nouveau bloc"
+        }
         val firstLine = text.lineSequence()
             .map { it.trim().removePrefix("#").removePrefix("-").removePrefix("*").trim() }
             .firstOrNull { it.isNotEmpty() }
-            ?: "Nouveau bloc"
+            ?: fallback
         return if (firstLine.length <= maxLen) firstLine
         else firstLine.take(maxLen - 1).trimEnd() + "…"
     }

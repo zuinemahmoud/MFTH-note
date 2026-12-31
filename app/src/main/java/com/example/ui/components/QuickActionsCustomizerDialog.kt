@@ -41,6 +41,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import com.example.companion.CompanionCopy
+import com.example.data.i18n.LocalAppLanguage
+import com.example.data.i18n.LocalStrings
+import com.example.data.i18n.label
+import com.example.data.i18n.subtitle
 import com.example.data.model.HomeQuickAction
 
 fun iconForHomeQuickAction(action: HomeQuickAction): ImageVector = when (action) {
@@ -67,12 +72,14 @@ fun QuickActionsCustomizerDialog(
     onReset: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val lang = LocalAppLanguage.current
+    val s = LocalStrings.current
     val orderedEnabled = enabledIds.mapNotNull { HomeQuickAction.fromId(it) }
     val disabledActions = HomeQuickAction.entries.filter { it.id !in enabledIds }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Personnaliser la barre rapide") },
+        title = { Text(s.home.customizeActions) },
         text = {
             Column(
                 modifier = Modifier
@@ -81,12 +88,13 @@ fun QuickActionsCustomizerDialog(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(
-                    "Cochez les actions visibles à l'accueil et ajustez leur ordre d'apparition.",
+                    s.home.customizeActionsDesc,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
 
                 orderedEnabled.forEachIndexed { idx, action ->
+                    val actionLabel = action.label(lang)
                     Surface(
                         shape = RoundedCornerShape(12.dp),
                         color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f),
@@ -107,7 +115,7 @@ fun QuickActionsCustomizerDialog(
                             )
                             Icon(
                                 imageVector = iconForHomeQuickAction(action),
-                                contentDescription = action.labelFr,
+                                contentDescription = actionLabel,
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(18.dp),
                             )
@@ -116,9 +124,9 @@ fun QuickActionsCustomizerDialog(
                                     .weight(1f)
                                     .padding(horizontal = 8.dp),
                             ) {
-                                Text(action.labelFr, style = MaterialTheme.typography.titleSmall)
+                                Text(actionLabel, style = MaterialTheme.typography.titleSmall)
                                 Text(
-                                    action.subtitleFr,
+                                    action.subtitle(lang),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
@@ -128,13 +136,31 @@ fun QuickActionsCustomizerDialog(
                                 onClick = { onMove(action.id, -1) },
                                 enabled = idx > 0,
                             ) {
-                                Icon(Icons.Outlined.ArrowUpward, contentDescription = "Monter ${action.labelFr}", modifier = Modifier.size(18.dp))
+                                Icon(
+                                    Icons.Outlined.ArrowUpward,
+                                    contentDescription = CompanionCopy.t(
+                                        lang,
+                                        "Monter $actionLabel",
+                                        "Move $actionLabel up",
+                                        "تحريك $actionLabel لأعلى",
+                                    ),
+                                    modifier = Modifier.size(18.dp),
+                                )
                             }
                             IconButton(
                                 onClick = { onMove(action.id, 1) },
                                 enabled = idx < orderedEnabled.lastIndex,
                             ) {
-                                Icon(Icons.Outlined.ArrowDownward, contentDescription = "Descendre ${action.labelFr}", modifier = Modifier.size(18.dp))
+                                Icon(
+                                    Icons.Outlined.ArrowDownward,
+                                    contentDescription = CompanionCopy.t(
+                                        lang,
+                                        "Descendre $actionLabel",
+                                        "Move $actionLabel down",
+                                        "تحريك $actionLabel لأسفل",
+                                    ),
+                                    modifier = Modifier.size(18.dp),
+                                )
                             }
                         }
                     }
@@ -142,12 +168,18 @@ fun QuickActionsCustomizerDialog(
 
                 if (disabledActions.isNotEmpty()) {
                     Text(
-                        "Autres actions disponibles",
+                        CompanionCopy.t(
+                            lang,
+                            "Autres actions disponibles",
+                            "Other available actions",
+                            "إجراءات أخرى متاحة",
+                        ),
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(top = 4.dp),
                     )
                     disabledActions.forEach { action ->
+                        val actionLabel = action.label(lang)
                         Surface(
                             shape = RoundedCornerShape(12.dp),
                             color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -167,7 +199,7 @@ fun QuickActionsCustomizerDialog(
                                 )
                                 Icon(
                                     imageVector = iconForHomeQuickAction(action),
-                                    contentDescription = action.labelFr,
+                                    contentDescription = actionLabel,
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.size(18.dp),
                                 )
@@ -176,9 +208,9 @@ fun QuickActionsCustomizerDialog(
                                         .weight(1f)
                                         .padding(horizontal = 8.dp),
                                 ) {
-                                    Text(action.labelFr, style = MaterialTheme.typography.titleSmall)
+                                    Text(actionLabel, style = MaterialTheme.typography.titleSmall)
                                     Text(
-                                        action.subtitleFr,
+                                        action.subtitle(lang),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,
@@ -194,13 +226,13 @@ fun QuickActionsCustomizerDialog(
             Button(
                 onClick = onDismiss,
                 modifier = Modifier.testTag("quick_actions_done_button"),
-            ) { Text("Terminer") }
+            ) { Text(s.common.finish) }
         },
         dismissButton = {
             TextButton(
                 onClick = onReset,
                 modifier = Modifier.testTag("quick_actions_reset_button"),
-            ) { Text("Par défaut") }
+            ) { Text(CompanionCopy.t(lang, "Par défaut", "Default", "افتراضي")) }
         },
     )
 }

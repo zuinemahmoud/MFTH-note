@@ -92,6 +92,12 @@ import com.example.MainActivity
 import com.example.MfthApplication
 import com.example.companion.CompanionActionKind
 import com.example.companion.CompanionCommandNavigation
+import com.example.companion.CompanionCopy
+import com.example.data.i18n.LocalAppLanguage
+import com.example.data.i18n.LocalStrings
+import com.example.data.i18n.SeedDataLocalized.localizedName
+import com.example.data.i18n.label
+import com.example.data.i18n.subtitle
 import com.example.data.model.HomeQuickAction
 import com.example.data.model.ProjectEntity
 import com.example.data.model.ProjectSummary
@@ -105,7 +111,6 @@ import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.ProjectIcons
 import com.example.ui.components.QuickActionItem
 import com.example.ui.components.QuickActionsCustomizerDialog
-import com.example.ui.components.QuickActionsSheet
 import com.example.ui.components.QuickHelpDialog
 import com.example.ui.components.QuickThemeSheet
 import com.example.ui.components.SmartInsight
@@ -144,6 +149,8 @@ fun HomeScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val lang = LocalAppLanguage.current
+    val s = LocalStrings.current
     val appContainer = remember(context) { (context.applicationContext as MfthApplication).container }
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -164,20 +171,29 @@ fun HomeScreen(
     fun triggerQuickPasteAction() {
         val clip = ClipboardHelper.readText(context)
         if (clip.isNullOrBlank()) {
-            scope.launch { snackbarHostState.showSnackbar("Presse-papiers vide.") }
+            scope.launch { snackbarHostState.showSnackbar(s.common.noTextInClipboard) }
             return
         }
         val targetId = state.prefs.lastProjectId ?: state.projects.firstOrNull { !it.project.isArchived }?.project?.id
         if (targetId == null) {
             showCreateDialog = true
-            scope.launch { snackbarHostState.showSnackbar("Créez d'abord un projet pour coller l'extrait.") }
+            scope.launch {
+                snackbarHostState.showSnackbar(
+                    CompanionCopy.t(
+                        lang,
+                        "Créez d'abord un projet pour coller l'extrait.",
+                        "Create a project first to paste the snippet.",
+                        "أنشئ مشروعاً أولاً للصق المقتطف.",
+                    ),
+                )
+            }
         } else {
             viewModel.quickPasteIntoProject(targetId, clip) { isDup ->
                 triggerFeedback(SoundFeedbackHelper.SoundKind.SUCCESS)
                 scope.launch {
                     snackbarHostState.showSnackbar(
-                        if (isDup) "Collé dans Boîte de réception (doublon détecté !)"
-                        else "Collé dans Boîte de réception."
+                        if (isDup) CompanionCopy.t(lang, "Collé dans Boîte de réception (doublon détecté !)", "Pasted to Inbox (duplicate detected!)", "تم اللصق في صندوق الوارد (تم رصد تكرار!)")
+                        else CompanionCopy.t(lang, "Collé dans Boîte de réception.", "Pasted to Inbox.", "تم اللصق في صندوق الوارد."),
                     )
                 }
             }
@@ -222,9 +238,9 @@ fun HomeScreen(
                         }
                         Spacer(modifier = Modifier.width(10.dp))
                         Column {
-                            Text(text = "MFTH Planner", style = MaterialTheme.typography.titleLarge)
+                            Text(text = s.common.appName, style = MaterialTheme.typography.titleLarge)
                             Text(
-                                text = "Hors ligne · ${state.prefs.themePalette.labelFr}",
+                                text = "${s.common.offline} · ${state.prefs.themePalette.label(lang)}",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -236,19 +252,19 @@ fun HomeScreen(
                         onClick = { showQuickActions = true },
                         modifier = Modifier.testTag("home_quick_actions_button"),
                     ) {
-                        Icon(Icons.Outlined.Bolt, contentDescription = "Actions rapides", tint = MaterialTheme.colorScheme.tertiary)
+                        Icon(Icons.Outlined.Bolt, contentDescription = s.home.quickActionsTitle, tint = MaterialTheme.colorScheme.tertiary)
                     }
                     IconButton(
                         onClick = { showThemeSheet = true },
                         modifier = Modifier.testTag("home_theme_button"),
                     ) {
-                        Icon(Icons.Outlined.Palette, contentDescription = "Thèmes", tint = MaterialTheme.colorScheme.primary)
+                        Icon(Icons.Outlined.Palette, contentDescription = s.home.quickThemeTitle, tint = MaterialTheme.colorScheme.primary)
                     }
                     IconButton(
                         onClick = onOpenSettings,
                         modifier = Modifier.testTag("home_settings_button"),
                     ) {
-                        Icon(Icons.Outlined.Settings, contentDescription = "Réglages")
+                        Icon(Icons.Outlined.Settings, contentDescription = s.settings.title)
                     }
                 },
             )
@@ -257,7 +273,7 @@ fun HomeScreen(
             ExtendedFloatingActionButton(
                 onClick = { showCreateDialog = true },
                 icon = { Icon(Icons.Outlined.Add, contentDescription = null) },
-                text = { Text("Nouveau projet") },
+                text = { Text(s.home.newProject) },
                 modifier = Modifier.testTag("create_project_fab"),
             )
         },
@@ -283,7 +299,7 @@ fun HomeScreen(
                 )
                 Spacer(modifier = Modifier.weight(1f))
                 StatusPill(
-                    label = if (state.clipboardCount > 0) "${state.clipboardCount}" else "Copier",
+                    label = if (state.clipboardCount > 0) "${state.clipboardCount}" else s.common.copy,
                     icon = Icons.Outlined.ContentPaste,
                     contentColor = MaterialTheme.colorScheme.secondary,
                     containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.75f),
@@ -291,7 +307,7 @@ fun HomeScreen(
                     testTag = "home_clipboard_button",
                 )
                 IconButton(onClick = { showHelpDialog = true }) {
-                    Icon(Icons.AutoMirrored.Outlined.HelpOutline, contentDescription = "Guide & astuces", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Icon(Icons.AutoMirrored.Outlined.HelpOutline, contentDescription = s.common.quickGuide, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 if (state.trashCount > 0) {
                     StatusPill(
@@ -304,12 +320,11 @@ fun HomeScreen(
                     )
                 } else {
                     IconButton(onClick = onOpenTrash, modifier = Modifier.testTag("home_trash_button")) {
-                        Icon(Icons.Outlined.DeleteOutline, contentDescription = "Corbeille vide")
+                        Icon(Icons.Outlined.DeleteOutline, contentDescription = s.providers.trashTitle)
                     }
                 }
             }
 
-            // Barre d'actions rapides 1-tap personnalisable (Phase 4)
             val quickActions = remember(state.prefs.enabledQuickActionIds) {
                 state.prefs.enabledQuickActionIds.mapNotNull { HomeQuickAction.fromId(it) }
             }
@@ -322,6 +337,7 @@ fun HomeScreen(
                     .testTag("home_custom_quick_bar"),
             ) {
                 items(quickActions, key = { it.id }) { action ->
+                    val actionLabel = action.label(lang)
                     Surface(
                         shape = RoundedCornerShape(12.dp),
                         color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -342,14 +358,30 @@ fun HomeScreen(
                                     HomeQuickAction.TRASH -> onOpenTrash()
                                     HomeQuickAction.SETTINGS -> onOpenSettings()
                                     HomeQuickAction.OVERLAY_HUB -> {
-                                        if (com.example.util.AppWindowHelper.hasOverlayPermission(context)) {
-                                            com.example.service.OverlayFloatingService.start(context, openPanelImmediately = true)
-                                        } else {
-                                            onOpenSettings()
+                                        val next = !state.prefs.floatingMenuEnabled
+                                        scope.launch {
+                                            appContainer.prefs.setFloatingMenuEnabled(next)
+                                            snackbarHostState.showSnackbar(
+                                                if (next) {
+                                                    CompanionCopy.t(
+                                                        lang,
+                                                        "Bouton flottant activé.",
+                                                        "Floating quick button enabled.",
+                                                        "تم تفعيل الزر العائم السريع.",
+                                                    )
+                                                } else {
+                                                    CompanionCopy.t(
+                                                        lang,
+                                                        "Bouton flottant masqué.",
+                                                        "Floating quick button hidden.",
+                                                        "تم إخفاء الزر العائم السريع.",
+                                                    )
+                                                }
+                                            )
                                         }
                                     }
                                     HomeQuickAction.TEMPLATES -> onOpenTemplates()
-                                    HomeQuickAction.PROMPT_PRESETS -> onOpenAiActions()
+                                    HomeQuickAction.PROMPT_PRESETS -> onOpenTemplates()
                                 }
                             }
                             .testTag("quick_bar_${action.id}"),
@@ -361,12 +393,12 @@ fun HomeScreen(
                         ) {
                             Icon(
                                 imageVector = iconForHomeQuickAction(action),
-                                contentDescription = action.labelFr,
+                                contentDescription = actionLabel,
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(16.dp),
                             )
                             Text(
-                                text = action.labelFr,
+                                text = actionLabel,
                                 style = MaterialTheme.typography.labelMedium,
                                 maxLines = 1,
                             )
@@ -390,12 +422,12 @@ fun HomeScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Outlined.Tune,
-                                contentDescription = "Personnaliser la barre rapide",
+                                contentDescription = s.home.customizeActions,
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(15.dp),
                             )
                             Text(
-                                text = "Personnaliser",
+                                text = CompanionCopy.t(lang, "Personnaliser", "Customize", "تخصيص"),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.primary,
                             )
@@ -418,12 +450,12 @@ fun HomeScreen(
                             Icon(Icons.Outlined.ContentPaste, contentDescription = null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = "Texte partagé reçu — touchez un projet",
+                                text = "${s.home.shareImportTitle} — ${s.home.shareImportDesc}",
                                 style = MaterialTheme.typography.titleSmall,
                                 color = MaterialTheme.colorScheme.onSecondaryContainer,
                                 modifier = Modifier.weight(1f),
                             )
-                            TextButton(onClick = onConsumeSharedText) { Text("Ignorer") }
+                            TextButton(onClick = onConsumeSharedText) { Text(s.common.close) }
                         }
                         Text(
                             text = pendingSharedText.take(140),
@@ -489,7 +521,16 @@ fun HomeScreen(
                         } else if (state.prefs.ttsEnabled) {
                             appContainer.ttsController.speak(companionThought.text, state.prefs)
                         } else {
-                            scope.launch { snackbarHostState.showSnackbar("Activez la voix TTS dans Réglages.") }
+                            scope.launch {
+                                snackbarHostState.showSnackbar(
+                                    CompanionCopy.t(
+                                        lang,
+                                        "Activez la voix TTS dans Réglages.",
+                                        "Enable TTS voice in Settings.",
+                                        "فعّل الصوت (TTS) في الإعدادات.",
+                                    ),
+                                )
+                            }
                         }
                     },
                     onSurprise = { appContainer.companionEngine.triggerInitiativeNow() },
@@ -501,7 +542,9 @@ fun HomeScreen(
                             CompanionActionKind.OPEN_MUSIC -> onOpenCompanion(1)
                             CompanionActionKind.OPEN_DIAGNOSTIC -> onOpenAbout()
                             CompanionActionKind.OPEN_PROJECTS -> {
-                                appContainer.companionEngine.sendUserMessage("résume mes projets")
+                                appContainer.companionEngine.sendUserMessage(
+                                    CompanionCopy.t(lang, "résume mes projets", "summarize my projects", "لخص مشاريعي"),
+                                )
                                 onOpenCompanion(0)
                             }
                             else -> appContainer.companionEngine.executeQuickAction(kind)
@@ -514,12 +557,12 @@ fun HomeScreen(
             OutlinedTextField(
                 value = state.searchQuery,
                 onValueChange = viewModel::onSearchChange,
-                placeholder = { Text("Rechercher projets ou blocs…") },
+                placeholder = { Text(s.home.searchProjectsHint) },
                 leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
                 trailingIcon = {
                     if (state.searchQuery.isNotEmpty()) {
                         IconButton(onClick = { viewModel.onSearchChange("") }) {
-                            Icon(Icons.Outlined.Close, contentDescription = "Effacer la recherche")
+                            Icon(Icons.Outlined.Close, contentDescription = s.common.clear)
                         }
                     }
                 },
@@ -538,14 +581,27 @@ fun HomeScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = "${state.projects.size} projet(s)",
+                    text = CompanionCopy.t(
+                        lang,
+                        "${state.projects.size} projet(s)",
+                        "${state.projects.size} project(s)",
+                        "${state.projects.size} مشروع",
+                    ),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 FilterChip(
                     selected = state.showArchived,
                     onClick = viewModel::toggleShowArchived,
-                    label = { Text(if (state.showArchived) "Archivés visibles" else "Voir archivés") },
+                    label = {
+                        Text(
+                            if (state.showArchived) {
+                                CompanionCopy.t(lang, "Archivés visibles", "Archived shown", "المؤرشفة ظاهرة")
+                            } else {
+                                CompanionCopy.t(lang, "Voir archivés", "Show archived", "عرض المؤرشفة")
+                            },
+                        )
+                    },
                     leadingIcon = {
                         Icon(
                             if (state.showArchived) Icons.Outlined.Unarchive else Icons.Outlined.Archive,
@@ -565,7 +621,12 @@ fun HomeScreen(
                 if (state.globalSearchHits.isNotEmpty()) {
                     item {
                         Text(
-                            text = "Blocs correspondants (${state.globalSearchHits.size})",
+                            text = CompanionCopy.t(
+                                lang,
+                                "Blocs correspondants (${state.globalSearchHits.size})",
+                                "Matching blocks (${state.globalSearchHits.size})",
+                                "بطاقات مطابقة (${state.globalSearchHits.size})",
+                            ),
                             style = MaterialTheme.typography.titleSmall,
                             color = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.padding(top = 4.dp),
@@ -582,7 +643,7 @@ fun HomeScreen(
                         ) {
                             Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(
-                                    text = "${proj.name} · ${block.type.labelFr}",
+                                    text = "${proj.name} · ${block.type.label(lang)}",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.primary,
                                 )
@@ -608,11 +669,22 @@ fun HomeScreen(
                     item {
                         EmptyStateCard(
                             icon = Icons.Outlined.ViewKanban,
-                            title = if (state.searchQuery.isBlank()) "Créez votre premier projet" else "Aucun projet trouvé",
-                            description = if (state.searchQuery.isBlank())
-                                "Rassemblez vos copier-coller, organisez-les par rubriques, suivez leur statut et assemblez vos prompts finaux hors ligne."
-                            else "Essayez un autre mot-clé ou affichez les projets archivés.",
-                            actionLabel = "Nouveau projet",
+                            title = if (state.searchQuery.isBlank()) {
+                                s.home.projectsEmptyTitle
+                            } else {
+                                CompanionCopy.t(lang, "Aucun projet trouvé", "No project found", "لم يُعثر على أي مشروع")
+                            },
+                            description = if (state.searchQuery.isBlank()) {
+                                s.home.projectsEmptyBody
+                            } else {
+                                CompanionCopy.t(
+                                    lang,
+                                    "Essayez un autre mot-clé ou affichez les projets archivés.",
+                                    "Try another keyword or show archived projects.",
+                                    "جرّب كلمة أخرى أو أظهر المشاريع المؤرشفة.",
+                                )
+                            },
+                            actionLabel = s.home.newProject,
                             onAction = { showCreateDialog = true },
                         )
                     }
@@ -627,8 +699,8 @@ fun HomeScreen(
                                         onConsumeSharedText()
                                         scope.launch {
                                             snackbarHostState.showSnackbar(
-                                                if (isDup) "Texte partagé ajouté (doublon détecté !)"
-                                                else "Texte partagé ajouté dans Boîte de réception"
+                                                if (isDup) CompanionCopy.t(lang, "Texte partagé ajouté (doublon détecté !)", "Shared text added (duplicate detected!)", "تمت إضافة النص المشارك (تكرار!)")
+                                                else CompanionCopy.t(lang, "Texte partagé ajouté dans Boîte de réception", "Shared text added to Inbox", "تمت إضافة النص المشارك لصندوق الوارد"),
                                             )
                                         }
                                         onOpenProject(summary.project.id)
@@ -641,14 +713,14 @@ fun HomeScreen(
                             onQuickPaste = {
                                 val clip = ClipboardHelper.readText(context)
                                 if (clip.isNullOrBlank()) {
-                                    scope.launch { snackbarHostState.showSnackbar("Presse-papiers vide.") }
+                                    scope.launch { snackbarHostState.showSnackbar(s.common.noTextInClipboard) }
                                 } else {
                                     viewModel.quickPasteIntoProject(summary.project.id, clip) { isDup ->
                                         triggerFeedback(SoundFeedbackHelper.SoundKind.SUCCESS)
                                         scope.launch {
                                             snackbarHostState.showSnackbar(
-                                                if (isDup) "Collé dans « ${summary.project.name} » (doublon détecté !)"
-                                                else "Collé dans « ${summary.project.name} »."
+                                                if (isDup) CompanionCopy.t(lang, "Collé dans « ${summary.project.name} » (doublon détecté !)", "Pasted into “${summary.project.name}” (duplicate!)", "تم اللصق في «${summary.project.name}» (تكرار!)")
+                                                else CompanionCopy.t(lang, "Collé dans « ${summary.project.name} ».", "Pasted into “${summary.project.name}”.", "تم اللصق في «${summary.project.name}»."),
                                             )
                                         }
                                     }
@@ -657,7 +729,11 @@ fun HomeScreen(
                             onDuplicate = {
                                 viewModel.duplicateProject(summary.project.id)
                                 triggerFeedback(SoundFeedbackHelper.SoundKind.SUCCESS)
-                                scope.launch { snackbarHostState.showSnackbar("Projet dupliqué.") }
+                                scope.launch {
+                                    snackbarHostState.showSnackbar(
+                                        CompanionCopy.t(lang, "Projet dupliqué.", "Project duplicated.", "تم تكرار المشروع."),
+                                    )
+                                }
                             },
                             onToggleArchive = {
                                 val wasArchived = summary.project.isArchived
@@ -665,8 +741,12 @@ fun HomeScreen(
                                 triggerFeedback(SoundFeedbackHelper.SoundKind.UNDO)
                                 scope.launch {
                                     val res = snackbarHostState.showSnackbar(
-                                        message = if (wasArchived) "Projet désarchivé." else "Projet archivé.",
-                                        actionLabel = "Annuler",
+                                        message = if (wasArchived) {
+                                            CompanionCopy.t(lang, "Projet désarchivé.", "Project unarchived.", "تم إلغاء أرشفة المشروع.")
+                                        } else {
+                                            CompanionCopy.t(lang, "Projet archivé.", "Project archived.", "تمت أرشفة المشروع.")
+                                        },
+                                        actionLabel = s.common.undo,
                                         duration = SnackbarDuration.Short,
                                     )
                                     if (res == SnackbarResult.ActionPerformed) {
@@ -689,15 +769,15 @@ fun HomeScreen(
         val statusColors = MfthThemeTokens.status
         val insights = buildList {
             if (totalUnsent > 0) {
-                add(SmartInsight("$totalUnsent non envoyé(s)", Icons.Outlined.Upcoming, statusColors.neutral.content, statusColors.neutral.container))
+                add(SmartInsight("$totalUnsent ${s.home.unsentLabel}", Icons.Outlined.Upcoming, statusColors.neutral.content, statusColors.neutral.container))
             }
             if (totalToVerify > 0) {
-                add(SmartInsight("$totalToVerify à vérifier", Icons.AutoMirrored.Outlined.HelpOutline, statusColors.toVerify.content, statusColors.toVerify.container))
+                add(SmartInsight("$totalToVerify ${s.home.toVerifyLabel}", Icons.AutoMirrored.Outlined.HelpOutline, statusColors.toVerify.content, statusColors.toVerify.container))
             }
             if (state.clipboardCount > 0) {
                 add(
                     SmartInsight(
-                        "${state.clipboardCount} extrait(s) copiés",
+                        "${state.clipboardCount} ${s.clipboard.title}",
                         Icons.Outlined.ContentPaste,
                         MaterialTheme.colorScheme.secondary,
                         MaterialTheme.colorScheme.secondaryContainer,
@@ -708,7 +788,7 @@ fun HomeScreen(
             if (state.trashCount > 0) {
                 add(
                     SmartInsight(
-                        "${state.trashCount} corbeille",
+                        "${state.trashCount} ${s.providers.trashTitle}",
                         Icons.Outlined.DeleteOutline,
                         MaterialTheme.colorScheme.error,
                         MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.65f),
@@ -718,8 +798,8 @@ fun HomeScreen(
             }
         }
         SmartPopupSheet(
-            title = "Popup intelligent",
-            subtitle = "${state.projects.size} projet(s) · ${ThemePalette.entries.size} thèmes",
+            title = s.home.smartPopupTitle,
+            subtitle = "${state.projects.size} · ${ThemePalette.entries.size} ${s.settings.paletteLabel}",
             insights = insights,
             quickProjects = state.projects.filter { !it.project.isArchived }.map { it.project },
             onOpenProject = onOpenProject,
@@ -731,7 +811,8 @@ fun HomeScreen(
                         triggerFeedback(SoundFeedbackHelper.SoundKind.SUCCESS)
                         scope.launch {
                             snackbarHostState.showSnackbar(
-                                if (isDup) "Collé (doublon détecté !)" else "Collé dans Boîte de réception."
+                                if (isDup) CompanionCopy.t(lang, "Collé (doublon détecté !)", "Pasted (duplicate!)", "تم اللصق (تكرار!)")
+                                else CompanionCopy.t(lang, "Collé dans Boîte de réception.", "Pasted to Inbox.", "تم اللصق في صندوق الوارد."),
                             )
                         }
                         onOpenProject(lastId)
@@ -743,7 +824,8 @@ fun HomeScreen(
                     triggerFeedback(SoundFeedbackHelper.SoundKind.SUCCESS)
                     scope.launch {
                         snackbarHostState.showSnackbar(
-                            if (isDup) "Collé (doublon détecté !)" else "Collé dans Boîte de réception."
+                            if (isDup) CompanionCopy.t(lang, "Collé (doublon détecté !)", "Pasted (duplicate!)", "تم اللصق (تكرار!)")
+                            else CompanionCopy.t(lang, "Collé dans Boîte de réception.", "Pasted to Inbox.", "تم اللصق في صندوق الوارد."),
                         )
                     }
                     onOpenProject(targetProjectId)
@@ -758,31 +840,37 @@ fun HomeScreen(
             vibrateOnCopy = state.prefs.vibrateOnCopy,
             playSoundOnAction = state.prefs.soundFeedbackEnabled,
             actions = listOf(
-                QuickActionItem(Icons.Outlined.Face, "Compagnon & musique", "Ami autonome, apps, notifs & lecteur audio") {
+                QuickActionItem(Icons.Outlined.Face, HomeQuickAction.COMPANION.label(lang), HomeQuickAction.COMPANION.subtitle(lang)) {
                     onOpenCompanion(0)
                 },
-                QuickActionItem(Icons.Outlined.Add, "Nouveau projet", "Depuis un modèle ou libre") {
+                QuickActionItem(Icons.Outlined.Add, s.home.newProject, HomeQuickAction.NEW_PROJECT.subtitle(lang)) {
                     showCreateDialog = true
                 },
-                QuickActionItem(Icons.Outlined.ContentPaste, "Presse-papiers auto", "${state.clipboardCount} extrait(s) classé(s)") {
+                QuickActionItem(Icons.Outlined.ContentPaste, s.clipboard.title, "${state.clipboardCount}") {
                     onOpenClipboard()
                 },
-                QuickActionItem(Icons.Outlined.Palette, "Changer de thème", "${ThemePalette.entries.size} palettes clair / sombre") {
+                QuickActionItem(Icons.Outlined.Palette, s.home.quickThemeTitle, HomeQuickAction.THEMES.subtitle(lang)) {
                     showThemeSheet = true
                 },
-                QuickActionItem(Icons.Outlined.Key, "Fournisseurs IA", "${state.activeModelCount} modèle(s) actif(s)") {
+                QuickActionItem(Icons.Outlined.ViewKanban, s.providers.templatesTitle, HomeQuickAction.TEMPLATES.subtitle(lang)) {
+                    onOpenTemplates()
+                },
+                QuickActionItem(Icons.Outlined.Tune, s.providers.aiActionsTitle, HomeQuickAction.PROMPT_PRESETS.subtitle(lang)) {
+                    onOpenAiActions()
+                },
+                QuickActionItem(Icons.Outlined.Key, s.providers.title, "${state.activeModelCount}") {
                     onOpenProviders()
                 },
-                QuickActionItem(Icons.Outlined.DeleteOutline, "Corbeille", "${state.trashCount} bloc(s)") {
+                QuickActionItem(Icons.Outlined.DeleteOutline, s.providers.trashTitle, "${state.trashCount}") {
                     onOpenTrash()
                 },
-                QuickActionItem(Icons.AutoMirrored.Outlined.MenuBook, "Wiki & aide IA", "Fiches hors ligne et assistant") {
+                QuickActionItem(Icons.AutoMirrored.Outlined.MenuBook, s.wiki.title, HomeQuickAction.WIKI.subtitle(lang)) {
                     onOpenWiki()
                 },
-                QuickActionItem(Icons.Outlined.Settings, "Réglages", "Sauvegarde JSON & options") {
+                QuickActionItem(Icons.Outlined.Settings, s.settings.title, HomeQuickAction.SETTINGS.subtitle(lang)) {
                     onOpenSettings()
                 },
-                QuickActionItem(Icons.AutoMirrored.Outlined.HelpOutline, "Guide & astuces", "Raccourcis et bonnes pratiques") {
+                QuickActionItem(Icons.AutoMirrored.Outlined.HelpOutline, s.common.quickGuide, HomeQuickAction.WIKI.subtitle(lang)) {
                     showHelpDialog = true
                 },
             ),
@@ -797,6 +885,8 @@ fun HomeScreen(
             onSelectMode = viewModel::setThemeMode,
             onSelectPalette = viewModel::setThemePalette,
             onDismiss = { showThemeSheet = false },
+            currentLanguage = state.prefs.appLanguage,
+            onSelectLanguage = viewModel::setAppLanguage,
         )
     }
 
@@ -845,8 +935,13 @@ fun HomeScreen(
 
     projectToDelete?.let { target ->
         ConfirmDangerDialog(
-            title = "Supprimer définitivement ?",
-            message = "Le projet « ${target.name} » et tous ses blocs seront supprimés définitivement. Pour conserver une copie, exportez-le d'abord en JSON.",
+            title = s.home.deleteProjectTitle,
+            message = CompanionCopy.t(
+                lang,
+                "Le projet « ${target.name} » et tous ses blocs seront supprimés définitivement. Pour conserver une copie, exportez-le d'abord en JSON.",
+                "Project “${target.name}” and all its blocks will be permanently deleted. Export JSON first to keep a backup.",
+                "سيتم حذف المشروع «${target.name}» وجميع بطاقاته نهائياً. صدّره بصيغة JSON أولاً للاحتفاظ بنسخة.",
+            ),
             onConfirm = {
                 viewModel.deleteProject(target.id)
                 projectToDelete = null
@@ -867,6 +962,8 @@ private fun ProjectSummaryCard(
     onToggleArchive: () -> Unit,
     onDelete: () -> Unit,
 ) {
+    val lang = LocalAppLanguage.current
+    val s = LocalStrings.current
     val p = summary.project
     val accent = Color(p.colorHex)
     var menuExpanded by remember { mutableStateOf(false) }
@@ -916,7 +1013,7 @@ private fun ProjectSummaryCard(
                                 color = MaterialTheme.colorScheme.surfaceVariant,
                             ) {
                                 Text(
-                                    text = "Archivé",
+                                    text = CompanionCopy.t(lang, "Archivé", "Archived", "مؤرشف"),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
@@ -925,7 +1022,7 @@ private fun ProjectSummaryCard(
                         }
                     }
                     Text(
-                        text = p.objective.ifBlank { p.templateName.ifBlank { "Projet" } },
+                        text = p.objective.ifBlank { p.templateName.ifBlank { CompanionCopy.t(lang, "Projet", "Project", "مشروع") } },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -934,31 +1031,36 @@ private fun ProjectSummaryCard(
                 }
                 Box {
                     IconButton(onClick = { menuExpanded = true }) {
-                        Icon(Icons.Outlined.MoreVert, contentDescription = "Options du projet")
+                        Icon(Icons.Outlined.MoreVert, contentDescription = s.common.moreOptions)
                     }
                     DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
                         DropdownMenuItem(
-                            text = { Text("Coller ici") },
+                            text = { Text(s.home.quickPaste) },
                             leadingIcon = { Icon(Icons.Outlined.ContentPaste, contentDescription = null) },
                             onClick = { menuExpanded = false; onQuickPaste() },
                         )
                         DropdownMenuItem(
-                            text = { Text("Modifier") },
+                            text = { Text(s.common.edit) },
                             leadingIcon = { Icon(Icons.Outlined.Edit, contentDescription = null) },
                             onClick = { menuExpanded = false; onEdit() },
                         )
                         DropdownMenuItem(
-                            text = { Text("Dupliquer") },
+                            text = { Text(s.common.duplicate) },
                             leadingIcon = { Icon(Icons.Outlined.ContentCopy, contentDescription = null) },
                             onClick = { menuExpanded = false; onDuplicate() },
                         )
                         DropdownMenuItem(
-                            text = { Text(if (p.isArchived) "Désarchiver" else "Archiver") },
+                            text = {
+                                Text(
+                                    if (p.isArchived) CompanionCopy.t(lang, "Désarchiver", "Unarchive", "إلغاء الأرشفة")
+                                    else CompanionCopy.t(lang, "Archiver", "Archive", "أرشفة"),
+                                )
+                            },
                             leadingIcon = { Icon(if (p.isArchived) Icons.Outlined.Unarchive else Icons.Outlined.Archive, contentDescription = null) },
                             onClick = { menuExpanded = false; onToggleArchive() },
                         )
                         DropdownMenuItem(
-                            text = { Text("Supprimer", color = MaterialTheme.colorScheme.error) },
+                            text = { Text(s.common.delete, color = MaterialTheme.colorScheme.error) },
                             leadingIcon = { Icon(Icons.Outlined.DeleteOutline, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
                             onClick = { menuExpanded = false; onDelete() },
                         )
@@ -969,12 +1071,12 @@ private fun ProjectSummaryCard(
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text(
-                        text = "${summary.doneBlocks}/${summary.totalBlocks} fait(s)",
+                        text = "${summary.doneBlocks}/${summary.totalBlocks} ${CompanionCopy.t(lang, "fait(s)", "done", "منجز")}",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Text(
-                        text = DateFormatHelper.formatRelative(p.updatedAt),
+                        text = DateFormatHelper.formatRelative(p.updatedAt, lang),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -994,14 +1096,14 @@ private fun ProjectSummaryCard(
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 val colors = MfthThemeTokens.status
                 StatusPill(
-                    label = "${summary.unsentBlocks} non envoyé(s)",
+                    label = "${summary.unsentBlocks} ${s.home.unsentLabel}",
                     icon = Icons.Outlined.Upcoming,
                     contentColor = colors.neutral.content,
                     containerColor = colors.neutral.container,
                 )
                 if (summary.toVerifyBlocks > 0) {
                     StatusPill(
-                        label = "${summary.toVerifyBlocks} à vérifier",
+                        label = "${summary.toVerifyBlocks} ${s.home.toVerifyLabel}",
                         icon = Icons.AutoMirrored.Outlined.HelpOutline,
                         contentColor = colors.toVerify.content,
                         containerColor = colors.toVerify.container,
@@ -1019,6 +1121,8 @@ fun ProjectFormDialog(
     onDismiss: () -> Unit,
     onSave: (String, String, String, Long, ProjectTemplateEntity?) -> Unit,
 ) {
+    val lang = LocalAppLanguage.current
+    val s = LocalStrings.current
     var name by remember(existing?.id) { mutableStateOf(existing?.name.orEmpty()) }
     var objective by remember(existing?.id) { mutableStateOf(existing?.objective.orEmpty()) }
     var selectedTemplate by remember(existing?.id, templates) { mutableStateOf(templates.firstOrNull()) }
@@ -1027,7 +1131,7 @@ fun ProjectFormDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (existing == null) "Nouveau projet" else "Modifier le projet") },
+        title = { Text(if (existing == null) s.home.createProjectTitle else s.home.renameProject) },
         text = {
             Column(
                 modifier = Modifier
@@ -1038,7 +1142,7 @@ fun ProjectFormDialog(
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
-                    label = { Text("Nom du projet") },
+                    label = { Text(s.home.projectNameHint) },
                     singleLine = true,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1047,12 +1151,12 @@ fun ProjectFormDialog(
                 OutlinedTextField(
                     value = objective,
                     onValueChange = { objective = it },
-                    label = { Text("Objectif (facultatif)") },
+                    label = { Text(s.home.projectDescHint) },
                     maxLines = 2,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 if (existing == null) {
-                    Text("Modèle", style = MaterialTheme.typography.labelLarge)
+                    Text(s.home.chooseTemplateLabel, style = MaterialTheme.typography.labelLarge)
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(templates, key = { it.id }) { tpl ->
                             FilterChip(
@@ -1062,14 +1166,14 @@ fun ProjectFormDialog(
                                     selectedIcon = tpl.iconKey
                                     selectedColor = tpl.colorHex
                                 },
-                                label = { Text(tpl.name) },
+                                label = { Text(tpl.localizedName(lang)) },
                             )
                         }
                     }
                 }
-                Text("Couleur", style = MaterialTheme.typography.labelLarge)
+                Text(CompanionCopy.t(lang, "Couleur", "Color", "اللون"), style = MaterialTheme.typography.labelLarge)
                 ColorDotPicker(selectedHex = selectedColor, onSelect = { selectedColor = it })
-                Text("Icône", style = MaterialTheme.typography.labelLarge)
+                Text(CompanionCopy.t(lang, "Icône", "Icon", "الأيقونة"), style = MaterialTheme.typography.labelLarge)
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     items(ProjectIcons, key = { it.first }) { (key, icon) ->
                         val active = key == selectedIcon
@@ -1095,16 +1199,16 @@ fun ProjectFormDialog(
         confirmButton = {
             Button(
                 onClick = {
-                    val finalName = name.ifBlank { existing?.name ?: selectedTemplate?.name ?: "Nouveau projet" }
+                    val finalName = name.ifBlank { existing?.name ?: selectedTemplate?.name ?: s.home.newProject }
                     onSave(finalName, objective, selectedIcon, selectedColor, selectedTemplate)
                 },
                 modifier = Modifier.testTag("confirm_create_project_button"),
             ) {
-                Text(if (existing == null) "Créer" else "Enregistrer")
+                Text(if (existing == null) s.common.add else s.common.save)
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Annuler") }
+            TextButton(onClick = onDismiss) { Text(s.common.cancel) }
         },
     )
 }
