@@ -113,6 +113,9 @@ fun ProvidersScreen(
 
     var showProviderDialog by remember { mutableStateOf(false) }
     var editingProvider by remember { mutableStateOf<AiProviderEntity?>(null) }
+    var initialPresetName by remember { mutableStateOf<String?>(null) }
+    var initialPresetUrl by remember { mutableStateOf<String?>(null) }
+    var initialPresetType by remember { mutableStateOf(ProviderType.OPENAI_COMPATIBLE) }
     var providerToDelete by remember { mutableStateOf<AiProviderEntity?>(null) }
     var modelToDelete by remember { mutableStateOf<AiModelEntity?>(null) }
     var manualModelFor by remember { mutableStateOf<AiProviderEntity?>(null) }
@@ -144,7 +147,13 @@ fun ProvidersScreen(
                 title = { Text(s.providers.title) },
                 actions = {
                     IconButton(
-                        onClick = { editingProvider = null; showProviderDialog = true },
+                        onClick = {
+                            editingProvider = null
+                            initialPresetName = null
+                            initialPresetUrl = null
+                            initialPresetType = ProviderType.OPENAI_COMPATIBLE
+                            showProviderDialog = true
+                        },
                         modifier = Modifier.testTag("add_provider_button"),
                     ) {
                         Icon(Icons.Outlined.Add, contentDescription = s.providers.addProviderBtn)
@@ -186,6 +195,86 @@ fun ProvidersScreen(
                                 "مفاتيح API الخاصة بك مشفرة عبر Android Keystore (AES-GCM)، ومخفية على الشاشة ومستثناة من أي تصدير أو نسخ احتياطي.",
                             ),
                             style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
+            }
+
+            // Ajout rapide : API Gemini & API personnalisée avec découverte auto des modèles
+            item {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.32f)),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = CompanionCopy.t(
+                                lang,
+                                "Connexion API rapide (découverte auto des modèles)",
+                                "Quick API setup (auto model discovery)",
+                                "إعداد سريع لـ API (اكتشاف تلقائي للنماذج)",
+                            ),
+                            style = MaterialTheme.typography.titleSmall,
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Button(
+                                onClick = {
+                                    editingProvider = null
+                                    initialPresetName = "Gemini (OpenAI)"
+                                    initialPresetUrl = "https://generativelanguage.googleapis.com/v1beta/openai"
+                                    initialPresetType = ProviderType.OPENAI_COMPATIBLE
+                                    showProviderDialog = true
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("quick_add_gemini_button"),
+                            ) {
+                                Icon(Icons.Outlined.CloudDownload, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    CompanionCopy.t(lang, "API Gemini", "Gemini API", "Gemini API"),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            FilledTonalButton(
+                                onClick = {
+                                    editingProvider = null
+                                    initialPresetName = ""
+                                    initialPresetUrl = ""
+                                    initialPresetType = ProviderType.OPENAI_COMPATIBLE
+                                    showProviderDialog = true
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("quick_add_custom_api_button"),
+                            ) {
+                                Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    CompanionCopy.t(lang, "API perso", "Custom API", "API مخصص"),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                        Text(
+                            text = CompanionCopy.t(
+                                lang,
+                                "Saisis simplement ton URL (ex: Gemini, OpenRouter, Ollama, LM Studio…) et ta clé : la liste des modèles est récupérée automatiquement.",
+                                "Just enter your URL (Gemini, OpenRouter, Ollama, LM Studio…) and key: available models are discovered automatically.",
+                                "أدخل الرابط (Gemini أو OpenRouter أو Ollama أو خادمك) والمفتاح فقط وسيتم جلب قائمة النماذج تلقائياً.",
+                            ),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 }
@@ -749,11 +838,14 @@ fun ProvidersScreen(
     if (showProviderDialog) {
         ProviderEditDialog(
             existing = editingProvider,
+            initialName = initialPresetName,
+            initialBaseUrl = initialPresetUrl,
+            initialType = initialPresetType,
             validateHeaders = viewModel::validateHeadersJson,
             onDismiss = { showProviderDialog = false },
-            onSave = { name, type, url, key, headers ->
+            onSave = { name, type, url, key, headers, autoDiscover ->
                 showProviderDialog = false
-                viewModel.saveProvider(editingProvider?.id, name, type, url, key, headers)
+                viewModel.saveProvider(editingProvider?.id, name, type, url, key, headers, autoDiscover = autoDiscover)
             },
         )
     }
@@ -1348,18 +1440,28 @@ fun ProvidersScreen(
 @Composable
 private fun ProviderEditDialog(
     existing: AiProviderEntity?,
+    initialName: String? = null,
+    initialBaseUrl: String? = null,
+    initialType: ProviderType = ProviderType.OPENAI_COMPATIBLE,
     validateHeaders: (String) -> Boolean,
     onDismiss: () -> Unit,
-    onSave: (String, ProviderType, String, String?, String) -> Unit,
+    onSave: (String, ProviderType, String, String?, String, Boolean) -> Unit,
 ) {
     val lang = LocalAppLanguage.current
     val s = LocalStrings.current
-    var name by remember(existing?.id) { mutableStateOf(existing?.name.orEmpty()) }
-    var type by remember(existing?.id) { mutableStateOf(existing?.type ?: ProviderType.OPENAI_COMPATIBLE) }
-    var baseUrl by remember(existing?.id) { mutableStateOf(existing?.baseUrl ?: "https://api.openai.com/v1") }
+    var name by remember(existing?.id, initialName) { mutableStateOf(existing?.name ?: initialName.orEmpty()) }
+    var type by remember(existing?.id, initialType) { mutableStateOf(existing?.type ?: initialType) }
+    var baseUrl by remember(existing?.id, initialBaseUrl) {
+        mutableStateOf(
+            existing?.baseUrl
+                ?: initialBaseUrl?.takeIf { it.isNotBlank() }
+                ?: if (initialBaseUrl == "") "" else "https://api.openai.com/v1"
+        )
+    }
     var apiKey by remember(existing?.id) { mutableStateOf("") } // vide = conserver la clé existante si modification
     var showApiKey by remember(existing?.id) { mutableStateOf(false) }
     var headersJson by remember(existing?.id) { mutableStateOf(existing?.customHeadersJson ?: "{}") }
+    var autoDiscover by remember(existing?.id) { mutableStateOf(existing == null) }
     val normalizedUrl = remember(baseUrl) { UrlUtils.normalizeWithScheme(baseUrl) }
     val isCleartext = UrlUtils.isCleartextHttp(normalizedUrl)
     val headersValid = remember(headersJson) { validateHeaders(headersJson) }
@@ -1469,16 +1571,45 @@ private fun ProviderEditDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { autoDiscover = !autoDiscover },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Checkbox(
+                        checked = autoDiscover,
+                        onCheckedChange = { autoDiscover = it },
+                    )
+                    Text(
+                        text = CompanionCopy.t(
+                            lang,
+                            "Découvrir automatiquement les modèles après enregistrement",
+                            "Auto-discover models after saving",
+                            "اكتشاف النماذج تلقائياً بعد الحفظ",
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
             }
         },
         confirmButton = {
             Button(
                 onClick = {
                     val keyToPass = if (existing != null && apiKey.isBlank()) null else apiKey
-                    onSave(name, type, normalizedUrl, keyToPass, headersJson)
+                    onSave(name, type, normalizedUrl, keyToPass, headersJson, autoDiscover)
                 },
                 enabled = name.isNotBlank() && urlValid && headersValid,
-            ) { Text(s.common.save) }
+                modifier = Modifier.testTag("provider_save_discover_button"),
+            ) {
+                Text(
+                    if (autoDiscover) {
+                        CompanionCopy.t(lang, "Enregistrer & découvrir", "Save & discover", "حفظ واكتشاف")
+                    } else {
+                        s.common.save
+                    }
+                )
+            }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(s.common.cancel) } },
     )

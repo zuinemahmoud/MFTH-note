@@ -40,8 +40,12 @@ import com.example.data.model.ClipboardEntryEntity
 import com.example.data.model.FinalPromptDestination
 import com.example.data.model.FinalPromptLength
 import com.example.data.model.HomeQuickAction
+import com.example.companion.CompanionCopy
 import com.example.data.model.ProgressStatus
+import com.example.data.model.ProjectEntity
+import com.example.data.model.ProjectSummary
 import com.example.data.model.ProjectTemplateEntity
+import com.example.data.prefs.UserPrefs
 import com.example.data.model.PromptPreset
 import com.example.data.model.PromptPresetCategory
 import com.example.data.model.ProviderType
@@ -1073,5 +1077,131 @@ class MfthCoreLogicTest {
             com.example.data.model.SmallModelPresets.ALL.size,
             com.example.data.model.SmallModelPresets.ALL.map { it.modelId.lowercase() }.toSet().size,
         )
+    }
+
+    @Test
+    fun `Dove companion default identity dynamic context and non-repeating variants work in FR EN and AR`() {
+        val prefs = UserPrefs()
+        assertEquals("Dove", prefs.companionName)
+        assertEquals("Dove", SettingsBackup().companionName)
+
+        val project = ProjectEntity(
+            id = "p_dove",
+            name = "Launch Video",
+            objective = "Ship teaser",
+        )
+        val summaries = listOf(
+            ProjectSummary(
+                project = project,
+                totalBlocks = 6,
+                doneBlocks = 2,
+                unsentBlocks = 3,
+                toVerifyBlocks = 1,
+                sectionCount = 2,
+            )
+        )
+
+        listOf(AppLanguage.FR, AppLanguage.EN, AppLanguage.AR).forEach { lang ->
+            val p = prefs.copy(appLanguage = lang)
+            val boot = CompanionCopy.bootThought(lang, p.companionName)
+            assertTrue("boot missing Dove for $lang", boot.text.contains("Dove"))
+
+            val greeting = CompanionCopy.greeting(p, summaries, true, "Focus Lo-Fi")
+            assertTrue("greeting missing Dove for $lang", greeting.contains("Dove"))
+            assertTrue("greeting missing project name for $lang", greeting.contains("Launch Video"))
+            assertTrue("greeting missing track for $lang", greeting.contains("Focus Lo-Fi"))
+
+            val sysPrompt = CompanionCopy.systemPromptForChat(p, summaries, true, "Focus Lo-Fi", 82)
+            assertTrue("chat prompt missing Dove for $lang", sysPrompt.contains("Dove"))
+            assertTrue("chat prompt missing project for $lang", sysPrompt.contains("Launch Video"))
+
+            val autoPrompt = CompanionCopy.autonomousThoughtSystemPrompt(
+                curPrefs = p,
+                projects = summaries,
+                playing = false,
+                trackTitle = null,
+                batteryPct = 55,
+                isCharging = true,
+                sessionMinutes = 40,
+                lastClipHint = "github.com",
+            )
+            assertTrue("auto prompt missing Dove for $lang", autoPrompt.contains("Dove"))
+            assertTrue("auto prompt missing clipboard hint for $lang", autoPrompt.contains("github.com"))
+
+            val clip = CompanionCopy.clipboardReaction(
+                lang = lang,
+                hasUrl = true,
+                isCode = false,
+                isDup = false,
+                cat = ClipboardCategory.LINK,
+                preview = "https://www.example.org/docs",
+            )
+            assertTrue("clip reaction missing domain for $lang", clip.contains("example.org"))
+
+            val milestone = CompanionCopy.projectReaction(
+                lang = lang,
+                name = "Dove",
+                projectName = "Launch Video",
+                completedDelta = 2,
+                createdProject = false,
+                addedBlocksDelta = 0,
+                clearedVerify = false,
+            )
+            assertTrue("milestone missing project for $lang", milestone.contains("Launch Video"))
+        }
+
+        CompanionCopy.resetRotationForTests()
+        val choices = listOf("alpha", "beta", "gamma")
+        val first = CompanionCopy.pickVariant("k_test", choices)
+        val second = CompanionCopy.pickVariant("k_test", choices)
+        val third = CompanionCopy.pickVariant("k_test", choices)
+        assertTrue(first != second)
+        assertTrue(second != third)
+    }
+
+    @Test
+    fun `native TTS and STT defaults are enabled out of the box`() {
+        val prefs = UserPrefs()
+        assertTrue(prefs.ttsEnabled)
+        assertTrue(prefs.ttsAutoReadReplies)
+        assertTrue(prefs.ttsStripMarkdown)
+        assertTrue(prefs.sttAppendMode)
+
+        val backup = SettingsBackup()
+        assertTrue(backup.ttsEnabled)
+        assertTrue(backup.ttsAutoReadReplies)
+    }
+
+    @Test
+    fun `CompanionCommandParser parses dictation and scan downloads in FR EN AR`() {
+        assertEquals(CompanionIntent.StartDictation, CompanionCommandParser.parse("dicter"))
+        assertEquals(CompanionIntent.StartDictation, CompanionCommandParser.parse("mode dictée"))
+        assertEquals(CompanionIntent.StartDictation, CompanionCommandParser.parse("start dictating"))
+        assertEquals(CompanionIntent.StartDictation, CompanionCommandParser.parse("ابدأ الإملاء"))
+
+        assertEquals(CompanionIntent.StopDictation, CompanionCommandParser.parse("arrête dicter"))
+        assertEquals(CompanionIntent.StopDictation, CompanionCommandParser.parse("arrête de dicter maintenant"))
+        assertEquals(CompanionIntent.StopDictation, CompanionCommandParser.parse("stop dictating"))
+        assertEquals(CompanionIntent.StopDictation, CompanionCommandParser.parse("توقف عن الإملاء"))
+
+        assertEquals(CompanionIntent.ScanDownloads, CompanionCommandParser.parse("scanne mon dossier download"))
+        assertEquals(CompanionIntent.ScanDownloads, CompanionCommandParser.parse("scanner téléchargements"))
+        assertEquals(CompanionIntent.ScanDownloads, CompanionCommandParser.parse("scan my downloads"))
+        assertEquals(CompanionIntent.ScanDownloads, CompanionCommandParser.parse("افحص التنزيلات"))
+    }
+
+    @Test
+    fun `DictationState and MusicPlayerController audio filter behave correctly`() {
+        val rec = com.example.companion.DictationState.Recording(
+            segments = listOf("Bonjour Dove", "Rappelle-moi demain matin"),
+        )
+        assertEquals("Bonjour Dove\nRappelle-moi demain matin", rec.fullText)
+        assertEquals(5, rec.wordCount)
+
+        assertTrue(com.example.companion.MusicPlayerController.isSupportedAudioFile("song.mp3", null))
+        assertTrue(com.example.companion.MusicPlayerController.isSupportedAudioFile("clip.FLAC", "application/octet-stream"))
+        assertTrue(com.example.companion.MusicPlayerController.isSupportedAudioFile("unknown", "audio/mpeg"))
+        assertTrue(!com.example.companion.MusicPlayerController.isSupportedAudioFile("notes.pdf", "application/pdf"))
+        assertTrue(!com.example.companion.MusicPlayerController.isSupportedAudioFile("photo.jpg", "image/jpeg"))
     }
 }

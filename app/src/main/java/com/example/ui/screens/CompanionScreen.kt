@@ -29,6 +29,7 @@ import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.StopCircle
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
@@ -60,6 +61,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.MfthApplication
+import com.example.companion.CompanionActionKind
 import com.example.companion.CompanionCommandNavigation
 import com.example.companion.CompanionCopy
 import com.example.data.i18n.LocalAppLanguage
@@ -294,7 +296,7 @@ fun CompanionScreen(
                                         batterySaverMode = prefs.batterySaverMode,
                                         size = 58.dp,
                                     )
-                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                         Text(
                                             text = currentThought.categoryLabel,
                                             style = MaterialTheme.typography.labelSmall,
@@ -304,6 +306,16 @@ fun CompanionScreen(
                                             text = currentThought.text,
                                             style = MaterialTheme.typography.bodyMedium,
                                         )
+                                        val actLabel = currentThought.actionLabel
+                                        if (!actLabel.isNullOrBlank() && currentThought.actionKind != CompanionActionKind.NONE) {
+                                            FilledTonalButton(
+                                                onClick = { container.companionEngine.executeQuickAction(currentThought.actionKind) },
+                                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                                modifier = Modifier.testTag("companion_thought_action_button"),
+                                            ) {
+                                                Text(actLabel, style = MaterialTheme.typography.labelMedium)
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -314,9 +326,13 @@ fun CompanionScreen(
                                 when (lang.resolve()) {
                                     AppLanguage.EN -> listOf(
                                         "Surprise me" to "Surprise me",
+                                        "Who are you?" to "Who are you?",
                                         "Play Lo-Fi" to "Play focus lo-fi",
                                         "Soft rain" to "Play soft rain",
                                         "Pause music" to "Pause music",
+                                        "Clean clip" to "Clean clipboard",
+                                        "Templates" to "Open templates",
+                                        "Local AI" to "Connect local AI",
                                         "Read notifs" to "Read notifications",
                                         "Summarize" to "Summarize my projects",
                                         "Diagnostic" to "Run diagnostic",
@@ -324,9 +340,13 @@ fun CompanionScreen(
                                     )
                                     AppLanguage.AR -> listOf(
                                         "فاجئني" to "فاجئني",
+                                        "من أنت؟" to "من أنت؟",
                                         "شغّل لو فاي" to "شغّل موسيقى لو فاي",
                                         "مطر هادئ" to "شغّل مطر هادئ",
                                         "أوقف الموسيقى" to "أوقف الموسيقى",
+                                        "نظّف الحافظة" to "نظف الحافظة",
+                                        "القوالب" to "افتح القوالب",
+                                        "ذكاء محلي" to "الذكاء المحلي",
                                         "اقرأ الإشعارات" to "اقرأ الإشعارات",
                                         "لخّص مشاريعي" to "لخص مشاريعي",
                                         "تشخيص" to "شغل التشخيص",
@@ -334,9 +354,13 @@ fun CompanionScreen(
                                     )
                                     else -> listOf(
                                         "Surprends-moi" to "Surprends-moi",
+                                        "Qui es-tu ?" to "Qui es-tu ?",
                                         "Joue Lo-Fi" to "Joue focus lo-fi",
                                         "Pluie douce" to "Mets pluie douce",
                                         "Pause musique" to "Pause musique",
+                                        "Nettoie clip" to "Nettoie le presse-papiers",
+                                        "Modèles" to "Ouvre les modèles",
+                                        "IA locale" to "Connecte serveur local",
                                         "Lis les notifs" to "Lis les notifications",
                                         "Résume projets" to "Résume mes projets",
                                         "Auto-diagnostic" to "Lance un diagnostic",
@@ -435,6 +459,8 @@ fun CompanionScreen(
                             "clipboard" -> onNavigateModule(CompanionCommandNavigation.Clipboard)
                             "providers" -> onNavigateModule(CompanionCommandNavigation.Providers)
                             "templates" -> onNavigateModule(CompanionCommandNavigation.Templates)
+                            "ai_actions" -> onNavigateModule(CompanionCommandNavigation.AiActions)
+                            "trash" -> onNavigateModule(CompanionCommandNavigation.Trash)
                             "wiki" -> onNavigateModule(CompanionCommandNavigation.Wiki)
                             "about" -> onNavigateModule(CompanionCommandNavigation.About)
                             "settings" -> onNavigateModule(CompanionCommandNavigation.Settings)

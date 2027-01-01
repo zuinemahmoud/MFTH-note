@@ -34,6 +34,7 @@ sealed interface CompanionIntent {
                 CompanionCommandNavigation.About -> "About & diagnostic"
                 CompanionCommandNavigation.AiActions -> "AI Actions & Presets"
                 CompanionCommandNavigation.Companion -> "Companion"
+                CompanionCommandNavigation.ScanDownloads -> "Scan Download folder"
             }
             AppLanguage.AR -> when (route) {
                 CompanionCommandNavigation.Home -> "الرئيسية والمشاريع"
@@ -46,12 +47,16 @@ sealed interface CompanionIntent {
                 CompanionCommandNavigation.About -> "حول والتشخيص"
                 CompanionCommandNavigation.AiActions -> "إجراءات وقوالب الذكاء"
                 CompanionCommandNavigation.Companion -> "الرفيق"
+                CompanionCommandNavigation.ScanDownloads -> "فحص مجلد التنزيلات"
             }
             else -> labelFr
         }
     }
     data class SetTheme(val mode: ThemeMode? = null, val palette: ThemePalette? = null) : CompanionIntent
     data class CreateNoteBlock(val content: String) : CompanionIntent
+    data object StartDictation : CompanionIntent
+    data object StopDictation : CompanionIntent
+    data object ScanDownloads : CompanionIntent
     data object ReadNotifications : CompanionIntent
     data object ReadClipboard : CompanionIntent
     data object CleanClipboard : CompanionIntent
@@ -111,6 +116,39 @@ object CompanionCommandParser {
             norm.contains("فاجيني") || norm.contains("افعل شيا")
         ) {
             return CompanionIntent.SurpriseMe
+        }
+
+        // 2b. Stop dictation (check BEFORE StartDictation so "arrete dicter" never triggers StartDictation)
+        if (isStopDictationPhrase(norm)) {
+            return CompanionIntent.StopDictation
+        }
+
+        // 2c. Start continuous dictation mode (FR / EN / AR)
+        if (norm in setOf(
+                "dicter", "dicte", "mode dictee", "demarre la dictee", "commence la dictee",
+                "commence a dicter", "enregistre ce que je dis", "lance la dictee",
+                "dictate", "start dictation", "start dictating", "dictation mode",
+                "املاء", "ابدا الاملاء", "وضع الاملاء", "سجل ما اقول",
+            ) || norm.startsWith("commence a dicter") || norm.startsWith("demarre la dictee") ||
+            norm.startsWith("start dictat")
+        ) {
+            return CompanionIntent.StartDictation
+        }
+
+        // 2d. Scan Download / music folder via zero-permission SAF picker (FR / EN / AR)
+        if (norm.contains("scan download") || norm.contains("scanner download") ||
+            norm.contains("scanne download") || norm.contains("scanne le dossier") ||
+            norm.contains("scanner le dossier") || norm.contains("scanne mon dossier") ||
+            norm.contains("scanner mon dossier") || norm.contains("scanner telechargement") ||
+            norm.contains("scanne telechargement") || norm.contains("scanne ma musique") ||
+            norm.contains("scanner ma musique") || norm.contains("scan downloads") ||
+            norm.contains("scan my downloads") || norm.contains("scan music folder") ||
+            norm.contains("scan my music") || norm.contains("scanne") && norm.contains("download") ||
+            norm.contains("scanner") && norm.contains("download") ||
+            norm.contains("افحص التنزيلات") || norm.contains("مسح مجلد التنزيلات") ||
+            norm.contains("فحص مجلد التنزيلات") || norm.contains("افحص مجلد الموسيقي")
+        ) {
+            return CompanionIntent.ScanDownloads
         }
 
         // 3. Voice notifications (FR / EN / AR)
@@ -343,5 +381,26 @@ object CompanionCommandParser {
         }
 
         return CompanionIntent.Chat(raw)
+    }
+
+    fun isStopDictationPhrase(rawOrNorm: String): Boolean {
+        val norm = normalize(rawOrNorm)
+        return norm.contains("arrete dicter") ||
+            norm.contains("arrete de dicter") ||
+            norm.contains("arrete la dictee") ||
+            norm.contains("arreter dicter") ||
+            norm.contains("arreter la dictee") ||
+            norm.contains("stop dicter") ||
+            norm.contains("stop dictee") ||
+            norm.contains("stop dictating") ||
+            norm.contains("stop dictation") ||
+            norm.contains("end dictation") ||
+            norm.contains("finish dictation") ||
+            norm.contains("termine la dictee") ||
+            norm.contains("fin de dictee") ||
+            norm.contains("توقف عن الاملاء") ||
+            norm.contains("انهي الاملاء") ||
+            norm.contains("ايقاف الاملاء") ||
+            norm.contains("اوقف الاملاء")
     }
 }

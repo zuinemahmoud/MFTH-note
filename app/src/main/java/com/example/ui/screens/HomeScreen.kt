@@ -487,6 +487,7 @@ fun HomeScreen(
                             CompanionCommandNavigation.Trash -> onOpenTrash()
                             CompanionCommandNavigation.About -> onOpenAbout()
                             CompanionCommandNavigation.AiActions -> onOpenAiActions()
+                            CompanionCommandNavigation.ScanDownloads -> Unit
                             CompanionCommandNavigation.Home -> Unit
                         }
                     }

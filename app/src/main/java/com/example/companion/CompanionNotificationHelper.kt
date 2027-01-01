@@ -41,6 +41,7 @@ class CompanionNotificationHelper(context: Context) {
         const val CHANNEL_ID = "mfth_companion_channel"
         private const val MAX_RECORDS = 30
         private var nextNotifId = 5100
+        private const val VOICE_SHORTCUT_NOTIF_ID = 5099
     }
 
     fun hasNotificationPermission(): Boolean {
@@ -109,6 +110,50 @@ class CompanionNotificationHelper(context: Context) {
             NotificationManagerCompat.from(appContext).notify(id, notif)
         }
         return record
+    }
+
+    /**
+     * Affiche un raccourci de notification léger permettant de parler à Dove depuis
+     * l'arrière-plan en un geste, sans permission SYSTEM_ALERT_WINDOW ni service de premier plan.
+     */
+    fun postQuickVoiceShortcutNotification(
+        companionName: String,
+        lang: AppLanguage = AppLanguage.FR,
+    ): Boolean {
+        if (!hasNotificationPermission()) return false
+        ensureChannel()
+        val voiceIntent = Intent(appContext, MainActivity::class.java).apply {
+            action = MainActivity.ACTION_START_DOVE_VOICE
+            putExtra(MainActivity.EXTRA_START_DOVE_VOICE, true)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        }
+        val piFlags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        val pendingIntent = PendingIntent.getActivity(appContext, 882, voiceIntent, piFlags)
+        val resolved = lang.resolve()
+        val title = when (resolved) {
+            AppLanguage.EN -> "Talk to $companionName"
+            AppLanguage.AR -> "تحدّث مع $companionName"
+            else -> "Parler à $companionName"
+        }
+        val body = when (resolved) {
+            AppLanguage.EN -> "Tap to listen immediately and get a popup + voice reply."
+            AppLanguage.AR -> "اضغط للاستماع فوراً والرد في نافذة منبثقة وبالصوت."
+            else -> "Appuie pour dicter une commande et recevoir la réponse en pop-up et en voix."
+        }
+        val notif = NotificationCompat.Builder(appContext, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setContentIntent(pendingIntent)
+            .setOngoing(false)
+            .setAutoCancel(false)
+            .setOnlyAlertOnce(true)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .build()
+        return runCatching {
+            NotificationManagerCompat.from(appContext).notify(VOICE_SHORTCUT_NOTIF_ID, notif)
+            true
+        }.getOrDefault(false)
     }
 
     fun buildUnreadSummarySpeech(

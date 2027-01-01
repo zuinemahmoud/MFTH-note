@@ -36,6 +36,7 @@ import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.Face
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Tune
@@ -85,6 +86,7 @@ fun FloatingQuickMenu(
     onOpenTemplates: () -> Unit = {},
     onOpenAiActions: () -> Unit = {},
     onOpenAbout: () -> Unit = {},
+    onVoiceListen: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val s = LocalStrings.current
@@ -109,6 +111,40 @@ fun FloatingQuickMenu(
         var offsetY by remember { mutableFloatStateOf(-1f) }
         val resolvedX = (if (offsetX < 0f) maxX else offsetX).coerceIn(marginPx, maxX)
         val resolvedY = (if (offsetY < 0f) (maxY * 0.72f) else offsetY).coerceIn(marginPx, maxY)
+
+        val micOffsetPx = with(density) { (clampedSizeDp + 10).dp.toPx() }
+        val micY = (if (resolvedY - micOffsetPx >= marginPx) resolvedY - micOffsetPx else (resolvedY + micOffsetPx)).coerceIn(marginPx, maxY)
+
+        // Bouton vocal flottant Dove — 1 appui ouvre le pop-up et écoute directement
+        Surface(
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.primary.copy(alpha = clampedOpacity.coerceAtLeast(0.88f)),
+            shadowElevation = 8.dp,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.28f)),
+            modifier = Modifier
+                .offset { IntOffset(resolvedX.roundToInt(), micY.roundToInt()) }
+                .minimumInteractiveComponentSize()
+                .size(clampedSizeDp.dp)
+                .clickable {
+                    expanded = false
+                    onVoiceListen()
+                }
+                .testTag("floating_dove_voice_button"),
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = Icons.Outlined.Mic,
+                    contentDescription = CompanionCopy.t(
+                        lang,
+                        "Parler à Dove",
+                        "Talk to Dove",
+                        "تحدث مع Dove",
+                    ),
+                    tint = MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier.size((clampedSizeDp * 0.46f).dp),
+                )
+            }
+        }
 
         Box(
             modifier = Modifier

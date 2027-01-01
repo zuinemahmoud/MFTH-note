@@ -24,6 +24,7 @@ import com.example.util.DiagnosticRunner
 import com.example.util.ErrorSeverity
 import com.example.util.NativeTtsController
 import com.example.util.NetworkMonitor
+import com.example.util.TokenEstimator
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -69,7 +70,7 @@ class CompanionEngine(
     private val _mood = MutableStateFlow(CompanionMood.HAPPY)
     val mood: StateFlow<CompanionMood> = _mood.asStateFlow()
 
-    private val _currentThought = MutableStateFlow(CompanionCopy.bootThought(AppLanguage.SYSTEM))
+    private val _currentThought = MutableStateFlow(CompanionCopy.bootThought(AppLanguage.SYSTEM, "Dove"))
     val currentThought: StateFlow<CompanionThought> = _currentThought.asStateFlow()
 
     private val _chatMessages = MutableStateFlow<List<CompanionChatMessage>>(emptyList())
@@ -87,10 +88,22 @@ class CompanionEngine(
     private val _statusToast = MutableSharedFlow<String>(extraBufferCapacity = 6)
     val statusToast: SharedFlow<String> = _statusToast.asSharedFlow()
 
+    private val _dictationState = MutableStateFlow<DictationState>(DictationState.Idle)
+    val dictationState: StateFlow<DictationState> = _dictationState.asStateFlow()
+
+    private val _lastVoiceReply = MutableStateFlow("")
+    val lastVoiceReply: StateFlow<String> = _lastVoiceReply.asStateFlow()
+
+    private val _lastVoiceActionLabel = MutableStateFlow<String?>(null)
+    val lastVoiceActionLabel: StateFlow<String?> = _lastVoiceActionLabel.asStateFlow()
+
+    private val sessionStartMs: Long = System.currentTimeMillis()
     @Volatile
     private var lastAutoSpeechMs: Long = 0L
     @Volatile
     private var lastSystemNotifMs: Long = 0L
+    @Volatile
+    private var lastProjectReactionMs: Long = 0L
     @Volatile
     private var heartbeatStep: Int = 0
     @Volatile
@@ -101,6 +114,10 @@ class CompanionEngine(
     private var lastPrivateLmConnected: Boolean = false
     @Volatile
     private var lastLowBatteryWarned: Boolean = false
+    @Volatile
+    private var lastChargingState: Boolean? = null
+    @Volatile
+    private var prevProjectsSnapshot: Map<String, ProjectSummary>? = null
 
     private var heartbeatJob: Job? = null
 
@@ -116,7 +133,7 @@ class CompanionEngine(
             prefs.prefsFlow.collect { p ->
                 val resolved = p.appLanguage.resolve()
                 if (lastLang != null && lastLang != resolved && _currentThought.value.id == "boot") {
-                    _currentThought.value = CompanionCopy.bootThought(resolved)
+                    _currentThought.value = CompanionCopy.bootThought(resolved, p.companionName)
                 }
                 lastLang = resolved
             }
@@ -147,6 +164,7 @@ class CompanionEngine(
                     isCode = cat.name == "CODE",
                     isDup = event.isDuplicate,
                     cat = cat,
+                    preview = event.entry.content,
                 )
                 emitThought(
                     text = reaction,
@@ -300,6 +318,84 @@ class CompanionEngine(
                 }
             }
         }
+
+        // 6. Réaction autonome vivante aux progrès des projets (création, blocs terminés, zéro « À vérifier »)
+        scope.launch {
+            plannerRepository.projectSummaries.collect { summaries ->
+                val currentMap = summaries.filter { !it.project.isArchived }.associateBy { it.project.id }
+                val prevMap = prevProjectsSnapshot
+                prevProjectsSnapshot = currentMap
+                if (prevMap == null) return@collect
+
+                val curPrefs = prefs.prefsFlow.first()
+                if (!curPrefs.companionEnabled || !curPrefs.companionProactiveEnabled) return@collect
+                val now = System.currentTimeMillis()
+                if (now - lastProjectReactionMs < 8_000L) return@collect
+
+                val lang = curPrefs.appLanguage.resolve()
+                val name = curPrefs.companionName.ifBlank { "Dove" }
+
+                val created = currentMap.values.firstOrNull { it.project.id !in prevMap.keys }
+                val clearedVerify = currentMap.values.firstOrNull { s ->
+                    val p = prevMap[s.project.id]
+                    p != null && p.toVerifyBlocks > 0 && s.toVerifyBlocks == 0
+                }
+                val completedPair = currentMap.values.firstNotNullOfOrNull { s ->
+                    val p = prevMap[s.project.id] ?: return@firstNotNullOfOrNull null
+                    val delta = s.doneBlocks - p.doneBlocks
+                    if (delta > 0) s to delta else null
+                }
+                val addedPair = currentMap.values.firstNotNullOfOrNull { s ->
+                    val p = prevMap[s.project.id] ?: return@firstNotNullOfOrNull null
+                    val delta = s.totalBlocks - p.totalBlocks
+                    if (delta > 0) s to delta else null
+                }
+
+                val reactionText: String
+                val reactionMood: CompanionMood
+                val actionKind: CompanionActionKind
+                val actionLabel: String
+                when {
+                    created != null -> {
+                        reactionText = CompanionCopy.projectReaction(lang, name, created.project.name, 0, true, 0, false)
+                        reactionMood = CompanionMood.EXCITED
+                        actionKind = CompanionActionKind.OPEN_TEMPLATES
+                        actionLabel = CompanionCopy.t(lang, "Modèles", "Templates", "القوالب")
+                    }
+                    clearedVerify != null -> {
+                        reactionText = CompanionCopy.projectReaction(lang, name, clearedVerify.project.name, 0, false, 0, true)
+                        reactionMood = CompanionMood.EXCITED
+                        actionKind = CompanionActionKind.OPEN_PROJECTS
+                        actionLabel = CompanionCopy.t(lang, "Projets", "Projects", "المشاريع")
+                    }
+                    completedPair != null -> {
+                        reactionText = CompanionCopy.projectReaction(lang, name, completedPair.first.project.name, completedPair.second, false, 0, false)
+                        reactionMood = CompanionMood.HAPPY
+                        actionKind = CompanionActionKind.OPEN_PROJECTS
+                        actionLabel = CompanionCopy.t(lang, "Voir projets", "View projects", "عرض المشاريع")
+                    }
+                    addedPair != null -> {
+                        reactionText = CompanionCopy.projectReaction(lang, name, addedPair.first.project.name, 0, false, addedPair.second, false)
+                        reactionMood = CompanionMood.CURIOUS
+                        actionKind = CompanionActionKind.OPEN_AI_ACTIONS
+                        actionLabel = CompanionCopy.t(lang, "Actions IA", "AI Actions", "إجراءات الذكاء")
+                    }
+                    else -> return@collect
+                }
+                if (reactionText.isBlank()) return@collect
+                lastProjectReactionMs = now
+                emitThought(
+                    text = reactionText,
+                    mood = reactionMood,
+                    category = CompanionCopy.t(lang, "Projets", "Projects", "المشاريع"),
+                    actionLabel = actionLabel,
+                    actionKind = actionKind,
+                    speakIfAuto = curPrefs.companionAutoSpeakEnabled,
+                    prefs = curPrefs,
+                )
+                logActivity(CompanionCopy.t(lang, "Réaction projet", "Project reaction", "تفاعل مشروع"), reactionText, "Projects")
+            }
+        }
     }
 
     private fun startAutonomousHeartbeat() {
@@ -333,7 +429,8 @@ class CompanionEngine(
     private suspend fun runGreetingAndBootGreeting(curPrefs: UserPrefs) {
         val lang = curPrefs.appLanguage.resolve()
         val projects = runCatching { plannerRepository.projectSummaries.first() }.getOrDefault(emptyList())
-        val greeting = CompanionCopy.greeting(curPrefs, projects)
+        val musicSt = musicPlayer.state.value
+        val greeting = CompanionCopy.greeting(curPrefs, projects, musicSt.isPlaying, musicSt.currentTrack?.title)
         _chatMessages.value = listOf(
             CompanionChatMessage(
                 id = UUID.randomUUID().toString(),
@@ -366,18 +463,34 @@ class CompanionEngine(
         val toVerify = summaries.sumOf { it.toVerifyBlocks }
         val unsent = summaries.sumOf { it.unsentBlocks }
         val trashCount = runCatching { plannerRepository.trashCount.first() }.getOrDefault(0)
-        val batteryPct = readBatteryPercent()
+        val (batteryPct, isCharging) = readBatteryStatus()
         val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
         val musicPlaying = musicPlayer.state.value.isPlaying
+        val sessionMinutes = ((System.currentTimeMillis() - sessionStartMs) / 60_000L).coerceAtLeast(0L)
 
-        if (batteryPct in 1..18 && !lastLowBatteryWarned && curPrefs.companionNotifySystem) {
+        // Réaction au branchement du chargeur
+        val prevCharging = lastChargingState
+        lastChargingState = isCharging
+        if (prevCharging != null && !prevCharging && isCharging && curPrefs.companionNotifySystem) {
+            val chgMsg = CompanionCopy.batteryReaction(lang, curPrefs.companionName, batteryPct, charging = true)
+            if (chgMsg.isNotBlank()) {
+                emitThought(
+                    text = chgMsg,
+                    mood = CompanionMood.HAPPY,
+                    category = CompanionCopy.t(lang, "Batterie", "Battery", "البطارية"),
+                    actionLabel = CompanionCopy.t(lang, "Modèles IA", "AI Models", "نماذج الذكاء"),
+                    actionKind = CompanionActionKind.OPEN_PROVIDERS,
+                    speakIfAuto = curPrefs.companionAutoSpeakEnabled && curPrefs.companionSpeakNotifications,
+                    prefs = curPrefs,
+                )
+                logActivity(CompanionCopy.t(lang, "Charge détectée", "Charging", "شحن البطارية"), chgMsg, "System")
+                return
+            }
+        }
+
+        if (batteryPct in 1..18 && !isCharging && !lastLowBatteryWarned && curPrefs.companionNotifySystem) {
             lastLowBatteryWarned = true
-            val msg = CompanionCopy.t(
-                lang,
-                "Ta batterie est à $batteryPct %. J'allège mon rythme et je te conseille le mode économie si besoin.",
-                "Battery is at $batteryPct%. I'm slowing down background checks; consider battery saver mode.",
-                "البطارية عند $batteryPct%. سأخفف النشاط الخلفي وأنصح بتفعيل وضع توفير الطاقة.",
-            )
+            val msg = CompanionCopy.batteryReaction(lang, curPrefs.companionName, batteryPct, charging = false)
             emitThought(
                 text = msg,
                 mood = CompanionMood.ALERT,
@@ -394,11 +507,58 @@ class CompanionEngine(
             )
             logActivity(CompanionCopy.t(lang, "Veille batterie", "Battery watch", "مراقبة البطارية"), msg, "System")
             return
-        } else if (batteryPct > 25) {
+        } else if (batteryPct > 25 || isCharging) {
             lastLowBatteryWarned = false
         }
 
-        val step = heartbeatStep++ % 5
+        val step = heartbeatStep++ % 6
+        // Pensée spontanée IA (quand l'utilisateur clique "Réagir / Surprends-moi" ou tous les 3 battements hors économie batterie)
+        if ((forcedByUser || (!curPrefs.batterySaverMode && step == 5)) && !_isThinking.value) {
+            val aiThought = runCatching {
+                val sys = CompanionCopy.autonomousThoughtSystemPrompt(
+                    curPrefs = curPrefs,
+                    projects = summaries,
+                    playing = musicPlaying,
+                    trackTitle = musicPlayer.state.value.currentTrack?.title,
+                    batteryPct = batteryPct,
+                    isCharging = isCharging,
+                    sessionMinutes = sessionMinutes,
+                    lastClipHint = lastClipboardSeenText.take(40),
+                )
+                val res = aiOrchestrator.runWithFallback(
+                    slot = AiActionSlot.ASSISTANT,
+                    systemPrompt = sys,
+                    userPrompt = when (lang) {
+                        AppLanguage.EN -> "Share a fresh, spontaneous, friend-like thought right now."
+                        AppLanguage.AR -> "شارك فكرة عفوية وودودة تتفاعل مع اللحظة الحالية."
+                        else -> "Lance une pensée spontanée et complice adaptée à ce moment précis."
+                    },
+                    maxTokens = 140,
+                )
+                if (res.errorFr == null && res.text.isNotBlank()) {
+                    AiOrchestrator.stripReasoningTags(res.text).trim()
+                } else null
+            }.getOrNull()
+            if (!aiThought.isNullOrBlank()) {
+                emitThought(
+                    text = aiThought,
+                    mood = CompanionMood.EXCITED,
+                    category = curPrefs.companionName.ifBlank { "Dove" },
+                    actionLabel = if (summaries.any { it.toVerifyBlocks > 0 }) {
+                        CompanionCopy.t(lang, "Voir projets", "View projects", "عرض المشاريع")
+                    } else {
+                        CompanionCopy.t(lang, "Actions IA", "AI Actions", "إجراءات الذكاء")
+                    },
+                    actionKind = if (summaries.any { it.toVerifyBlocks > 0 }) CompanionActionKind.OPEN_PROJECTS else CompanionActionKind.OPEN_AI_ACTIONS,
+                    speakIfAuto = curPrefs.companionAutoSpeakEnabled || forcedByUser,
+                    prefs = curPrefs,
+                    forceManual = forcedByUser,
+                )
+                logActivity(curPrefs.companionName.ifBlank { "Dove" }, aiThought, "AI")
+                return
+            }
+        }
+
         when (step) {
             0 -> {
                 if (curPrefs.companionAutoExecuteEnabled && curPrefs.privateLmAutoConnect &&
@@ -503,10 +663,10 @@ class CompanionEngine(
                             "ألقيت نظرة على الحافظة: أحتفظ بآخر مقتطف جاهزاً للاستيراد.",
                         )
                     } else {
-                        CompanionCopy.checkIn(curPrefs, hour)
+                        CompanionCopy.checkIn(curPrefs, hour, summaries, sessionMinutes)
                     }
                 } else {
-                    CompanionCopy.checkIn(curPrefs, hour)
+                    CompanionCopy.checkIn(curPrefs, hour, summaries, sessionMinutes)
                 }
                 val shouldPost = forcedByUser || (curPrefs.companionSpeakNotifications && shouldPostSystemNotif())
                 if (shouldPost) {
@@ -556,8 +716,26 @@ class CompanionEngine(
                 )
                 logActivity("Launcher", msg, "Launcher")
             }
+            4 -> {
+                val msg = CompanionCopy.t(
+                    lang,
+                    "Envie de gagner du temps ? Ta bibliothèque propose 18 modèles de projets et 26 actions IA prêtes à lancer.",
+                    "Want a quick head start? Your library packs 18 project templates and 26 ready-to-run AI actions.",
+                    "هل تريد بداية سريعة؟ مكتبتك تحتوي على 18 قالب مشروع و26 إجراء ذكاء جاهزاً.",
+                )
+                emitThought(
+                    text = msg,
+                    mood = CompanionMood.CURIOUS,
+                    category = CompanionCopy.t(lang, "Bibliothèque", "Library", "المكتبة"),
+                    actionLabel = CompanionCopy.t(lang, "Modèles", "Templates", "القوالب"),
+                    actionKind = CompanionActionKind.OPEN_TEMPLATES,
+                    speakIfAuto = curPrefs.companionAutoSpeakEnabled || forcedByUser,
+                    prefs = curPrefs,
+                )
+                logActivity("Library", msg, "Templates")
+            }
             else -> {
-                val msg = CompanionCopy.tip(curPrefs, batteryPct)
+                val msg = CompanionCopy.tip(curPrefs, batteryPct, summaries)
                 emitThought(
                     text = msg,
                     mood = CompanionMood.HAPPY,
@@ -581,30 +759,270 @@ class CompanionEngine(
             _isThinking.value = true
             try {
                 val curPrefs = prefs.prefsFlow.first()
+                val lang = curPrefs.appLanguage.resolve()
+
+                // 1. Mode dictée continue : on enregistre chaque phrase jusqu'à « arrête dicter »
+                val currentDictation = _dictationState.value
+                if (currentDictation is DictationState.Recording) {
+                    if (CompanionCommandParser.isStopDictationPhrase(text)) {
+                        val (replyText, actionTag, newMood) = finishDictationAndAskTitle(currentDictation, lang)
+                        publishVoiceAndChatReply(replyText, actionTag, newMood, lang, curPrefs, spokenViaVoice, forceSpeak = true)
+                    } else {
+                        val updated = currentDictation.copy(segments = currentDictation.segments + text)
+                        _dictationState.value = updated
+                        val ack = CompanionCopy.t(
+                            lang,
+                            "Enregistré (${updated.wordCount} mot(s)). Continue, ou dis « arrête dicter » quand tu as fini.",
+                            "Recorded (${updated.wordCount} word(s)). Keep speaking, or say \"stop dictating\" when done.",
+                            "تم التسجيل (${updated.wordCount} كلمة). واصل الإملاء أو قل «توقف عن الإملاء» عند الانتهاء.",
+                        )
+                        val tag = CompanionCopy.t(lang, "Dictée en cours", "Dictating", "جاري الإملاء")
+                        _mood.value = CompanionMood.FOCUSED
+                        _lastVoiceReply.value = ack
+                        _lastVoiceActionLabel.value = tag
+                        _currentThought.value = CompanionThought(
+                            id = UUID.randomUUID().toString(),
+                            text = ack,
+                            mood = CompanionMood.FOCUSED,
+                            categoryLabel = tag,
+                        )
+                        // Pendant la dictée continue, éviter de parler trop longuement si dicté au micro
+                        if (!spokenViaVoice && curPrefs.companionAutoSpeakEnabled) {
+                            speakCompanionText(ack, curPrefs, forceManual = false)
+                        }
+                    }
+                    return@launch
+                }
+
+                // 2. Attente du nom de la dictée : si l'utilisateur répond par la voix/texte, enregistrer sous ce nom !
+                if (currentDictation is DictationState.AwaitingTitle) {
+                    val norm = CompanionCommandParser.normalize(text)
+                    val isCancel = norm in setOf("annule", "annuler", "supprime", "laisse tomber", "cancel", "discard", "الغاء", "احذف")
+                    if (isCancel) {
+                        discardDictation()
+                        val msg = CompanionCopy.t(lang, "Dictée annulée.", "Dictation discarded.", "تم إلغاء الإملاء.")
+                        publishVoiceAndChatReply(msg, CompanionCopy.t(lang, "Annulé", "Cancelled", "ملغى"), CompanionMood.CHILL, lang, curPrefs, spokenViaVoice, forceSpeak = true)
+                    } else {
+                        val savedTitle = if (norm in setOf("oui", "ok", "parfait", "garde", "valide", "yes", "keep", "save", "نعم", "حسنا", "موافق")) {
+                            currentDictation.suggestedTitle
+                        } else {
+                            text.take(80)
+                        }
+                        val ok = saveDictationInternal(savedTitle, projectId = null, copyToClipboard = false, curPrefs = curPrefs)
+                        val msg = if (ok) {
+                            CompanionCopy.t(
+                                lang,
+                                "Parfait ! J'ai enregistré ta dictée sous le nom « $savedTitle ».",
+                                "Done! Saved your dictation as \"$savedTitle\".",
+                                "تم! حفظتُ إملاءك باسم «$savedTitle».",
+                            )
+                        } else {
+                            CompanionCopy.t(
+                                lang,
+                                "Crée d'abord un projet à l'accueil pour enregistrer « $savedTitle ».",
+                                "Create a project on Home first to save \"$savedTitle\".",
+                                "أنشئ مشروعاً أولاً في الرئيسية لحفظ «$savedTitle».",
+                            )
+                        }
+                        publishVoiceAndChatReply(msg, CompanionCopy.t(lang, "Dictée enregistrée", "Dictation saved", "تم حفظ الإملاء"), CompanionMood.HAPPY, lang, curPrefs, spokenViaVoice, forceSpeak = true)
+                    }
+                    return@launch
+                }
+
+                // 3. Flux normal de commande naturelle ou discussion
                 val intent = CompanionCommandParser.parse(text)
                 val (replyText, actionTag, newMood) = executeIntent(intent, curPrefs)
-                _mood.value = newMood
-                appendChatMessage(
-                    isFromUser = false,
-                    text = replyText,
-                    executedAction = actionTag,
+                publishVoiceAndChatReply(
+                    replyText = replyText,
+                    actionTag = actionTag,
+                    newMood = newMood,
+                    lang = lang,
+                    curPrefs = curPrefs,
+                    spokenViaVoice = spokenViaVoice,
+                    forceSpeak = intent !is CompanionIntent.Silence &&
+                        (curPrefs.ttsAutoReadReplies || curPrefs.companionAutoSpeakEnabled || spokenViaVoice),
+                    allowSpeech = intent !is CompanionIntent.Silence,
                 )
-                val lang = curPrefs.appLanguage.resolve()
-                _currentThought.value = CompanionThought(
-                    id = UUID.randomUUID().toString(),
-                    text = replyText,
-                    mood = newMood,
-                    categoryLabel = actionTag ?: CompanionCopy.t(lang, "Réponse", "Reply", "رد"),
-                )
-                if (intent !is CompanionIntent.Silence &&
-                    (curPrefs.ttsAutoReadReplies || curPrefs.companionAutoSpeakEnabled || spokenViaVoice)
-                ) {
-                    speakCompanionText(replyText, curPrefs, forceManual = spokenViaVoice)
-                }
             } finally {
                 _isThinking.value = false
             }
         }
+    }
+
+    private fun publishVoiceAndChatReply(
+        replyText: String,
+        actionTag: String?,
+        newMood: CompanionMood,
+        lang: AppLanguage,
+        curPrefs: UserPrefs,
+        spokenViaVoice: Boolean,
+        forceSpeak: Boolean,
+        allowSpeech: Boolean = true,
+    ) {
+        _mood.value = newMood
+        _lastVoiceReply.value = replyText
+        _lastVoiceActionLabel.value = actionTag
+        appendChatMessage(
+            isFromUser = false,
+            text = replyText,
+            executedAction = actionTag,
+        )
+        _currentThought.value = CompanionThought(
+            id = UUID.randomUUID().toString(),
+            text = replyText,
+            mood = newMood,
+            categoryLabel = actionTag ?: CompanionCopy.t(lang, "Réponse", "Reply", "رد"),
+        )
+        if (allowSpeech && forceSpeak) {
+            speakCompanionText(replyText, curPrefs, forceManual = spokenViaVoice || forceSpeak)
+        }
+    }
+
+    fun startDictation() {
+        scope.launch {
+            val curPrefs = prefs.prefsFlow.first()
+            val lang = curPrefs.appLanguage.resolve()
+            _dictationState.value = DictationState.Recording(emptyList())
+            val msg = CompanionCopy.t(
+                lang,
+                "Mode dictée activé ! Dis tout ce que tu veux, je l'enregistre. Dis « arrête dicter » quand tu as fini.",
+                "Dictation mode started! Say anything and I'll record it. Say \"stop dictating\" when you're done.",
+                "تم تفعيل وضع الإملاء! قل ما تريد وسأسجله كله. قل «توقف عن الإملاء» عند الانتهاء.",
+            )
+            publishVoiceAndChatReply(
+                replyText = msg,
+                actionTag = CompanionCopy.t(lang, "Dictée active", "Dictation on", "الإملاء نشط"),
+                newMood = CompanionMood.FOCUSED,
+                lang = lang,
+                curPrefs = curPrefs,
+                spokenViaVoice = true,
+                forceSpeak = true,
+            )
+        }
+    }
+
+    fun stopDictation() {
+        scope.launch {
+            val cur = _dictationState.value
+            val curPrefs = prefs.prefsFlow.first()
+            val lang = curPrefs.appLanguage.resolve()
+            if (cur is DictationState.Recording) {
+                val (msg, tag, mood) = finishDictationAndAskTitle(cur, lang)
+                publishVoiceAndChatReply(msg, tag, mood, lang, curPrefs, spokenViaVoice = true, forceSpeak = true)
+            }
+        }
+    }
+
+    private fun finishDictationAndAskTitle(
+        recording: DictationState.Recording,
+        lang: AppLanguage,
+    ): Triple<String, String?, CompanionMood> {
+        val fullText = recording.fullText
+        if (fullText.isBlank()) {
+            _dictationState.value = DictationState.Idle
+            return Triple(
+                CompanionCopy.t(
+                    lang,
+                    "Dictée arrêtée — aucun texte n'a été capturé.",
+                    "Dictation stopped—no text was captured.",
+                    "توقف الإملاء — لم يتم التقاط أي نص.",
+                ),
+                CompanionCopy.t(lang, "Dictée vide", "Empty dictation", "إملاء فارغ"),
+                CompanionMood.CHILL,
+            )
+        }
+        val suggested = TokenEstimator.autoTitleFromText(fullText, maxLen = 48, lang = lang)
+            .ifBlank {
+                CompanionCopy.t(lang, "Dictée vocale", "Voice dictation", "إملاء صوتي")
+            }
+        _dictationState.value = DictationState.AwaitingTitle(
+            content = fullText,
+            suggestedTitle = suggested,
+        )
+        val msg = CompanionCopy.t(
+            lang,
+            "Dictée terminée (${recording.wordCount} mot(s)) ! Sous quel nom veux-tu l'enregistrer ? (Suggestion : « $suggested »)",
+            "Dictation finished (${recording.wordCount} word(s))! What name should I save it under? (Suggestion: \"$suggested\")",
+            "انتهى الإملاء (${recording.wordCount} كلمة)! بأي اسم تريد حفظه؟ (اقتراح: «$suggested»)",
+        )
+        return Triple(msg, CompanionCopy.t(lang, "Nommer la dictée", "Name dictation", "تسمية الإملاء"), CompanionMood.CURIOUS)
+    }
+
+    fun saveDictation(
+        title: String,
+        projectId: String?,
+        copyToClipboard: Boolean = false,
+        onDone: (Boolean) -> Unit = {},
+    ) {
+        scope.launch {
+            val curPrefs = prefs.prefsFlow.first()
+            val lang = curPrefs.appLanguage.resolve()
+            val ok = saveDictationInternal(title, projectId, copyToClipboard, curPrefs)
+            val finalTitle = title.trim().ifBlank { CompanionCopy.t(lang, "Dictée vocale", "Voice dictation", "إملاء صوتي") }
+            val msg = if (ok) {
+                CompanionCopy.t(
+                    lang,
+                    "C'est enregistré sous « $finalTitle »" + if (copyToClipboard) " et copié !" else " !",
+                    "Saved as \"$finalTitle\"" + if (copyToClipboard) " and copied!" else "!",
+                    "تم الحفظ باسم «$finalTitle»" + if (copyToClipboard) " وتم النسخ!" else "!",
+                )
+            } else {
+                CompanionCopy.t(
+                    lang,
+                    "Aucun projet actif trouvé. Crée un projet à l'accueil puis réessaie.",
+                    "No active project found. Create a project on Home and try again.",
+                    "لم يتم العثور على مشروع نشط. أنشئ مشروعاً في الرئيسية ثم أعد المحاولة.",
+                )
+            }
+            _lastVoiceReply.value = msg
+            _lastVoiceActionLabel.value = CompanionCopy.t(lang, "Dictée enregistrée", "Dictation saved", "تم حفظ الإملاء")
+            appendChatMessage(isFromUser = false, text = msg, executedAction = _lastVoiceActionLabel.value)
+            if (ok && curPrefs.ttsEnabled) {
+                speakCompanionText(msg, curPrefs, forceManual = true)
+            }
+            onDone(ok)
+        }
+    }
+
+    private suspend fun saveDictationInternal(
+        title: String,
+        projectId: String?,
+        copyToClipboard: Boolean,
+        curPrefs: UserPrefs,
+    ): Boolean {
+        val awaiting = _dictationState.value as? DictationState.AwaitingTitle ?: return false
+        val content = awaiting.content.trim()
+        if (content.isBlank()) {
+            _dictationState.value = DictationState.Idle
+            return false
+        }
+        val lang = curPrefs.appLanguage.resolve()
+        val finalTitle = title.trim().ifBlank { awaiting.suggestedTitle }
+        if (copyToClipboard) {
+            ClipboardHelper.copyText(appContext, finalTitle, content, vibrate = curPrefs.vibrateOnCopy)
+        }
+        val targetProjectId = projectId
+            ?: curPrefs.lastProjectId
+            ?: plannerRepository.projectSummaries.first().firstOrNull { !it.project.isArchived }?.project?.id
+            ?: return false
+        plannerRepository.createBlock(
+            projectId = targetProjectId,
+            sectionId = null,
+            title = finalTitle,
+            content = content,
+            type = BlockType.NOTE,
+        )
+        _dictationState.value = DictationState.Idle
+        logActivity(
+            CompanionCopy.t(lang, "Dictée enregistrée", "Dictation saved", "حفظ الإملاء"),
+            finalTitle,
+            "Dictation",
+        )
+        return true
+    }
+
+    fun discardDictation() {
+        _dictationState.value = DictationState.Idle
     }
 
     fun executeQuickAction(kind: CompanionActionKind) {
@@ -619,6 +1037,8 @@ class CompanionEngine(
                 CompanionActionKind.OPEN_CLIPBOARD -> _navigationEvents.tryEmit(CompanionCommandNavigation.Clipboard)
                 CompanionActionKind.OPEN_PROVIDERS -> _navigationEvents.tryEmit(CompanionCommandNavigation.Providers)
                 CompanionActionKind.OPEN_PROJECTS -> _navigationEvents.tryEmit(CompanionCommandNavigation.Home)
+                CompanionActionKind.OPEN_TEMPLATES -> _navigationEvents.tryEmit(CompanionCommandNavigation.Templates)
+                CompanionActionKind.OPEN_AI_ACTIONS -> _navigationEvents.tryEmit(CompanionCommandNavigation.AiActions)
                 CompanionActionKind.OPEN_SETTINGS -> _navigationEvents.tryEmit(CompanionCommandNavigation.Settings)
                 CompanionActionKind.OPEN_DIAGNOSTIC -> _navigationEvents.tryEmit(CompanionCommandNavigation.About)
                 CompanionActionKind.READ_NOTIFICATIONS -> announceNotificationsNow()
@@ -1008,6 +1428,50 @@ class CompanionEngine(
                     )
                 }
             }
+            is CompanionIntent.StartDictation -> {
+                _dictationState.value = DictationState.Recording(emptyList())
+                Triple(
+                    CompanionCopy.t(
+                        lang,
+                        "Je t'écoute ! Dicte tout ce que tu veux, j'enregistre. Dis « arrête dicter » quand tu as fini.",
+                        "I'm listening! Dictate freely and I'll record it all. Say \"stop dictating\" when finished.",
+                        "أنا أستمع! أملِ ما تريد وسأسجل كل شيء. قل «توقف عن الإملاء» عند الانتهاء.",
+                    ),
+                    CompanionCopy.t(lang, "Dictée active", "Dictation on", "الإملاء نشط"),
+                    CompanionMood.FOCUSED,
+                )
+            }
+            is CompanionIntent.StopDictation -> {
+                val cur = _dictationState.value
+                if (cur is DictationState.Recording) {
+                    finishDictationAndAskTitle(cur, lang)
+                } else {
+                    Triple(
+                        CompanionCopy.t(
+                            lang,
+                            "Aucune dictée n'est en cours. Dis « dicter » pour commencer !",
+                            "No dictation is active right now. Say \"dictate\" to start!",
+                            "لا يوجد إملاء نشط حالياً. قل «إملاء» للبدء!",
+                        ),
+                        null,
+                        CompanionMood.CURIOUS,
+                    )
+                }
+            }
+            is CompanionIntent.ScanDownloads -> {
+                _navigationEvents.tryEmit(CompanionCommandNavigation.ScanDownloads)
+                logActivity("Music", "Scan Download folder", "Scanner")
+                Triple(
+                    CompanionCopy.t(
+                        lang,
+                        "J'ouvre le sélecteur de dossier ! Choisis « Download » (ou ton dossier musique) pour importer automatiquement tous tes fichiers audio.",
+                        "Opening the folder picker! Select \"Download\" (or your music folder) to scan and import all your audio files.",
+                        "أفتح منتقي المجلدات الآن! اختر مجلد «Download» أو مجلد الموسيقى لاستيراد جميع الملفات الصوتية تلقائياً.",
+                    ),
+                    CompanionCopy.t(lang, "Scanner Download", "Scan Download", "فحص التنزيلات"),
+                    CompanionMood.EXCITED,
+                )
+            }
             is CompanionIntent.ReadClipboard -> {
                 val clip = ClipboardHelper.readText(appContext)
                 if (clip.isNullOrBlank()) {
@@ -1151,22 +1615,23 @@ class CompanionEngine(
         val projects = runCatching { plannerRepository.projectSummaries.first() }.getOrDefault(emptyList())
         val track = musicPlayer.state.value.currentTrack
         val playing = musicPlayer.state.value.isPlaying
-        val sysPrompt = CompanionCopy.systemPromptForChat(curPrefs, projects.size, playing, track?.title)
-        val recentTurns = _chatMessages.value.takeLast(6).map {
+        val (batteryPct, _) = readBatteryStatus()
+        val sysPrompt = CompanionCopy.systemPromptForChat(curPrefs, projects, playing, track?.title, batteryPct)
+        val recentTurns = _chatMessages.value.takeLast(8).map {
             ChatTurn(role = if (it.isFromUser) "user" else "assistant", content = it.text)
         }
         val aiResult = aiOrchestrator.runWithFallback(
             slot = AiActionSlot.ASSISTANT,
             systemPrompt = sysPrompt,
             userPrompt = userText,
-            maxTokens = 450,
+            maxTokens = 650,
             historyTurns = recentTurns,
         )
         if (aiResult.errorFr == null && aiResult.text.isNotBlank()) {
             return AiOrchestrator.stripReasoningTags(aiResult.text)
         }
 
-        return CompanionCopy.offlineReply(userText, curPrefs, projects)
+        return CompanionCopy.offlineReply(userText, curPrefs, projects, playing, track?.title)
     }
 
     private fun emitThought(
@@ -1239,14 +1704,17 @@ class CompanionEngine(
         return true
     }
 
-    private fun readBatteryPercent(): Int {
+    private fun readBatteryStatus(): Pair<Int, Boolean> {
         return runCatching {
             val intent = appContext.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
-                ?: return 100
+                ?: return 100 to false
             val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
             val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
-            if (level >= 0 && scale > 0) (level * 100) / scale else 100
-        }.getOrDefault(100)
+            val status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
+            val pct = if (level >= 0 && scale > 0) (level * 100) / scale else 100
+            val charging = status == BatteryManager.BATTERY_STATUS_CHARGING || status == BatteryManager.BATTERY_STATUS_FULL
+            pct to charging
+        }.getOrDefault(100 to false)
     }
 
     fun shutdown() {

@@ -6,8 +6,10 @@ import android.os.Build
 import android.os.Bundle
 import android.os.LocaleList
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -38,9 +40,12 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import com.example.companion.CompanionCommandNavigation
+import com.example.companion.CompanionCopy
+import com.example.companion.MusicPlayerController
 import com.example.data.prefs.UserPrefs
 import com.example.data.wiki.WikiTargetRoute
 import com.example.ui.components.ClipboardAutoCapturedBanner
+import com.example.ui.components.DoveVoicePopup
 import com.example.ui.components.FloatingQuickMenu
 import com.example.ui.components.MfthSplashOverlay
 import com.example.ui.components.OnboardingTutorialDialog
@@ -88,10 +93,13 @@ class MainActivity : ComponentActivity() {
         const val ACTION_OPEN_CLIPBOARD = "com.example.ACTION_OPEN_CLIPBOARD"
         const val ACTION_OPEN_WIKI = "com.example.ACTION_OPEN_WIKI"
         const val ACTION_OPEN_COMPANION = "com.example.ACTION_OPEN_COMPANION"
+        const val ACTION_START_DOVE_VOICE = "com.example.ACTION_START_DOVE_VOICE"
+        const val EXTRA_START_DOVE_VOICE = "extra_start_dove_voice"
     }
 
     private var sharedTextState by mutableStateOf<String?>(null)
     private var shortcutActionState by mutableStateOf<String?>(null)
+    private var openDoveVoiceState by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -132,6 +140,8 @@ class MainActivity : ComponentActivity() {
                         onConsumeSharedText = { sharedTextState = null },
                         pendingShortcutAction = shortcutActionState,
                         onConsumeShortcutAction = { shortcutActionState = null },
+                        pendingOpenDoveVoice = openDoveVoiceState,
+                        onConsumeOpenDoveVoice = { openDoveVoiceState = false },
                     )
                     if (splashDone && loadedPrefs != null && !loadedPrefs!!.hasSeenOnboarding) {
                         OnboardingTutorialDialog(
@@ -193,6 +203,10 @@ class MainActivity : ComponentActivity() {
 
     private fun handleIncomingIntent(intent: Intent?) {
         if (intent == null) return
+        if (intent.getBooleanExtra(EXTRA_START_DOVE_VOICE, false) || intent.action == ACTION_START_DOVE_VOICE) {
+            openDoveVoiceState = true
+            return
+        }
         when (intent.action) {
             Intent.ACTION_SEND -> {
                 if (intent.type?.startsWith("text/") == true) {
@@ -221,6 +235,8 @@ private fun MfthNavHost(
     onConsumeSharedText: () -> Unit,
     pendingShortcutAction: String?,
     onConsumeShortcutAction: () -> Unit,
+    pendingOpenDoveVoice: Boolean,
+    onConsumeOpenDoveVoice: () -> Unit,
 ) {
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
@@ -231,6 +247,54 @@ private fun MfthNavHost(
         currentRouteName.contains("CompanionRoute")
     val captureEvent by container.clipboardMonitor.latestEvent.collectAsStateWithLifecycle()
     var showFloatingThemeSheet by remember { mutableStateOf(false) }
+    var showDoveVoicePopup by remember { mutableStateOf(false) }
+    var dovePopupAutoListen by remember { mutableStateOf(false) }
+
+    val downloadScannerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree(),
+    ) { treeUri ->
+        if (treeUri != null) {
+            val lang = activePrefs.appLanguage.resolve()
+            container.musicPlayer.scanAudioFolderUri(treeUri) { added ->
+                val msg = if (added > 0) {
+                    CompanionCopy.t(
+                        lang,
+                        "$added fichier(s) audio importé(s) dans le lecteur de Dove !",
+                        "$added audio track(s) imported into Dove's player!",
+                        "تم استيراد $added ملف صوتي إلى مشغل Dove!",
+                    )
+                } else {
+                    CompanionCopy.t(
+                        lang,
+                        "Aucun nouveau fichier audio trouvé dans ce dossier.",
+                        "No new audio files found in that folder.",
+                        "لم يتم العثور على ملفات صوتية جديدة في هذا المجلد.",
+                    )
+                }
+                android.widget.Toast.makeText(
+                    navController.context,
+                    msg,
+                    android.widget.Toast.LENGTH_SHORT,
+                ).show()
+            }
+        }
+    }
+
+    LaunchedEffect(pendingOpenDoveVoice) {
+        if (pendingOpenDoveVoice) {
+            onConsumeOpenDoveVoice()
+            dovePopupAutoListen = true
+            showDoveVoicePopup = true
+        }
+    }
+
+    LaunchedEffect(container.companionEngine) {
+        container.companionEngine.navigationEvents.collect { target ->
+            if (target == CompanionCommandNavigation.ScanDownloads) {
+                downloadScannerLauncher.launch(MusicPlayerController.buildDownloadsInitialUri())
+            }
+        }
+    }
 
     LaunchedEffect(captureEvent?.timestamp) {
         if (captureEvent != null) {
@@ -466,6 +530,7 @@ private fun MfthNavHost(
                             CompanionCommandNavigation.Trash -> navController.navigate(TrashRoute) { launchSingleTop = true }
                             CompanionCommandNavigation.About -> navController.navigate(AboutRoute) { launchSingleTop = true }
                             CompanionCommandNavigation.AiActions -> navController.navigate(AiActionsRoute) { launchSingleTop = true }
+                            CompanionCommandNavigation.ScanDownloads -> downloadScannerLauncher.launch(MusicPlayerController.buildDownloadsInitialUri())
                             CompanionCommandNavigation.Companion -> Unit
                         }
                     },
@@ -523,6 +588,26 @@ private fun MfthNavHost(
                 onOpenTemplates = { navController.navigate(TemplatesRoute) { launchSingleTop = true } },
                 onOpenAiActions = { navController.navigate(AiActionsRoute) { launchSingleTop = true } },
                 onOpenAbout = { navController.navigate(AboutRoute) { launchSingleTop = true } },
+                onVoiceListen = {
+                    dovePopupAutoListen = true
+                    showDoveVoicePopup = true
+                },
+            )
+        }
+
+        if (showDoveVoicePopup) {
+            DoveVoicePopup(
+                container = container,
+                prefs = activePrefs,
+                autoListenOnOpen = dovePopupAutoListen,
+                onConsumeAutoListen = { dovePopupAutoListen = false },
+                onScanDownloads = {
+                    downloadScannerLauncher.launch(MusicPlayerController.buildDownloadsInitialUri())
+                },
+                onDismiss = {
+                    showDoveVoicePopup = false
+                    dovePopupAutoListen = false
+                },
             )
         }
 

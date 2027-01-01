@@ -601,6 +601,7 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
         baseUrl: String,
         plainApiKey: String?,
         customHeadersJson: String,
+        autoDiscover: Boolean = false,
         onSaved: (AiProviderEntity) -> Unit = {},
     ) {
         val lang = curLang()
@@ -615,13 +616,25 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
         }
         viewModelScope.launch {
             val saved = container.aiSettingsRepository.saveProvider(id, name, type, baseUrl, plainApiKey, customHeadersJson)
-            statusMessage.value = CompanionCopy.t(
-                lang,
-                "Fournisseur « ${saved.name} » enregistré (clé chiffrée Keystore).",
-                "Provider \"${saved.name}\" saved (Keystore encrypted).",
-                "تم حفظ المزود « ${saved.name} » (مفتاح مشفر عبر Keystore).",
-            )
+            statusMessage.value = if (autoDiscover) {
+                CompanionCopy.t(
+                    lang,
+                    "Fournisseur « ${saved.name} » enregistré — découverte automatique des modèles…",
+                    "Provider \"${saved.name}\" saved — auto-discovering models…",
+                    "تم حفظ المزود « ${saved.name} » — جاري اكتشاف النماذج تلقائياً…",
+                )
+            } else {
+                CompanionCopy.t(
+                    lang,
+                    "Fournisseur « ${saved.name} » enregistré (clé chiffrée Keystore).",
+                    "Provider \"${saved.name}\" saved (Keystore encrypted).",
+                    "تم حفظ المزود « ${saved.name} » (مفتاح مشفر عبر Keystore).",
+                )
+            }
             onSaved(saved)
+            if (autoDiscover) {
+                discoverModels(saved)
+            }
         }
     }
 

@@ -32,6 +32,8 @@ import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Pause
@@ -106,6 +108,13 @@ fun CompanionMusicTab(
     ) { uris ->
         if (uris.isNotEmpty()) {
             musicPlayer.addLocalAudioUris(uris, onAdded = onAddTracksCount)
+        }
+    }
+    val folderPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree(),
+    ) { treeUri ->
+        if (treeUri != null) {
+            musicPlayer.scanAudioFolderUri(treeUri, onResult = onAddTracksCount)
         }
     }
 
@@ -297,19 +306,38 @@ fun CompanionMusicTab(
         }
 
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text("${s.companion.localTracksTitle} (${musicState.queue.size})", style = MaterialTheme.typography.titleSmall)
-                FilledTonalButton(
-                    onClick = { audioPicker.launch(arrayOf("audio/*")) },
-                    modifier = Modifier.testTag("music_add_files_button"),
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(s.companion.importAudioBtn)
+                    Text("${s.companion.localTracksTitle} (${musicState.queue.size})", style = MaterialTheme.typography.titleSmall)
+                    FilledTonalButton(
+                        onClick = { audioPicker.launch(arrayOf("audio/*")) },
+                        modifier = Modifier.testTag("music_add_files_button"),
+                    ) {
+                        Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(s.companion.importAudioBtn)
+                    }
+                }
+                OutlinedButton(
+                    onClick = { folderPicker.launch(MusicPlayerController.buildDownloadsInitialUri()) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("music_scan_downloads_button"),
+                ) {
+                    Icon(Icons.Outlined.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        CompanionCopy.t(
+                            lang,
+                            "Scanner le dossier Download / Musique",
+                            "Scan Download / Music folder",
+                            "فحص مجلد التنزيلات / الموسيقى",
+                        )
+                    )
                 }
             }
         }
@@ -400,6 +428,8 @@ fun CompanionAppsTab(
                     "clipboard" to s.clipboard.title,
                     "providers" to CompanionCopy.t(lang, "IA Mode A/B", "AI Mode A/B", "الذكاء A/B"),
                     "templates" to s.providers.templatesTitle,
+                    "ai_actions" to CompanionCopy.t(lang, "Actions IA", "AI Actions", "إجراءات الذكاء"),
+                    "trash" to CompanionCopy.t(lang, "Corbeille", "Trash", "المهملات"),
                     "wiki" to CompanionCopy.t(lang, "Wiki", "Wiki", "الدليل"),
                     "about" to CompanionCopy.t(lang, "Diagnostic", "Diagnostics", "التشخيص"),
                     "settings" to s.settings.title,
@@ -549,6 +579,35 @@ fun CompanionAutonomyTab(
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(s.companion.notifReadLatest)
             }
+        }
+
+        val appContext = LocalContext.current
+        FilledTonalButton(
+            onClick = {
+                val posted = (appContext.applicationContext as com.example.MfthApplication)
+                    .container.companionNotificationHelper
+                    .postQuickVoiceShortcutNotification(
+                        companionName = prefs.companionName.ifBlank { "Dove" },
+                        lang = lang,
+                    )
+                if (!posted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }
+            },
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("companion_pin_voice_notif_button"),
+        ) {
+            Icon(Icons.Outlined.Mic, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                CompanionCopy.t(
+                    lang,
+                    "Épingler le raccourci vocal Dove en notification",
+                    "Pin Dove voice shortcut in notification shade",
+                    "تثبيت اختصار صوت Dove في الإشعارات",
+                )
+            )
         }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasNotifPermission) {

@@ -8,6 +8,7 @@ import android.media.AudioTrack
 import android.media.MediaMetadataRetriever
 import android.media.MediaPlayer
 import android.net.Uri
+import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import com.example.data.i18n.title
 import com.example.data.model.AppLanguage
@@ -68,6 +69,29 @@ class MusicPlayerController(
     private val scope: CoroutineScope,
 ) {
     private val appContext = context.applicationContext
+
+    companion object {
+        private val AUDIO_EXTENSIONS = setOf("mp3", "m4a", "aac", "flac", "ogg", "wav", "opus", "webm")
+        private const val MAX_SCAN_DEPTH = 3
+        private const val MAX_SCAN_TRACKS = 200
+
+        fun isSupportedAudioFile(displayName: String, mimeType: String?): Boolean {
+            if (!mimeType.isNullOrBlank() && mimeType.startsWith("audio/", ignoreCase = true)) {
+                return true
+            }
+            val ext = displayName.substringAfterLast('.', "").lowercase()
+            return ext in AUDIO_EXTENSIONS
+        }
+
+        fun buildDownloadsInitialUri(): Uri? {
+            return runCatching {
+                DocumentsContract.buildDocumentUri(
+                    "com.android.externalstorage.documents",
+                    "primary:Download",
+                )
+            }.getOrNull()
+        }
+    }
 
     private val _state = MutableStateFlow(MusicPlayerState())
     val state: StateFlow<MusicPlayerState> = _state.asStateFlow()
@@ -153,6 +177,88 @@ class MusicPlayerController(
                 }
             } else {
                 withContext(Dispatchers.Main) { onAdded(0) }
+            }
+        }
+    }
+
+    /**
+     * Scanne récursivement un dossier choisi via Storage Access Framework (ex: Download)
+     * sans aucune permission de stockage, et ajoute les fichiers audio trouvés à la file.
+     */
+    fun scanAudioFolderUri(treeUri: Uri, onResult: (Int) -> Unit = {}) {
+        scope.launch(Dispatchers.IO) {
+            runCatching {
+                appContext.contentResolver.takePersistableUriPermission(
+                    treeUri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                )
+            }
+            val rootDocId = runCatching { DocumentsContract.getTreeDocumentId(treeUri) }.getOrNull()
+            if (rootDocId.isNullOrBlank()) {
+                withContext(Dispatchers.Main) { onResult(0) }
+                return@launch
+            }
+
+            val foundUris = mutableListOf<Uri>()
+            collectAudioDocuments(
+                treeUri = treeUri,
+                parentDocId = rootDocId,
+                depth = 0,
+                out = foundUris,
+            )
+
+            if (foundUris.isEmpty()) {
+                withContext(Dispatchers.Main) { onResult(0) }
+                return@launch
+            }
+
+            val existing = prefs.prefsFlow.first().musicTracks
+            val existingUris = existing.map { it.uriString }.toSet()
+            val newTracks = mutableListOf<MusicTrack>()
+            for (uri in foundUris) {
+                if (uri.toString() in existingUris) continue
+                extractTrackMetadata(uri)?.let { newTracks += it }
+            }
+            if (newTracks.isNotEmpty()) {
+                prefs.setMusicTracks(existing + newTracks)
+            }
+            withContext(Dispatchers.Main) { onResult(newTracks.size) }
+        }
+    }
+
+    private fun collectAudioDocuments(
+        treeUri: Uri,
+        parentDocId: String,
+        depth: Int,
+        out: MutableList<Uri>,
+    ) {
+        if (depth > MAX_SCAN_DEPTH || out.size >= MAX_SCAN_TRACKS) return
+        val childrenUri = runCatching {
+            DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parentDocId)
+        }.getOrNull() ?: return
+        val projection = arrayOf(
+            DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+            DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+            DocumentsContract.Document.COLUMN_MIME_TYPE,
+        )
+        runCatching {
+            appContext.contentResolver.query(childrenUri, projection, null, null, null)?.use { cursor ->
+                val idIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+                val nameIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+                val mimeIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE)
+                while (cursor.moveToNext() && out.size < MAX_SCAN_TRACKS) {
+                    val docId = if (idIdx >= 0) cursor.getString(idIdx).orEmpty() else ""
+                    val name = if (nameIdx >= 0) cursor.getString(nameIdx).orEmpty() else ""
+                    val mime = if (mimeIdx >= 0) cursor.getString(mimeIdx) else null
+                    if (docId.isBlank()) continue
+                    if (mime == DocumentsContract.Document.MIME_TYPE_DIR) {
+                        collectAudioDocuments(treeUri, docId, depth + 1, out)
+                    } else if (isSupportedAudioFile(name, mime)) {
+                        runCatching {
+                            DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
+                        }.getOrNull()?.let { out += it }
+                    }
+                }
             }
         }
     }

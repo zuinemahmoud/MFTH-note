@@ -79,7 +79,7 @@ data class UserPrefs(
     val bubbleOpacity: Float = 0.95f,
     val bubbleEdgeDockEnabled: Boolean = true,
     val ttsEnabled: Boolean = true,
-    val ttsAutoReadReplies: Boolean = false,
+    val ttsAutoReadReplies: Boolean = true,
     val ttsSpeechRate: Float = 1.0f,
     val ttsPitch: Float = 1.0f,
     val ttsLanguageTag: String = "",
@@ -92,7 +92,7 @@ data class UserPrefs(
     val privateLmHost: String = "127.0.0.1",
     val privateLmPort: Int = 8080,
     val companionEnabled: Boolean = true,
-    val companionName: String = "Atlas",
+    val companionName: String = "Dove",
     val companionPersonality: CompanionPersonality = CompanionPersonality.WARM_FRIEND,
     val companionProactiveEnabled: Boolean = true,
     val companionAutoSpeakEnabled: Boolean = true,
@@ -291,7 +291,7 @@ class AppPreferences(
             bubbleOpacity = (prefs[Keys.BUBBLE_OPACITY] ?: 0.95f).coerceIn(0.45f, 1.0f),
             bubbleEdgeDockEnabled = prefs[Keys.BUBBLE_EDGE_DOCK] ?: true,
             ttsEnabled = prefs[Keys.TTS_ENABLED] ?: true,
-            ttsAutoReadReplies = prefs[Keys.TTS_AUTO_READ] ?: false,
+            ttsAutoReadReplies = prefs[Keys.TTS_AUTO_READ] ?: true,
             ttsSpeechRate = (prefs[Keys.TTS_RATE] ?: 1.0f).coerceIn(0.6f, 1.8f),
             ttsPitch = (prefs[Keys.TTS_PITCH] ?: 1.0f).coerceIn(0.6f, 1.5f),
             ttsLanguageTag = prefs[Keys.TTS_LANG].orEmpty(),
@@ -304,7 +304,9 @@ class AppPreferences(
             privateLmHost = (prefs[Keys.PRIVATELM_HOST] ?: "127.0.0.1").ifBlank { "127.0.0.1" },
             privateLmPort = (prefs[Keys.PRIVATELM_PORT] ?: 8080).coerceIn(1, 65535),
             companionEnabled = prefs[Keys.COMPANION_ENABLED] ?: true,
-            companionName = (prefs[Keys.COMPANION_NAME] ?: "Atlas").ifBlank { "Atlas" },
+            companionName = (prefs[Keys.COMPANION_NAME] ?: "Dove").trim().let {
+                if (it.isBlank() || it.equals("Atlas", ignoreCase = true)) "Dove" else it
+            },
             companionPersonality = companionPersonality,
             companionProactiveEnabled = prefs[Keys.COMPANION_PROACTIVE] ?: true,
             companionAutoSpeakEnabled = prefs[Keys.COMPANION_AUTO_SPEAK] ?: true,
@@ -659,7 +661,7 @@ class AppPreferences(
     }
 
     suspend fun setCompanionName(name: String) {
-        val clean = name.trim().take(24).ifBlank { "Atlas" }
+        val clean = name.trim().take(24).ifBlank { "Dove" }
         context.dataStore.edit { it[Keys.COMPANION_NAME] = clean }
     }
 
@@ -859,7 +861,9 @@ class AppPreferences(
             prefs[Keys.PRIVATELM_HOST] = backup.privateLmHost.trim().ifBlank { "127.0.0.1" }
             prefs[Keys.PRIVATELM_PORT] = backup.privateLmPort.coerceIn(1, 65535)
             prefs[Keys.COMPANION_ENABLED] = backup.companionEnabled
-            prefs[Keys.COMPANION_NAME] = backup.companionName.trim().take(24).ifBlank { "Atlas" }
+            prefs[Keys.COMPANION_NAME] = backup.companionName.trim().take(24).let {
+                if (it.isBlank() || it.equals("Atlas", ignoreCase = true)) "Dove" else it
+            }
             prefs[Keys.COMPANION_PERSONALITY] = backup.companionPersonality.name
             prefs[Keys.COMPANION_PROACTIVE] = backup.companionProactiveEnabled
             prefs[Keys.COMPANION_AUTO_SPEAK] = backup.companionAutoSpeakEnabled

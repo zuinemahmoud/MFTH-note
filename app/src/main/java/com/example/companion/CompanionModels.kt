@@ -61,6 +61,8 @@ enum class CompanionActionKind {
     OPEN_CLIPBOARD,
     OPEN_PROVIDERS,
     OPEN_PROJECTS,
+    OPEN_TEMPLATES,
+    OPEN_AI_ACTIONS,
     OPEN_SETTINGS,
     OPEN_DIAGNOSTIC,
     READ_NOTIFICATIONS,
@@ -105,4 +107,18 @@ sealed interface CompanionCommandNavigation {
     data object About : CompanionCommandNavigation
     data object AiActions : CompanionCommandNavigation
     data object Companion : CompanionCommandNavigation
+    data object ScanDownloads : CompanionCommandNavigation
+}
+
+sealed interface DictationState {
+    data object Idle : DictationState
+    data class Recording(val segments: List<String>) : DictationState {
+        val fullText: String get() = segments.joinToString("\n").trim()
+        val wordCount: Int
+            get() = fullText.split(Regex("\\s+")).count { it.isNotBlank() }
+    }
+    data class AwaitingTitle(
+        val content: String,
+        val suggestedTitle: String,
+    ) : DictationState
 }
