@@ -22,11 +22,17 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Send
+import androidx.compose.material.icons.automirrored.outlined.VolumeDown
 import androidx.compose.material.icons.automirrored.outlined.VolumeOff
 import androidx.compose.material.icons.automirrored.outlined.VolumeUp
 import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material.icons.outlined.NotificationsActive
+import androidx.compose.material.icons.outlined.Pause
+import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.SkipNext
+import androidx.compose.material.icons.outlined.SkipPrevious
 import androidx.compose.material.icons.outlined.StopCircle
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
@@ -203,6 +209,46 @@ fun CompanionScreen(
                             .padding(horizontal = 12.dp, vertical = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
+                        musicState.currentTrack?.takeIf { musicState.isPlaying || musicState.positionMs > 0L }?.let { track ->
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f),
+                                modifier = Modifier.fillMaxWidth().testTag("companion_chat_mini_player"),
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Icon(Icons.Outlined.MusicNote, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = track.title,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        maxLines = 1,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    IconButton(onClick = { container.musicPlayer.adjustVolume(-0.15f) }) {
+                                        Icon(Icons.AutoMirrored.Outlined.VolumeDown, contentDescription = CompanionCopy.t(lang, "Baisser", "Down", "خفض"), modifier = Modifier.size(18.dp))
+                                    }
+                                    IconButton(onClick = container.musicPlayer::previous) {
+                                        Icon(Icons.Outlined.SkipPrevious, contentDescription = s.common.previous, modifier = Modifier.size(18.dp))
+                                    }
+                                    IconButton(onClick = container.musicPlayer::togglePlayPause) {
+                                        Icon(
+                                            if (musicState.isPlaying) Icons.Outlined.Pause else Icons.Outlined.PlayArrow,
+                                            contentDescription = if (musicState.isPlaying) CompanionCopy.t(lang, "Pause", "Pause", "إيقاف مؤقت") else CompanionCopy.t(lang, "Lecture", "Play", "تشغيل"),
+                                            tint = MaterialTheme.colorScheme.primary,
+                                        )
+                                    }
+                                    IconButton(onClick = container.musicPlayer::next) {
+                                        Icon(Icons.Outlined.SkipNext, contentDescription = s.common.next, modifier = Modifier.size(18.dp))
+                                    }
+                                    IconButton(onClick = { container.musicPlayer.adjustVolume(0.15f) }) {
+                                        Icon(Icons.AutoMirrored.Outlined.VolumeUp, contentDescription = CompanionCopy.t(lang, "Monter", "Up", "رفع"), modifier = Modifier.size(18.dp))
+                                    }
+                                }
+                            }
+                        }
                         if (isListening && partialSpeech.isNotBlank()) {
                             Text(
                                 text = "🎙️ $partialSpeech",
@@ -325,10 +371,11 @@ fun CompanionScreen(
                             val quickPrompts = remember(lang) {
                                 when (lang.resolve()) {
                                     AppLanguage.EN -> listOf(
+                                        "Note that" to "Note that",
                                         "Surprise me" to "Surprise me",
-                                        "Who are you?" to "Who are you?",
                                         "Play Lo-Fi" to "Play focus lo-fi",
-                                        "Soft rain" to "Play soft rain",
+                                        "Volume +" to "Volume up",
+                                        "Volume -" to "Volume down",
                                         "Pause music" to "Pause music",
                                         "Clean clip" to "Clean clipboard",
                                         "Templates" to "Open templates",
@@ -339,10 +386,11 @@ fun CompanionScreen(
                                         "Dark mode" to "Dark mode",
                                     )
                                     AppLanguage.AR -> listOf(
+                                        "سجل هذا" to "سجل هذا",
                                         "فاجئني" to "فاجئني",
-                                        "من أنت؟" to "من أنت؟",
                                         "شغّل لو فاي" to "شغّل موسيقى لو فاي",
-                                        "مطر هادئ" to "شغّل مطر هادئ",
+                                        "صوت +" to "ارفع الصوت",
+                                        "صوت -" to "اخفض الصوت",
                                         "أوقف الموسيقى" to "أوقف الموسيقى",
                                         "نظّف الحافظة" to "نظف الحافظة",
                                         "القوالب" to "افتح القوالب",
@@ -353,10 +401,11 @@ fun CompanionScreen(
                                         "الوضع الداكن" to "الوضع الداكن",
                                     )
                                     else -> listOf(
+                                        "Note ça" to "Note ça",
                                         "Surprends-moi" to "Surprends-moi",
-                                        "Qui es-tu ?" to "Qui es-tu ?",
                                         "Joue Lo-Fi" to "Joue focus lo-fi",
-                                        "Pluie douce" to "Mets pluie douce",
+                                        "Volume +" to "Monte le son",
+                                        "Volume -" to "Baisse le son",
                                         "Pause musique" to "Pause musique",
                                         "Nettoie clip" to "Nettoie le presse-papiers",
                                         "Modèles" to "Ouvre les modèles",
@@ -483,6 +532,13 @@ fun CompanionScreen(
                     onNotifySystemChange = { v -> scope.launch { container.prefs.setCompanionNotifySystem(v) } },
                     onAutoDuckChange = { v -> scope.launch { container.prefs.setMusicAutoDuckOnSpeech(v) } },
                     onIntervalChange = { sec -> scope.launch { container.prefs.setCompanionIntervalSec(sec) } },
+                    onSystemOverlayChange = { v -> scope.launch { container.prefs.setSystemOverlayEnabled(v) } },
+                    onDictationAiCleanupChange = { v -> scope.launch { container.prefs.setDictationAiCleanup(v) } },
+                    onDictationAutoCopyChange = { v -> scope.launch { container.prefs.setDictationAutoCopy(v) } },
+                    onDictationHandsFreeChange = { v -> scope.launch { container.prefs.setDictationHandsFreeEnabled(v) } },
+                    onAddMemory = { fact -> container.companionEngine.addMemory(fact) },
+                    onDeleteMemory = { id -> container.companionEngine.deleteMemory(id) },
+                    onClearMemories = { container.companionEngine.clearMemories() },
                     onTriggerNow = { container.companionEngine.triggerInitiativeNow() },
                     onEmitSampleNotif = { container.companionEngine.emitSampleNotificationAndSpeak() },
                 )

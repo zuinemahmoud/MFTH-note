@@ -13,6 +13,11 @@ enum class MusicControlAction {
     PREVIOUS,
     STOP,
     SHUFFLE,
+    VOLUME_UP,
+    VOLUME_DOWN,
+    MUTE,
+    REPEAT,
+    RESTART,
 }
 
 sealed interface CompanionIntent {
@@ -20,6 +25,8 @@ sealed interface CompanionIntent {
     data class OpenUrl(val urlOrQuery: String) : CompanionIntent
     data class PlayMusic(val query: String? = null) : CompanionIntent
     data class ControlMusic(val action: MusicControlAction) : CompanionIntent
+    data class SetMusicVolume(val percent: Int) : CompanionIntent
+    data class SeekMusic(val deltaSeconds: Int) : CompanionIntent
     data class SetSleepTimer(val minutes: Int) : CompanionIntent
     data class Navigate(val route: CompanionCommandNavigation, val labelFr: String) : CompanionIntent {
         fun label(lang: AppLanguage): String = when (lang.resolve()) {
@@ -54,9 +61,13 @@ sealed interface CompanionIntent {
     }
     data class SetTheme(val mode: ThemeMode? = null, val palette: ThemePalette? = null) : CompanionIntent
     data class CreateNoteBlock(val content: String) : CompanionIntent
+    data object NoteLastMessage : CompanionIntent
     data object StartDictation : CompanionIntent
     data object StopDictation : CompanionIntent
     data object ScanDownloads : CompanionIntent
+    data class RememberFact(val fact: String) : CompanionIntent
+    data object ListMemories : CompanionIntent
+    data class ForgetFact(val query: String) : CompanionIntent
     data object ReadNotifications : CompanionIntent
     data object ReadClipboard : CompanionIntent
     data object CleanClipboard : CompanionIntent
@@ -81,6 +92,10 @@ object CompanionCommandParser {
     private val ARABIC_TASHKEEL = Regex("[\u064B-\u065F\u0670]")
     private val URL_REGEX = Regex("""(?:https?://|www\.)[^\s]+|[a-z0-9-]+\.[a-z]{2,}(?:/[^\s]*)?""", RegexOption.IGNORE_CASE)
     private val TIMER_REGEX = Regex("""(?:minuteur|minuterie|sleep timer|timer|arrete.*dans|coupe.*dans|pause.*dans|مؤقت|موقت)\s+(?:de\s+|for\s+|sur\s+)?(\d{1,3})""", RegexOption.IGNORE_CASE)
+    private val VOLUME_PCT_REGEX = Regex("""(?:volume|son|صوت|الصوت)\s*(?:a|at|to|علي|على|إلى|الي)?\s*(\d{1,3})\s*%?""", RegexOption.IGNORE_CASE)
+    private val SEEK_FWD_REGEX = Regex("""(?:avance|avancer|skip|forward|fast forward|تقدم)\s*(?:de\s+|by\s+)?(\d{1,3})\s*(?:s|sec|secondes?|seconds?|ثانية|ثوان|ثواني)?""", RegexOption.IGNORE_CASE)
+    private val SEEK_BACK_REGEX = Regex("""(?:recule|reculer|rewind|back|go back|ارجع)\s*(?:de\s+|by\s+)?(\d{1,3})\s*(?:s|sec|secondes?|seconds?|ثانية|ثوان|ثواني)?""", RegexOption.IGNORE_CASE)
+    private val COMPOUND_SPLIT_REGEX = Regex("""\s+(?:et aussi|puis|ensuite|and then|and also|et|and|then|و)\s+""", RegexOption.IGNORE_CASE)
 
     fun normalize(raw: String): String {
         val decomposed = Normalizer.normalize(raw.trim().lowercase(), Normalizer.Form.NFD)
@@ -93,6 +108,30 @@ object CompanionCommandParser {
             .replace('ئ', 'ي')
             .replace('ؤ', 'و')
             .replace(Regex("\\s+"), " ")
+    }
+
+    /**
+     * Analyse une phrase pouvant contenir plusieurs actions naturelles en même temps
+     * (ex. « mets du lo-fi et note acheter du café »). Ne découpe jamais une phrase
+     * conversationnelle ordinaire où aucune sous-partie n'est une commande concrète.
+     */
+    fun parseAll(rawInput: String): List<CompanionIntent> {
+        val raw = rawInput.trim()
+        if (raw.isEmpty()) return listOf(CompanionIntent.Chat(""))
+        val single = parse(raw)
+        if (single is CompanionIntent.StopDictation || single is CompanionIntent.StartDictation) {
+            return listOf(single)
+        }
+        val parts = raw.split(COMPOUND_SPLIT_REGEX).map { it.trim() }.filter { it.isNotBlank() }
+        if (parts.size in 2..4) {
+            val parsedParts = parts.map { parse(it) }
+            val actionCount = parsedParts.count { it !is CompanionIntent.Chat }
+            // Split only when at least 2 parts are concrete actions (or 1st is music/app/theme & 2nd is note/control)
+            if (actionCount >= 2) {
+                return parsedParts.filterNot { it is CompanionIntent.Chat }
+            }
+        }
+        return listOf(single)
     }
 
     fun parse(rawInput: String): CompanionIntent {
@@ -151,6 +190,55 @@ object CompanionCommandParser {
             return CompanionIntent.ScanDownloads
         }
 
+        // 2e. Dove local memory (Remember / List / Forget) in FR / EN / AR
+        if (norm in setOf(
+                "ta memoire", "ma memoire", "affiche ta memoire", "affiche ma memoire",
+                "que sais tu sur moi", "qu est ce que tu sais sur moi", "tu te souviens de quoi", "tes souvenirs",
+                "what do you remember", "your memory", "show memories", "my memories",
+                "ماذا تتذكر", "ذاكرتك", "اعرض ذاكرتك", "ما الذي تحفظه",
+            ) || norm.contains("que sais tu sur moi") || norm.contains("tu sais sur moi") ||
+            norm.contains("what do you remember about me")
+        ) {
+            return CompanionIntent.ListMemories
+        }
+        val rememberPrefixes = listOf(
+            "souviens toi que ", "souviens-toi que ", "souviens toi de ", "retiens que ", "retiens ",
+            "rappelle toi que ", "rappelle-toi que ", "memorise que ", "memorise ",
+            "remember that ", "remember ", "keep in mind that ", "keep in mind ",
+            "تذكر ان ", "احفظ ان ", "لا تنس ان ",
+        )
+        for (prefix in rememberPrefixes) {
+            val normPrefix = normalize(prefix)
+            if (norm.startsWith(normPrefix)) {
+                val words = prefix.trim().split(Regex("\\s+")).size
+                val rawWords = raw.split(Regex("\\s+"))
+                val extracted = if (rawWords.size > words) {
+                    rawWords.drop(words).joinToString(" ").trim()
+                } else {
+                    raw.substringAfter(' ', "").trim()
+                }
+                if (extracted.isNotBlank()) return CompanionIntent.RememberFact(extracted)
+            }
+        }
+        val forgetPrefixes = listOf(
+            "oublie ", "supprime de ta memoire ", "efface de ta memoire ",
+            "forget ", "forget about ", "delete from memory ",
+            "انس ", "انسى ", "احذف من ذاكرتك ",
+        )
+        for (prefix in forgetPrefixes) {
+            val normPrefix = normalize(prefix)
+            if (norm.startsWith(normPrefix)) {
+                val words = prefix.trim().split(' ').size
+                val rawWords = raw.split(Regex("\\s+"))
+                val extracted = if (rawWords.size > words) {
+                    rawWords.drop(words).joinToString(" ").trim()
+                } else {
+                    raw.substringAfter(' ', "").trim()
+                }
+                if (extracted.isNotBlank()) return CompanionIntent.ForgetFact(extracted)
+            }
+        }
+
         // 3. Voice notifications (FR / EN / AR)
         if (((norm.contains("notif") || norm.contains("alerte") || norm.contains("rappel")) &&
                 (norm.contains("dis") || norm.contains("lis") || norm.contains("annonce") || norm.contains("quels") || norm.contains("montre") || norm.contains("resume") ||
@@ -166,8 +254,39 @@ object CompanionCommandParser {
             if (mins in 1..180) return CompanionIntent.SetSleepTimer(mins)
         }
 
-        // 5. Music playback controls (FR / EN / AR)
+        // 5. Music playback, volume, seek, repeat & restart controls (FR / EN / AR)
+        VOLUME_PCT_REGEX.find(norm)?.groupValues?.getOrNull(1)?.toIntOrNull()?.let { pct ->
+            if (pct in 0..100 && (norm.contains("volume") || norm.contains("son") || norm.contains("صوت"))) {
+                return CompanionIntent.SetMusicVolume(pct)
+            }
+        }
+        SEEK_FWD_REGEX.find(norm)?.groupValues?.getOrNull(1)?.toIntOrNull()?.let { sec ->
+            if (sec in 1..600) return CompanionIntent.SeekMusic(sec)
+        }
+        SEEK_BACK_REGEX.find(norm)?.groupValues?.getOrNull(1)?.toIntOrNull()?.let { sec ->
+            if (sec in 1..600) return CompanionIntent.SeekMusic(-sec)
+        }
         when {
+            norm.contains("monte le son") || norm.contains("monte le volume") || norm.contains("plus fort") ||
+                norm.contains("augmente le son") || norm.contains("augmente le volume") ||
+                norm.contains("volume up") || norm.contains("turn it up") || norm.contains("louder") ||
+                norm.contains("ارفع الصوت") || norm.contains("علي الصوت") ->
+                return CompanionIntent.ControlMusic(MusicControlAction.VOLUME_UP)
+            norm.contains("baisse le son") || norm.contains("baisse le volume") || norm.contains("moins fort") ||
+                norm.contains("diminue le son") || norm.contains("diminue le volume") ||
+                norm.contains("volume down") || norm.contains("turn it down") || norm.contains("quieter") ||
+                norm.contains("اخفض الصوت") || norm.contains("وطي الصوت") ->
+                return CompanionIntent.ControlMusic(MusicControlAction.VOLUME_DOWN)
+            norm.contains("coupe le son") || norm.contains("coupe la musique") && norm.contains("son") ||
+                norm.contains("mute music") || norm.contains("mute audio") || norm.contains("اكتم الصوت") ->
+                return CompanionIntent.ControlMusic(MusicControlAction.MUTE)
+            norm.contains("recommence la piste") || norm.contains("rejoue depuis le debut") || norm.contains("du debut") ||
+                norm.contains("restart track") || norm.contains("restart song") || norm == "restart" ||
+                norm.contains("اعد المقطع") ->
+                return CompanionIntent.ControlMusic(MusicControlAction.RESTART)
+            norm.contains("mode repetition") || norm.contains("repete cette piste") || norm.contains("en boucle") ||
+                norm == "repete" || norm == "repeat" || norm == "loop" || norm.contains("كرر المقطع") ->
+                return CompanionIntent.ControlMusic(MusicControlAction.REPEAT)
             norm.contains("piste suivante") || norm.contains("musique suivante") || norm.contains("morceau suivant") || norm == "suivant" ||
                 norm.contains("next track") || norm.contains("next song") || norm == "next" || norm == "skip" ||
                 norm.contains("المقطع التالي") || norm.contains("الاغنية التالية") || norm == "التالي" ->
@@ -190,46 +309,65 @@ object CompanionCommandParser {
                 return CompanionIntent.ControlMusic(MusicControlAction.SHUFFLE)
         }
 
-        // 6. Play music / built-in ambiance (FR / EN / AR)
+        // 6. Play music / playlist / built-in ambiance (FR / EN / AR)
         if (norm.startsWith("joue") || norm.startsWith("mets de la musique") || norm.startsWith("lance la musique") ||
             norm.startsWith("mets la musique") || norm.startsWith("mets du") || norm.startsWith("mets de la") ||
+            norm.startsWith("lance la playlist") || norm.startsWith("mets la playlist") || norm.startsWith("joue la playlist") ||
             norm.contains("joue de la musique") || norm.contains("ambiance sonore") ||
             norm.startsWith("play ") || norm == "play music" || norm.contains("play some ") ||
             norm.startsWith("شغل موسيقي") || norm.startsWith("شغل اغنية") || norm.startsWith("تشغيل موسيقي") ||
+            norm.startsWith("شغل قائمة") ||
             norm.contains("pluie douce") || norm.contains("soft rain") || norm.contains("مطر هادئ") ||
             norm.contains("lo-fi") || norm.contains("lofi")
         ) {
             val cleanedQuery = norm
                 .removePrefix("joue moi ").removePrefix("joue ")
                 .removePrefix("mets moi ").removePrefix("mets ").removePrefix("lance ")
+                .removePrefix("la playlist ").removePrefix("ma playlist ").removePrefix("playlist ")
                 .removePrefix("de la musique ").removePrefix("de la musique")
                 .removePrefix("la musique ").removePrefix("la musique")
                 .removePrefix("de la ").removePrefix("du ")
-                .removePrefix("play some ").removePrefix("play music ").removePrefix("play ")
-                .removePrefix("شغل موسيقي ").removePrefix("شغل موسيقي")
+                .removePrefix("play some ").removePrefix("play music ").removePrefix("play playlist ").removePrefix("play ")
+                .removePrefix("شغل قائمة ").removePrefix("شغل موسيقي ").removePrefix("شغل موسيقي")
                 .removePrefix("تشغيل موسيقي ").removePrefix("تشغيل موسيقي")
                 .trim()
                 .takeIf { it.isNotBlank() && it !in setOf("musique", "music", "موسيقي") }
             return CompanionIntent.PlayMusic(cleanedQuery)
         }
 
-        // 7. Create a note / block (FR / EN / AR)
+        // 7. Instant "note ça" (standalone saves last turn, with text saves immediately!) (FR / EN / AR)
+        val cleanNoPunct = norm.trimEnd('.', '!', '?', '؟', ',')
+        if (cleanNoPunct in setOf(
+                "note ca", "note-ca", "note le", "note-le", "note ceci", "note cette idee",
+                "note cette info", "note bien ca", "prends note de ca", "enregistre ca",
+                "garde ca en note", "sauvegarde ca", "note moi ca",
+                "note that", "note this", "save that", "write that down", "jot that down", "take note of that",
+                "سجل هذا", "دون هذا", "احفظ هذا", "اكتب هذا", "سجلها", "دونها",
+            )
+        ) {
+            return CompanionIntent.NoteLastMessage
+        }
+
         val notePrefixes = listOf(
-            "note que ", "note ", "cree un bloc ", "ajoute un bloc ", "rappelle moi de ", "ecris ",
-            "take a note ", "note that ", "add note ", "remember to ", "create block ", "write ",
-            "سجل ملاحظة ", "اكتب ملاحظة ", "ملاحظة ", "اضف بطاقة ", "تذكر ان ",
-        )
+            "note ca : ", "note ca: ", "note ca ", "note-ca ", "note ceci ", "note bien ",
+            "note que ", "note moi ", "prends note de ", "prends note que ", "prends note ",
+            "enregistre cette note ", "garde en note ", "note ",
+            "cree un bloc ", "ajoute un bloc ", "rappelle moi de ", "ecris ",
+            "take a note ", "note down ", "jot down ", "note that ", "add note ", "remember to ",
+            "create block ", "write down ", "write ",
+            "سجل ملاحظة ", "اكتب ملاحظة ", "دون ملاحظة ", "سجل ", "دون ", "ملاحظة ", "اضف بطاقة ",
+        ).sortedByDescending { it.length }
         for (prefix in notePrefixes) {
             val normPrefix = normalize(prefix)
-            if (norm.startsWith(normPrefix)) {
-                val offset = raw.indexOf(' ').let { firstSpace ->
-                    // Extract cleanly after prefix word count so Arabic/accent lengths stay exact
-                    val wordsInPrefix = prefix.trim().split(' ').size
-                    val rawWords = raw.split(Regex("\\s+"))
-                    if (rawWords.size > wordsInPrefix) rawWords.drop(wordsInPrefix).joinToString(" ").trim()
-                    else if (firstSpace >= 0) raw.substring(firstSpace + 1).trim() else ""
+            if (norm.startsWith("$normPrefix ")) {
+                val wordsInPrefix = prefix.trim().split(Regex("\\s+")).size
+                val rawWords = raw.split(Regex("\\s+"))
+                val extracted = if (rawWords.size > wordsInPrefix) {
+                    rawWords.drop(wordsInPrefix).joinToString(" ").trim().trimStart(':', '-', '—').trim()
+                } else {
+                    raw.substringAfter(':', "").trim()
                 }
-                if (offset.isNotBlank()) return CompanionIntent.CreateNoteBlock(offset)
+                if (extracted.isNotBlank()) return CompanionIntent.CreateNoteBlock(extracted)
             }
         }
 

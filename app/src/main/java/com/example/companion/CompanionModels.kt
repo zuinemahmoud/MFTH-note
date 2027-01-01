@@ -120,5 +120,22 @@ sealed interface DictationState {
     data class AwaitingTitle(
         val content: String,
         val suggestedTitle: String,
+        val rawContent: String = content,
+        val aiCleaned: Boolean = false,
     ) : DictationState
 }
+
+@Serializable
+data class CompanionMemoryEntry(
+    val id: String,
+    val text: String,
+    val category: String = "pref",
+    val createdAtMs: Long = System.currentTimeMillis(),
+)
+
+@Serializable
+data class MusicPlaylist(
+    val id: String,
+    val name: String,
+    val trackIds: List<String> = emptyList(),
+)

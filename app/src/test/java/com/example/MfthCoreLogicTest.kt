@@ -1204,4 +1204,136 @@ class MfthCoreLogicTest {
         assertTrue(!com.example.companion.MusicPlayerController.isSupportedAudioFile("notes.pdf", "application/pdf"))
         assertTrue(!com.example.companion.MusicPlayerController.isSupportedAudioFile("photo.jpg", "image/jpeg"))
     }
+
+    @Test
+    fun `CompanionCommandParser parses memory intents in FR EN AR`() {
+        assertEquals(
+            CompanionIntent.RememberFact("j'aime le café"),
+            CompanionCommandParser.parse("souviens-toi que j'aime le café"),
+        )
+        assertEquals(
+            CompanionIntent.RememberFact("I prefer dark mode"),
+            CompanionCommandParser.parse("remember that I prefer dark mode"),
+        )
+        assertEquals(
+            CompanionIntent.RememberFact("أحب القهوة"),
+            CompanionCommandParser.parse("تذكر أن أحب القهوة"),
+        )
+        assertEquals(CompanionIntent.ListMemories, CompanionCommandParser.parse("qu'est-ce que tu sais sur moi"))
+        assertEquals(CompanionIntent.ListMemories, CompanionCommandParser.parse("what do you remember"))
+        assertEquals(CompanionIntent.ListMemories, CompanionCommandParser.parse("ماذا تتذكر"))
+
+        assertEquals(
+            CompanionIntent.ForgetFact("café"),
+            CompanionCommandParser.parse("oublie café"),
+        )
+        assertEquals(
+            CompanionIntent.ForgetFact("dark mode"),
+            CompanionCommandParser.parse("forget dark mode"),
+        )
+    }
+
+    @Test
+    fun `CompanionEngine cleans dictation locally and parses AI cleaned output`() {
+        val cleaned = com.example.companion.CompanionEngine.cleanDictationLocally("  euh   bonjour  dove   comment ça va  ")
+        assertTrue(cleaned.startsWith("B"))
+        assertFalse(cleaned.contains("  "))
+        assertFalse(cleaned.lowercase().contains("euh"))
+
+        val (title, body) = com.example.companion.CompanionEngine.parseAiCleanedDictation(
+            rawAiOutput = "TITLE: Plan de la semaine\nTEXT: Lundi finir le rapport. Mardi réviser le budget.",
+            fallbackText = "fallback text",
+            fallbackTitle = "Fallback Title",
+        )
+        assertEquals("Plan de la semaine", title)
+        assertEquals("Lundi finir le rapport. Mardi réviser le budget.", body)
+
+        val (fbTitle, fbBody) = com.example.companion.CompanionEngine.parseAiCleanedDictation(
+            rawAiOutput = "   ",
+            fallbackText = "fallback text",
+            fallbackTitle = "Fallback Title",
+        )
+        assertEquals("Fallback Title", fbTitle)
+        assertEquals("fallback text", fbBody)
+    }
+
+    @Test
+    fun `CompanionCopy formats memory snippet and MusicPlayerState filters visibleQueue`() {
+        assertEquals("", CompanionCopy.formatMemorySnippet(emptyList()))
+        val snippet = CompanionCopy.formatMemorySnippet(
+            listOf(
+                com.example.companion.CompanionMemoryEntry(id = "m1", text = "Prefers concise replies"),
+                com.example.companion.CompanionMemoryEntry(id = "m2", text = "Loves lo-fi music"),
+            ),
+            maxItems = 5,
+        )
+        assertTrue(snippet.contains("Prefers concise replies"))
+        assertTrue(snippet.contains("Loves lo-fi music"))
+
+        val t1 = com.example.companion.MusicTrack(id = "t1", title = "Track 1", artist = "A", uriString = "u1")
+        val t2 = com.example.companion.MusicTrack(id = "t2", title = "Track 2", artist = "B", uriString = "u2")
+        val pl = com.example.companion.MusicPlaylist(id = "pl_1", name = "Focus", trackIds = listOf("t2"))
+        val stateAll = com.example.companion.MusicPlayerState(queue = listOf(t1, t2), playlists = listOf(pl), activePlaylistId = null)
+        assertEquals(2, stateAll.visibleQueue.size)
+
+        val stateFiltered = stateAll.copy(activePlaylistId = "pl_1")
+        assertEquals(listOf(t2), stateFiltered.visibleQueue)
+    }
+
+    @Test
+    fun `CompanionCommandParser handles note ca, multitasking parseAll, and rich music controls`() {
+        assertEquals(CompanionIntent.NoteLastMessage, CompanionCommandParser.parse("note ça"))
+        assertEquals(CompanionIntent.NoteLastMessage, CompanionCommandParser.parse("note ca"))
+        assertEquals(CompanionIntent.NoteLastMessage, CompanionCommandParser.parse("note that"))
+        assertEquals(CompanionIntent.NoteLastMessage, CompanionCommandParser.parse("سجل هذا"))
+
+        assertEquals(
+            CompanionIntent.CreateNoteBlock("acheter du café"),
+            CompanionCommandParser.parse("note ça : acheter du café"),
+        )
+        assertEquals(
+            CompanionIntent.CreateNoteBlock("call Alex tomorrow"),
+            CompanionCommandParser.parse("note down call Alex tomorrow"),
+        )
+
+        val compound = CompanionCommandParser.parseAll("mets du lo-fi et note acheter du pain")
+        assertEquals(2, compound.size)
+        assertTrue(compound[0] is CompanionIntent.PlayMusic)
+        assertEquals(CompanionIntent.CreateNoteBlock("acheter du pain"), compound[1])
+
+        // Normal conversational sentence with "et" stays a single Chat turn!
+        val chatSingle = CompanionCommandParser.parseAll("j'aime le pain et le beurre")
+        assertEquals(1, chatSingle.size)
+        assertTrue(chatSingle.first() is CompanionIntent.Chat)
+
+        assertEquals(CompanionIntent.ControlMusic(com.example.companion.MusicControlAction.VOLUME_UP), CompanionCommandParser.parse("monte le son"))
+        assertEquals(CompanionIntent.ControlMusic(com.example.companion.MusicControlAction.VOLUME_DOWN), CompanionCommandParser.parse("baisse le volume"))
+        assertEquals(CompanionIntent.ControlMusic(com.example.companion.MusicControlAction.MUTE), CompanionCommandParser.parse("coupe le son"))
+        assertEquals(CompanionIntent.ControlMusic(com.example.companion.MusicControlAction.REPEAT), CompanionCommandParser.parse("mode répétition"))
+        assertEquals(CompanionIntent.ControlMusic(com.example.companion.MusicControlAction.RESTART), CompanionCommandParser.parse("recommence la piste"))
+        assertEquals(CompanionIntent.SetMusicVolume(40), CompanionCommandParser.parse("volume à 40%"))
+        assertEquals(CompanionIntent.SeekMusic(30), CompanionCommandParser.parse("avance 30 secondes"))
+        assertEquals(CompanionIntent.SeekMusic(-15), CompanionCommandParser.parse("recule 15 secondes"))
+    }
+
+    @Test
+    fun `CompanionCopy cleanForLiveSpeech strips markdown and live prompt avoids robotic clichés`() {
+        val raw = "## Titre\n- **Bonjour** l'ami\n`code` ici"
+        val clean = CompanionCopy.cleanForLiveSpeech(raw)
+        assertFalse(clean.contains("**"))
+        assertFalse(clean.contains("##"))
+        assertFalse(clean.contains("`"))
+        assertTrue(clean.contains("Bonjour"))
+
+        val prompt = CompanionCopy.systemPromptForChat(
+            curPrefs = UserPrefs(companionName = "Dove"),
+            projects = emptyList(),
+            playing = true,
+            trackTitle = "Focus Lo-Fi",
+            batteryPct = 80,
+            voiceLiveMode = true,
+        )
+        assertTrue(prompt.contains("Gemini Live"))
+        assertTrue(prompt.contains("Focus Lo-Fi"))
+    }
 }

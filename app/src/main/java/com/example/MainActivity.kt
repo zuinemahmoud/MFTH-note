@@ -41,8 +41,10 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import com.example.companion.CompanionCommandNavigation
 import com.example.companion.CompanionCopy
+import com.example.companion.DoveOverlayService
 import com.example.companion.MusicPlayerController
 import com.example.data.prefs.UserPrefs
+import kotlinx.coroutines.flow.first
 import com.example.data.wiki.WikiTargetRoute
 import com.example.ui.components.ClipboardAutoCapturedBanner
 import com.example.ui.components.DoveVoicePopup
@@ -178,6 +180,16 @@ class MainActivity : ComponentActivity() {
         )
         lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             app.container.privateLmAutoConnector.tryAutoConnect(force = false)
+            val p = runCatching { app.container.prefs.prefsFlow.first() }.getOrNull()
+            if (p != null) {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                    if (p.systemOverlayEnabled && DoveOverlayService.canDrawOverlays(this@MainActivity)) {
+                        DoveOverlayService.start(this@MainActivity)
+                    } else if (!p.systemOverlayEnabled || !DoveOverlayService.canDrawOverlays(this@MainActivity)) {
+                        DoveOverlayService.stop(this@MainActivity)
+                    }
+                }
+            }
         }
     }
 
@@ -277,6 +289,15 @@ private fun MfthNavHost(
                     android.widget.Toast.LENGTH_SHORT,
                 ).show()
             }
+        }
+    }
+
+    LaunchedEffect(activePrefs.systemOverlayEnabled) {
+        val ctx = navController.context
+        if (activePrefs.systemOverlayEnabled && DoveOverlayService.canDrawOverlays(ctx)) {
+            DoveOverlayService.start(ctx)
+        } else {
+            DoveOverlayService.stop(ctx)
         }
     }
 

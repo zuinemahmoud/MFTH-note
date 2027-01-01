@@ -1,6 +1,8 @@
 package com.example.data.model
 
+import com.example.companion.CompanionMemoryEntry
 import com.example.companion.CompanionPersonality
+import com.example.companion.MusicPlaylist
 import com.example.companion.MusicRepeatMode
 import com.example.companion.MusicTrack
 import kotlinx.serialization.Serializable
@@ -130,6 +132,12 @@ data class SettingsBackup(
     val musicPlaybackSpeed: Float = 1.0f,
     val musicAutoDuckOnSpeech: Boolean = true,
     val musicTracks: List<MusicTrack> = emptyList(),
+    val musicPlaylists: List<MusicPlaylist> = emptyList(),
+    val companionMemories: List<CompanionMemoryEntry> = emptyList(),
+    val dictationAiCleanup: Boolean = true,
+    val dictationAutoCopy: Boolean = true,
+    val dictationHandsFreeEnabled: Boolean = true,
+    val dictationTargetProjectId: String? = null,
 )
 
 @Serializable

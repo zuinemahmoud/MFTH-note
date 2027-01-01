@@ -9,7 +9,9 @@ import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.companion.CompanionMemoryEntry
 import com.example.companion.CompanionPersonality
+import com.example.companion.MusicPlaylist
 import com.example.companion.MusicRepeatMode
 import com.example.companion.MusicTrack
 import com.example.data.model.AiActionSlot
@@ -107,6 +109,13 @@ data class UserPrefs(
     val musicPlaybackSpeed: Float = 1.0f,
     val musicAutoDuckOnSpeech: Boolean = true,
     val musicTracks: List<MusicTrack> = emptyList(),
+    val musicPlaylists: List<MusicPlaylist> = emptyList(),
+    val activePlaylistId: String? = null,
+    val companionMemories: List<CompanionMemoryEntry> = emptyList(),
+    val dictationAiCleanup: Boolean = true,
+    val dictationAutoCopy: Boolean = true,
+    val dictationHandsFreeEnabled: Boolean = true,
+    val dictationTargetProjectId: String? = null,
 )
 
 class AppPreferences(
@@ -183,6 +192,13 @@ class AppPreferences(
         val MUSIC_SPEED = floatPreferencesKey("music_playback_speed")
         val MUSIC_AUTO_DUCK = booleanPreferencesKey("music_auto_duck_on_speech")
         val MUSIC_TRACKS = stringPreferencesKey("music_tracks_json")
+        val MUSIC_PLAYLISTS = stringPreferencesKey("music_playlists_json")
+        val ACTIVE_PLAYLIST_ID = stringPreferencesKey("active_playlist_id")
+        val COMPANION_MEMORIES = stringPreferencesKey("companion_memories_json")
+        val DICTATION_AI_CLEANUP = booleanPreferencesKey("dictation_ai_cleanup")
+        val DICTATION_AUTO_COPY = booleanPreferencesKey("dictation_auto_copy")
+        val DICTATION_HANDS_FREE = booleanPreferencesKey("dictation_hands_free_enabled")
+        val DICTATION_TARGET_PROJECT_ID = stringPreferencesKey("dictation_target_project_id")
     }
 
     val prefsFlow: Flow<UserPrefs> = context.dataStore.data.map { prefs ->
@@ -249,6 +265,14 @@ class AppPreferences(
         val musicTracks = prefs[Keys.MUSIC_TRACKS].orEmpty().let { raw ->
             if (raw.isBlank()) emptyList()
             else runCatching { json.decodeFromString<List<MusicTrack>>(raw) }.getOrDefault(emptyList())
+        }
+        val musicPlaylists = prefs[Keys.MUSIC_PLAYLISTS].orEmpty().let { raw ->
+            if (raw.isBlank()) emptyList()
+            else runCatching { json.decodeFromString<List<MusicPlaylist>>(raw) }.getOrDefault(emptyList())
+        }
+        val companionMemories = prefs[Keys.COMPANION_MEMORIES].orEmpty().let { raw ->
+            if (raw.isBlank()) emptyList()
+            else runCatching { json.decodeFromString<List<CompanionMemoryEntry>>(raw) }.getOrDefault(emptyList())
         }
 
         UserPrefs(
@@ -321,6 +345,13 @@ class AppPreferences(
             musicPlaybackSpeed = (prefs[Keys.MUSIC_SPEED] ?: 1.0f).coerceIn(0.5f, 1.75f),
             musicAutoDuckOnSpeech = prefs[Keys.MUSIC_AUTO_DUCK] ?: true,
             musicTracks = musicTracks,
+            musicPlaylists = musicPlaylists,
+            activePlaylistId = prefs[Keys.ACTIVE_PLAYLIST_ID]?.takeIf { it.isNotBlank() },
+            companionMemories = companionMemories,
+            dictationAiCleanup = prefs[Keys.DICTATION_AI_CLEANUP] ?: true,
+            dictationAutoCopy = prefs[Keys.DICTATION_AUTO_COPY] ?: true,
+            dictationHandsFreeEnabled = prefs[Keys.DICTATION_HANDS_FREE] ?: true,
+            dictationTargetProjectId = prefs[Keys.DICTATION_TARGET_PROJECT_ID]?.takeIf { it.isNotBlank() },
         )
     }
         .flowOn(Dispatchers.Default)
@@ -721,6 +752,40 @@ class AppPreferences(
         context.dataStore.edit { it[Keys.MUSIC_TRACKS] = json.encodeToString(tracks.take(200)) }
     }
 
+    suspend fun setMusicPlaylists(playlists: List<MusicPlaylist>) {
+        context.dataStore.edit { it[Keys.MUSIC_PLAYLISTS] = json.encodeToString(playlists.take(40)) }
+    }
+
+    suspend fun setActivePlaylistId(playlistId: String?) {
+        context.dataStore.edit { prefs ->
+            if (playlistId.isNullOrBlank()) prefs.remove(Keys.ACTIVE_PLAYLIST_ID)
+            else prefs[Keys.ACTIVE_PLAYLIST_ID] = playlistId
+        }
+    }
+
+    suspend fun setCompanionMemories(memories: List<CompanionMemoryEntry>) {
+        context.dataStore.edit { it[Keys.COMPANION_MEMORIES] = json.encodeToString(memories.take(120)) }
+    }
+
+    suspend fun setDictationAiCleanup(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.DICTATION_AI_CLEANUP] = enabled }
+    }
+
+    suspend fun setDictationAutoCopy(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.DICTATION_AUTO_COPY] = enabled }
+    }
+
+    suspend fun setDictationHandsFreeEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.DICTATION_HANDS_FREE] = enabled }
+    }
+
+    suspend fun setDictationTargetProjectId(projectId: String?) {
+        context.dataStore.edit { prefs ->
+            if (projectId.isNullOrBlank()) prefs.remove(Keys.DICTATION_TARGET_PROJECT_ID)
+            else prefs[Keys.DICTATION_TARGET_PROJECT_ID] = projectId
+        }
+    }
+
     suspend fun exportUserPromptPresets(): List<PromptPreset> = prefsFlow.first().userPromptPresets
 
     suspend fun exportSettingsBackup(): SettingsBackup {
@@ -789,6 +854,12 @@ class AppPreferences(
             musicPlaybackSpeed = cur.musicPlaybackSpeed,
             musicAutoDuckOnSpeech = cur.musicAutoDuckOnSpeech,
             musicTracks = cur.musicTracks,
+            musicPlaylists = cur.musicPlaylists,
+            companionMemories = cur.companionMemories,
+            dictationAiCleanup = cur.dictationAiCleanup,
+            dictationAutoCopy = cur.dictationAutoCopy,
+            dictationHandsFreeEnabled = cur.dictationHandsFreeEnabled,
+            dictationTargetProjectId = cur.dictationTargetProjectId,
         )
     }
 
@@ -879,6 +950,27 @@ class AppPreferences(
             prefs[Keys.MUSIC_AUTO_DUCK] = backup.musicAutoDuckOnSpeech
             if (backup.musicTracks.isNotEmpty()) {
                 prefs[Keys.MUSIC_TRACKS] = json.encodeToString(backup.musicTracks.take(200))
+            }
+            if (backup.musicPlaylists.isNotEmpty()) {
+                prefs[Keys.MUSIC_PLAYLISTS] = json.encodeToString(backup.musicPlaylists.take(40))
+            }
+            if (backup.companionMemories.isNotEmpty()) {
+                val existingMem = if (mergeFavorites) {
+                    prefs[Keys.COMPANION_MEMORIES].orEmpty().let { raw ->
+                        if (raw.isBlank()) emptyList()
+                        else runCatching { json.decodeFromString<List<CompanionMemoryEntry>>(raw) }.getOrDefault(emptyList())
+                    }
+                } else emptyList()
+                val mergedMem = (existingMem + backup.companionMemories)
+                    .distinctBy { it.text.trim().lowercase() }
+                    .take(120)
+                prefs[Keys.COMPANION_MEMORIES] = json.encodeToString(mergedMem)
+            }
+            prefs[Keys.DICTATION_AI_CLEANUP] = backup.dictationAiCleanup
+            prefs[Keys.DICTATION_AUTO_COPY] = backup.dictationAutoCopy
+            prefs[Keys.DICTATION_HANDS_FREE] = backup.dictationHandsFreeEnabled
+            backup.dictationTargetProjectId?.takeIf { it.isNotBlank() }?.let {
+                prefs[Keys.DICTATION_TARGET_PROJECT_ID] = it
             }
             if (backup.recentAppPackages.isNotEmpty()) {
                 prefs[Keys.RECENT_APP_PACKAGES] = json.encodeToString(backup.recentAppPackages.distinct().take(12))

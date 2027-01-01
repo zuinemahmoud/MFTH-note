@@ -49,7 +49,17 @@ data class MusicPlayerState(
     val sleepTimerRemainingSec: Int = 0,
     val isDucked: Boolean = false,
     val errorMessage: String? = null,
-)
+    val playlists: List<MusicPlaylist> = emptyList(),
+    val activePlaylistId: String? = null,
+) {
+    val visibleQueue: List<MusicTrack>
+        get() {
+            val pid = activePlaylistId ?: return queue
+            val playlist = playlists.firstOrNull { it.id == pid } ?: return queue
+            val idSet = playlist.trackIds.toSet()
+            return queue.filter { it.id in idSet }
+        }
+}
 
 sealed interface MusicPlayerEvent {
     data class TrackStarted(val track: MusicTrack) : MusicPlayerEvent
@@ -107,6 +117,9 @@ class MusicPlayerController(
     private var activeAmbientTrack: AudioTrack? = null
 
     @Volatile
+    private var volumeBeforeMute: Float = 0.85f
+
+    @Volatile
     private var currentLang: AppLanguage = AppLanguage.FR
 
     init {
@@ -126,10 +139,51 @@ class MusicPlayerController(
                         shuffle = p.musicShuffle,
                         repeatMode = p.musicRepeatMode,
                         playbackSpeed = p.musicPlaybackSpeed,
+                        playlists = p.musicPlaylists,
+                        activePlaylistId = p.activePlaylistId?.takeIf { pid -> p.musicPlaylists.any { it.id == pid } },
                     )
                 }
                 applyEffectiveVolume()
             }
+        }
+    }
+
+    fun createPlaylist(name: String): MusicPlaylist? {
+        val clean = name.trim().take(48)
+        if (clean.isBlank()) return null
+        val playlist = MusicPlaylist(id = "pl_${UUID.randomUUID()}", name = clean)
+        scope.launch {
+            val cur = prefs.prefsFlow.first().musicPlaylists
+            prefs.setMusicPlaylists(cur + playlist)
+        }
+        return playlist
+    }
+
+    fun deletePlaylist(playlistId: String) {
+        scope.launch {
+            val p = prefs.prefsFlow.first()
+            prefs.setMusicPlaylists(p.musicPlaylists.filterNot { it.id == playlistId })
+            if (p.activePlaylistId == playlistId) {
+                prefs.setActivePlaylistId(null)
+            }
+        }
+    }
+
+    fun selectPlaylist(playlistId: String?) {
+        scope.launch {
+            prefs.setActivePlaylistId(playlistId)
+        }
+    }
+
+    fun toggleTrackInPlaylist(playlistId: String, trackId: String) {
+        scope.launch {
+            val cur = prefs.prefsFlow.first().musicPlaylists
+            val updated = cur.map { pl ->
+                if (pl.id != playlistId) pl
+                else if (trackId in pl.trackIds) pl.copy(trackIds = pl.trackIds - trackId)
+                else pl.copy(trackIds = pl.trackIds + trackId)
+            }
+            prefs.setMusicPlaylists(updated)
         }
     }
 
@@ -465,7 +519,7 @@ class MusicPlayerController(
 
     fun next() {
         val cur = _state.value
-        val list = cur.queue
+        val list = cur.visibleQueue.ifEmpty { cur.queue }
         if (list.isEmpty()) return
         val currentIdx = list.indexOfFirst { it.id == cur.currentTrack?.id }
         val nextTrack = if (cur.shuffle && list.size > 1) {
@@ -484,7 +538,7 @@ class MusicPlayerController(
             seekTo(0L)
             return
         }
-        val list = cur.queue
+        val list = cur.visibleQueue.ifEmpty { cur.queue }
         if (list.isEmpty()) return
         val currentIdx = list.indexOfFirst { it.id == cur.currentTrack?.id }
         val prevIdx = if (currentIdx <= 0) list.lastIndex else currentIdx - 1
@@ -500,11 +554,66 @@ class MusicPlayerController(
         }
     }
 
+    fun seekRelative(deltaMs: Long) {
+        val cur = _state.value
+        if (cur.durationMs <= 0L || mediaPlayer == null) return
+        seekTo(cur.positionMs + deltaMs)
+    }
+
+    fun restartCurrent() {
+        val cur = _state.value.currentTrack ?: return
+        if (mediaPlayer != null && !cur.isAmbient) {
+            seekTo(0L)
+            if (!_state.value.isPlaying) {
+                runCatching { mediaPlayer?.start() }
+                _state.update { it.copy(isPlaying = true) }
+            }
+        } else {
+            playTrack(cur)
+        }
+    }
+
     fun setVolume(volume: Float) {
         val clamped = volume.coerceIn(0f, 1f)
+        if (clamped > 0.02f) volumeBeforeMute = clamped
         _state.update { it.copy(volume = clamped) }
         applyEffectiveVolume()
         scope.launch { prefs.setMusicVolume(clamped) }
+    }
+
+    fun adjustVolume(delta: Float): Int {
+        val next = (_state.value.volume + delta).coerceIn(0f, 1f)
+        setVolume(next)
+        return (next * 100f).toInt()
+    }
+
+    fun toggleMute(): Boolean {
+        val curVol = _state.value.volume
+        return if (curVol > 0.02f) {
+            volumeBeforeMute = curVol
+            setVolume(0f)
+            true
+        } else {
+            setVolume(volumeBeforeMute.coerceAtLeast(0.35f))
+            false
+        }
+    }
+
+    fun playPlaylistByQuery(rawQuery: String): MusicPlaylist? {
+        val q = CompanionCommandParser.normalize(rawQuery)
+        if (q.isBlank()) return null
+        val cur = _state.value
+        val pl = cur.playlists.firstOrNull {
+            CompanionCommandParser.normalize(it.name) == q ||
+                CompanionCommandParser.normalize(it.name).contains(q)
+        } ?: return null
+        selectPlaylist(pl.id)
+        val idSet = pl.trackIds.toSet()
+        val firstTrack = cur.queue.firstOrNull { it.id in idSet }
+        if (firstTrack != null) {
+            playTrack(firstTrack)
+        }
+        return pl
     }
 
     fun toggleShuffle() {

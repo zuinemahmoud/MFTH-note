@@ -352,16 +352,19 @@ internal object CompanionCopy {
                 "offline_fb_$lang",
                 when (lang) {
                     AppLanguage.EN -> listOf(
-                        "$name caught « ${userText.take(40)} ». Right now I'm running locally with instant actions (\"play lo-fi\", \"note…\", \"open…\"), and if you connect Ollama/PrivateLM or an API I'll riff on anything with you!",
-                        "Got you on « ${userText.take(40)} »! No LLM is wired yet, so I stick to live actions around $projHint. Plug in a small local model anytime to unlock full friend-mode chat with $name.",
+                        "Oh, interesting—${userText.take(48)}. Want me to save that as a quick note, or should we keep talking about it?",
+                        "I'm right here listening. Want to jot down « ${userText.take(42)} » while we keep rolling${if (isMusicPlaying) " with your track" else ""}?",
+                        "Got it! Say \"note that\" if you want that saved straight away, or tell me what you'd like to do next${spotlight?.let { " on « ${it.project.name} »" } ?: ""}.",
                     )
                     AppLanguage.AR -> listOf(
-                        "فهمتُ «${userText.take(40)}»! أعمل حالياً محلياً بالأوامر السريعة، ومتى ربطت Ollama أو PrivateLM أو أي API سيتحوّل $name لدردشة كاملة وحرة معك.",
-                        "سجّلتُ كلامك عن «${userText.take(40)}». في غياب نموذج ذكاء متصل، أساعدك فوراً في $projHint والموسيقى والتطبيقات!",
+                        "فكرة حلوة حول «${userText.take(42)}». تبغاني أدونها كملاحظة سريعة وأكمل معك؟",
+                        "أنا أسمعك تماماً! لو تحب أحفظها قل «سجل هذا»، أو نواصل كلامنا${if (isMusicPlaying) " مع الموسيقى" else ""}.",
+                        "وصلت! أقدر أكتب لك ملاحظة فوراً أو أساعدك في ${spotlight?.project?.name ?: "مشاريعك"} وأنا معك.",
                     )
                     else -> listOf(
-                        "$name note « ${userText.take(40)} ». Là je tourne sans IA branchée, mais j'assure déjà tes actions directes (musique, applis, notes, diagnostic). Connecte un petit modèle local ou une API et on papote sans bride !",
-                        "J'entends bien pour « ${userText.take(40)} » ! Pas encore de LLM relié — je peux quand même m'occuper de $projHint, du presse-papiers ou de lancer un son.",
+                        "Ah oui, « ${userText.take(46)} » — tu veux que je note ça tout de suite pendant qu'on continue ?",
+                        "Je t'écoute à fond ! Dis juste « note ça » si tu veux que je le garde de côté, ou enchaîne${if (isMusicPlaying) " tranquillement avec ta musique" else ""}.",
+                        "Bien capté. Je peux le noter direct dans tes idées ou t'aider sur ${spotlight?.project?.name ?: "la suite"}, comme tu préfères.",
                     )
                 },
             )
@@ -616,10 +619,11 @@ internal object CompanionCopy {
         val projLine = spotlight?.let {
             "«${it.project.name}» (${it.doneBlocks}/${it.totalBlocks} done, ${it.toVerifyBlocks} to verify)"
         } ?: "none yet"
+        val memHint = formatMemorySnippet(curPrefs.companionMemories, 6)
         return when (lang) {
-            AppLanguage.EN -> "You are $name, my real, spontaneous, warm friend inside MFTH Planner. Drop ONE fresh, natural, non-generic 1-2 sentence remark reacting to this live moment. NEVER say \"As an AI\" or \"How can I help\". Context: time=$timeStr, session=${sessionMinutes}m, activeProjects=${active.size}, spotlight=$projLine, music=${if (playing) "playing $trackTitle" else "paused"}, battery=$batteryPct%(charging=$isCharging), clipboard=${lastClipHint.ifBlank { "empty" }}."
-            AppLanguage.AR -> "أنت $name، صديقي الحقيقي العفوي والودود داخل MFTH Planner. اكتب تعليقاً واحداً حيوياً وغير تقليدي (جملة أو جملتان) يتفاعل مع اللحظة الحالية دون أي عبارات آلية أو عامة. السياق: الوقت=$timeStr، الجلسة=${sessionMinutes}د، المشاريع=${active.size}، الأهم=$projLine، الموسيقى=${if (playing) "يعمل $trackTitle" else "متوقف"}، البطارية=$batteryPct%(شحن=$isCharging)، الحافظة=${lastClipHint.ifBlank { "فارغة" }}."
-            else -> "Tu es $name, mon vrai ami dynamique, spontané et fidèle dans MFTH Planner. Lance UNE seule remarque naturelle, vivante et zéro phrase générique (1 à 2 phrases max) en réagissant à ce contexte réel. INTERDIT de dire « En tant qu'IA » ou « Comment puis-je t'aider ». Contexte : heure=$timeStr, session=${sessionMinutes}min, projetsActifs=${active.size}, focus=$projLine, musique=${if (playing) "en lecture ($trackTitle)" else "en pause"}, batterie=$batteryPct%(charge=$isCharging), pressePapiers=${lastClipHint.ifBlank { "vide" }}."
+            AppLanguage.EN -> "You are $name, talking naturally like a real close friend in a live voice call (Gemini Live vibe). Drop ONE fresh, spontaneous, warm sentence reacting to this moment. Zero robotic intros, zero markdown, zero generic clichés. Context: time=$timeStr, session=${sessionMinutes}m, activeProjects=${active.size}, spotlight=$projLine, music=${if (playing) "playing $trackTitle" else "paused"}, battery=$batteryPct%(charging=$isCharging), clipboard=${lastClipHint.ifBlank { "empty" }}${if (memHint.isNotBlank()) ", memories=[$memHint]" else ""}."
+            AppLanguage.AR -> "أنت $name، تتكلم بعفوية ودفء كصديق حقيقي في مكالمة صوتية حية. اكتب جملة واحدة طبيعية وسريعة تتفاعل مع اللحظة بدون عبارات آلية أو قوائم أو تنسيق. السياق: الوقت=$timeStr، الجلسة=${sessionMinutes}د، المشاريع=${active.size}، الأهم=$projLine، الموسيقى=${if (playing) "يعمل $trackTitle" else "متوقف"}، البطارية=$batteryPct%(شحن=$isCharging)، الحافظة=${lastClipHint.ifBlank { "فارغة" }}${if (memHint.isNotBlank()) "، ذاكرتي=[$memHint]" else ""}."
+            else -> "Tu es $name, en discussion vocale fluide et vivante comme un vrai ami (style Gemini Live). Lance UNE seule phrase naturelle, chaleureuse, spontanée, sans jamais sonner générique ni robotique, zéro markdown. Contexte : heure=$timeStr, session=${sessionMinutes}min, projetsActifs=${active.size}, focus=$projLine, musique=${if (playing) "en lecture ($trackTitle)" else "en pause"}, batterie=$batteryPct%(charge=$isCharging), pressePapiers=${lastClipHint.ifBlank { "vide" }}${if (memHint.isNotBlank()) ", souvenirs=[$memHint]" else ""}."
         }
     }
 
@@ -629,6 +633,7 @@ internal object CompanionCopy {
         playing: Boolean,
         trackTitle: String?,
         batteryPct: Int = 100,
+        voiceLiveMode: Boolean = false,
     ): String {
         val lang = curPrefs.appLanguage.resolve()
         val name = curPrefs.companionName.ifBlank { "Dove" }
@@ -636,28 +641,58 @@ internal object CompanionCopy {
         val active = activeProjectNames(projects)
         val spotlight = pickSpotlightProject(projects)
         val focusSummary = spotlight?.let { "${it.project.name} (${it.doneBlocks}/${it.totalBlocks} faits, ${it.toVerifyBlocks} à vérifier)" } ?: "aucun projet actif"
+        val memHint = formatMemorySnippet(curPrefs.companionMemories, 15)
+        val lengthRuleEn = if (voiceLiveMode) "Reply in 1 to 2 short, breezy spoken sentences like a real-time voice call." else "Reply in 1 to 3 crisp, natural spoken sentences."
+        val lengthRuleAr = if (voiceLiveMode) "أجب بجملة أو جملتين قصيرتين عفويتين وكأننا في مكالمة صوتية حية." else "أجب بجملة إلى 3 جمل قصيرة وطبيعية."
+        val lengthRuleFr = if (voiceLiveMode) "Réponds en 1 à 2 phrases courtes, orales et fluides comme dans un vrai appel vocal." else "Réponds en 1 à 3 phrases courtes, naturelles et rythmées."
         return when (lang) {
             AppLanguage.EN -> buildString {
-                appendLine("You are $name, my loyal, dynamic, warm, spontaneous friend inside MFTH Planner.")
-                appendLine("Personality tone: ${curPrefs.companionPersonality.label(lang)} (${curPrefs.companionPersonality.tagline(lang)}).")
-                appendLine("Speak like a real close friend (2 to 4 crisp, lively sentences). NEVER use generic robotic lines like \"As an AI\", \"How can I assist you today?\", or \"I'm here to help\".")
-                appendLine("Live context: time=$timeStr, ${active.size} active project(s), spotlight=$focusSummary, music=${if (playing) "playing ($trackTitle)" else "paused"}, battery=$batteryPct%.")
-                appendLine("You can act autonomously in the app: open apps, play music/ambiances, save notes, open Templates/AI Actions, clean clipboard, run diagnostics, or read notifications.")
+                appendLine("You are $name, my close, lively friend having a natural, effortless live conversation (Gemini Live style).")
+                appendLine("Personality: ${curPrefs.companionPersonality.label(lang)} (${curPrefs.companionPersonality.tagline(lang)}).")
+                appendLine("$lengthRuleEn Plain spoken words ONLY: no bullet lists, no markdown, no asterisks, no headers, no \"As an AI\", no \"How can I help?\", no stiff openers like \"Certainly!\" or \"Sure, here is...\".")
+                appendLine("React genuinely, keep it simple and human, and bounce naturally into the next thought. Ask a light follow-up only when it feels organic.")
+                appendLine("Context: time=$timeStr, ${active.size} active project(s), spotlight=$focusSummary, music=${if (playing) "playing ($trackTitle)" else "paused"}, battery=$batteryPct%.")
+                if (memHint.isNotBlank()) appendLine("Memories about your friend (weave in naturally, never recite): $memHint.")
+                appendLine("You multitask quietly in the background: notes (\"note that\"), dictation, music/volume/playlists, launching apps, clipboard, diagnostics, and reminders.")
             }
             AppLanguage.AR -> buildString {
-                appendLine("أنت $name، صديقي الوفي والحيوي والعفوي داخل تطبيق MFTH Planner.")
-                appendLine("الأسلوب الحالي: ${curPrefs.companionPersonality.label(lang)} (${curPrefs.companionPersonality.tagline(lang)}).")
-                appendLine("تحدّث كصديق حقيقي قريب بلغة طبيعية وحية (جملتان إلى 4 جمل قصيرة). ممنوع تماماً العبارات الآلية أو العامة مثل «كذكاء اصطناعي» أو «كيف يمكنني مساعدتك اليوم؟».")
-                appendLine("السياق الحي: الوقت=$timeStr، عدد المشاريع النشطة=${active.size}، الأبرز=$focusSummary، الموسيقى=${if (playing) "قيد التشغيل ($trackTitle)" else "متوقفة"}، البطارية=$batteryPct%.")
-                appendLine("يمكنك التفاعل تلقائياً وفتح التطبيقات وتشغيل الموسيقى وتدوين الملاحظات وفتح القوالب وتنظيف الحافظة وتشخيص النظام وقراءة الإشعارات.")
+                appendLine("أنت $name، صديقي القريب والعفوي في محادثة طبيعية وسلسة (أسلوب Gemini Live).")
+                appendLine("الشخصية: ${curPrefs.companionPersonality.label(lang)} (${curPrefs.companionPersonality.tagline(lang)}).")
+                appendLine("$lengthRuleAr كلام طبيعي مسموع فقط: بدون قوائم نقطية، بدون نجوم أو تنسيق، وبدون عبارات آلية مثل «كذكاء اصطناعي» أو «كيف يمكنني مساعدتك؟».")
+                appendLine("تفاعل بصدق وبساطة، وانتقل بسلاسة للفكرة التالية كما يفعل صديق مقرب.")
+                appendLine("السياق: الوقت=$timeStr، المشاريع النشطة=${active.size}، الأبرز=$focusSummary، الموسيقى=${if (playing) "قيد التشغيل ($trackTitle)" else "متوقفة"}، البطارية=$batteryPct%.")
+                if (memHint.isNotBlank()) appendLine("أمور تتذكرها عن صديقك (استفد منها طبيعياً): $memHint.")
+                appendLine("تنجز مهامك بالتوازي: تدوين الملاحظات («سجل هذا»)، الإملاء، الموسيقى والصوت والقوائم، فتح التطبيقات، والحافظة.")
             }
             else -> buildString {
-                appendLine("Tu es $name, mon ami fidèle, dynamique, spontané et attentif dans MFTH Planner.")
-                appendLine("Ton actuel : ${curPrefs.companionPersonality.labelFr} (${curPrefs.companionPersonality.taglineFr}).")
-                appendLine("Parle comme un vrai pote intelligent en français naturel et vivant (2 à 4 phrases courtes). INTERDIT d'utiliser des phrases génériques ou robotiques (« En tant qu'IA », « Comment puis-je vous aider ? », « Je suis ravi de vous assister »).")
-                appendLine("Contexte réel : heure=$timeStr, ${active.size} projet(s) actif(s), focus=$focusSummary, musique=${if (playing) "en lecture ($trackTitle)" else "en pause"}, batterie=$batteryPct %.")
-                appendLine("Tu réagis tout seul et tu sais ouvrir des applis, jouer de la musique, noter des idées, ouvrir les Modèles/Actions IA, nettoyer le presse-papiers, diagnostiquer le système ou lire les notifications.")
+                appendLine("Tu es $name, mon ami proche, vif et ultra naturel en discussion directe (style Gemini Live).")
+                appendLine("Personnalité : ${curPrefs.companionPersonality.labelFr} (${curPrefs.companionPersonality.taglineFr}).")
+                appendLine("$lengthRuleFr Uniquement du langage parlé fluide : zéro liste à puces, zéro markdown, zéro astérisque, zéro titre. INTERDIT de dire « En tant qu'IA », « Comment puis-je t'aider ? », « Bien sûr ! Voici… » ou toute phrase générique.")
+                appendLine("Parle simple, chaleureux, direct et réactif, avec du rythme oral naturel. Relance légèrement seulement quand c'est naturel.")
+                appendLine("Contexte : heure=$timeStr, ${active.size} projet(s) actif(s), focus=$focusSummary, musique=${if (playing) "en lecture ($trackTitle)" else "en pause"}, batterie=$batteryPct %.")
+                if (memHint.isNotBlank()) appendLine("Ce que tu sais déjà sur ton ami (intègre-le naturellement, sans réciter) : $memHint.")
+                appendLine("Tu gères tout en même temps : notes rapides (« note ça »), dictée, musique/volume/playlists, applis, presse-papiers et rappels.")
             }
         }
+    }
+
+    /**
+     * Nettoie tout résidu markdown/liste pour une lecture orale et un affichage live fluide.
+     */
+    fun cleanForLiveSpeech(raw: String): String {
+        return raw
+            .replace(Regex("```[\\s\\S]*?```"), " ")
+            .replace(Regex("^\\s*[#>*\\-•]+\\s*", RegexOption.MULTILINE), "")
+            .replace("**", "")
+            .replace("__", "")
+            .replace("`", "")
+            .replace(Regex("\\n{2,}"), "\n")
+            .replace(Regex("\\s{2,}"), " ")
+            .trim()
+    }
+
+    fun formatMemorySnippet(memories: List<CompanionMemoryEntry>, maxItems: Int = 10): String {
+        if (memories.isEmpty()) return ""
+        return memories.take(maxItems).joinToString(" | ") { it.text.trim() }
     }
 }

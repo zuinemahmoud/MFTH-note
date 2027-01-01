@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -27,19 +28,26 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
+import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
+import androidx.compose.material.icons.automirrored.outlined.VolumeDown
+import androidx.compose.material.icons.automirrored.outlined.VolumeOff
+import androidx.compose.material.icons.automirrored.outlined.VolumeUp
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material.icons.outlined.Forward10
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.Psychology
 import androidx.compose.material.icons.outlined.Repeat
 import androidx.compose.material.icons.outlined.RepeatOne
+import androidx.compose.material.icons.outlined.Replay10
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Shuffle
 import androidx.compose.material.icons.outlined.SkipNext
@@ -48,7 +56,9 @@ import androidx.compose.material.icons.outlined.Spa
 import androidx.compose.material.icons.outlined.Star
 import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material.icons.outlined.Timer
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
@@ -80,9 +90,11 @@ import com.example.companion.CompanionActivityEntry
 import com.example.companion.CompanionCopy
 import com.example.companion.CompanionNotificationRecord
 import com.example.companion.CompanionPersonality
+import com.example.companion.DoveOverlayService
 import com.example.companion.MusicPlayerController
 import com.example.companion.MusicPlayerState
 import com.example.companion.MusicRepeatMode
+import com.example.companion.MusicTrack
 import com.example.data.i18n.LocalAppLanguage
 import com.example.data.i18n.LocalStrings
 import com.example.data.i18n.label
@@ -116,6 +128,125 @@ fun CompanionMusicTab(
         if (treeUri != null) {
             musicPlayer.scanAudioFolderUri(treeUri, onResult = onAddTracksCount)
         }
+    }
+
+    var showCreatePlaylistDialog by remember { mutableStateOf(false) }
+    var newPlaylistName by remember { mutableStateOf("") }
+    var trackForPlaylistDialog by remember { mutableStateOf<MusicTrack?>(null) }
+    val activePlaylist = remember(musicState.playlists, musicState.activePlaylistId) {
+        musicState.playlists.firstOrNull { it.id == musicState.activePlaylistId }
+    }
+    val displayedQueue = musicState.visibleQueue
+
+    if (showCreatePlaylistDialog) {
+        AlertDialog(
+            onDismissRequest = { showCreatePlaylistDialog = false },
+            title = {
+                Text(CompanionCopy.t(lang, "Nouvelle playlist", "New playlist", "قائمة تشغيل جديدة"))
+            },
+            text = {
+                OutlinedTextField(
+                    value = newPlaylistName,
+                    onValueChange = { newPlaylistName = it },
+                    placeholder = {
+                        Text(CompanionCopy.t(lang, "Ex : Focus matin", "e.g. Morning focus", "مثال: تركيز الصباح"))
+                    },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("playlist_name_input"),
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val created = musicPlayer.createPlaylist(newPlaylistName)
+                        if (created != null) {
+                            musicPlayer.selectPlaylist(created.id)
+                        }
+                        newPlaylistName = ""
+                        showCreatePlaylistDialog = false
+                    },
+                    enabled = newPlaylistName.isNotBlank(),
+                    modifier = Modifier.testTag("playlist_create_confirm_button"),
+                ) {
+                    Text(CompanionCopy.t(lang, "Créer", "Create", "إنشاء"))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showCreatePlaylistDialog = false }) {
+                    Text(s.common.cancel)
+                }
+            },
+        )
+    }
+
+    trackForPlaylistDialog?.let { targetTrack ->
+        AlertDialog(
+            onDismissRequest = { trackForPlaylistDialog = null },
+            title = {
+                Text(
+                    CompanionCopy.t(
+                        lang,
+                        "Playlists pour « ${targetTrack.title} »",
+                        "Playlists for \"${targetTrack.title}\"",
+                        "قوائم التشغيل لـ «${targetTrack.title}»",
+                    ),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            },
+            text = {
+                if (musicState.playlists.isEmpty()) {
+                    Text(
+                        CompanionCopy.t(
+                            lang,
+                            "Crée d'abord une playlist pour y ranger tes morceaux.",
+                            "Create a playlist first to organize your tracks.",
+                            "أنشئ قائمة تشغيل أولاً لتنظيم مقاطعك.",
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        musicState.playlists.forEach { pl ->
+                            val included = targetTrack.id in pl.trackIds
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { musicPlayer.toggleTrackInPlaylist(pl.id, targetTrack.id) }
+                                    .padding(vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Checkbox(
+                                    checked = included,
+                                    onCheckedChange = { musicPlayer.toggleTrackInPlaylist(pl.id, targetTrack.id) },
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    "${pl.name} (${pl.trackIds.size})",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { trackForPlaylistDialog = null }) {
+                    Text(CompanionCopy.t(lang, "Terminé", "Done", "تم"))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        trackForPlaylistDialog = null
+                        showCreatePlaylistDialog = true
+                    },
+                ) {
+                    Text(CompanionCopy.t(lang, "+ Playlist", "+ Playlist", "+ قائمة"))
+                }
+            },
+        )
     }
 
     LazyColumn(
@@ -226,7 +357,63 @@ fun CompanionMusicTab(
                         }
                     }
 
-                    Text("${s.companion.volumeLabel} (${(musicState.volume * 100).toInt()} %)", style = MaterialTheme.typography.labelSmall)
+                    if (musicState.durationMs > 0L) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            OutlinedButton(
+                                onClick = { musicPlayer.seekRelative(-10_000L) },
+                                modifier = Modifier.testTag("music_seek_back_10"),
+                            ) {
+                                Icon(Icons.Outlined.Replay10, contentDescription = "-10s", modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("-10s")
+                            }
+                            Spacer(modifier = Modifier.width(12.dp))
+                            OutlinedButton(
+                                onClick = { musicPlayer.seekRelative(10_000L) },
+                                modifier = Modifier.testTag("music_seek_fwd_10"),
+                            ) {
+                                Icon(Icons.Outlined.Forward10, contentDescription = "+10s", modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("+10s")
+                            }
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text("${s.companion.volumeLabel} (${(musicState.volume * 100).toInt()} %)", style = MaterialTheme.typography.labelSmall)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(
+                                onClick = { musicPlayer.adjustVolume(-0.1f) },
+                                modifier = Modifier.testTag("music_volume_down_button"),
+                            ) {
+                                Icon(Icons.AutoMirrored.Outlined.VolumeDown, contentDescription = CompanionCopy.t(lang, "Baisser", "Down", "خفض"))
+                            }
+                            IconButton(
+                                onClick = { musicPlayer.toggleMute() },
+                                modifier = Modifier.testTag("music_mute_button"),
+                            ) {
+                                Icon(
+                                    if (musicState.volume <= 0.02f) Icons.AutoMirrored.Outlined.VolumeOff else Icons.AutoMirrored.Outlined.VolumeUp,
+                                    contentDescription = CompanionCopy.t(lang, "Muet", "Mute", "كتم"),
+                                    tint = if (musicState.volume <= 0.02f) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                            IconButton(
+                                onClick = { musicPlayer.adjustVolume(0.1f) },
+                                modifier = Modifier.testTag("music_volume_up_button"),
+                            ) {
+                                Icon(Icons.AutoMirrored.Outlined.VolumeUp, contentDescription = CompanionCopy.t(lang, "Monter", "Up", "رفع"))
+                            }
+                        }
+                    }
                     Slider(
                         value = musicState.volume,
                         onValueChange = musicPlayer::setVolume,
@@ -312,7 +499,73 @@ fun CompanionMusicTab(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text("${s.companion.localTracksTitle} (${musicState.queue.size})", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        CompanionCopy.t(
+                            lang,
+                            "Playlists (${musicState.playlists.size})",
+                            "Playlists (${musicState.playlists.size})",
+                            "قوائم التشغيل (${musicState.playlists.size})",
+                        ),
+                        style = MaterialTheme.typography.titleSmall,
+                    )
+                    if (activePlaylist != null) {
+                        TextButton(
+                            onClick = { musicPlayer.deletePlaylist(activePlaylist.id) },
+                            modifier = Modifier.testTag("playlist_delete_active_button"),
+                        ) {
+                            Icon(Icons.Outlined.DeleteOutline, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(s.common.delete)
+                        }
+                    }
+                }
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    item {
+                        FilterChip(
+                            selected = activePlaylist == null,
+                            onClick = { musicPlayer.selectPlaylist(null) },
+                            label = {
+                                Text(
+                                    CompanionCopy.t(
+                                        lang,
+                                        "Toutes (${musicState.queue.size})",
+                                        "All (${musicState.queue.size})",
+                                        "الكل (${musicState.queue.size})",
+                                    )
+                                )
+                            },
+                            modifier = Modifier.testTag("playlist_chip_all"),
+                        )
+                    }
+                    items(musicState.playlists, key = { it.id }) { pl ->
+                        FilterChip(
+                            selected = activePlaylist?.id == pl.id,
+                            onClick = { musicPlayer.selectPlaylist(pl.id) },
+                            label = { Text("${pl.name} (${pl.trackIds.size})") },
+                            modifier = Modifier.testTag("playlist_chip_${pl.id}"),
+                        )
+                    }
+                    item {
+                        FilterChip(
+                            selected = false,
+                            onClick = { showCreatePlaylistDialog = true },
+                            leadingIcon = { Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                            label = { Text(CompanionCopy.t(lang, "Playlist", "Playlist", "قائمة")) },
+                            modifier = Modifier.testTag("playlist_add_button"),
+                        )
+                    }
+                }
+            }
+        }
+
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("${s.companion.localTracksTitle} (${displayedQueue.size})", style = MaterialTheme.typography.titleSmall)
                     FilledTonalButton(
                         onClick = { audioPicker.launch(arrayOf("audio/*")) },
                         modifier = Modifier.testTag("music_add_files_button"),
@@ -342,7 +595,22 @@ fun CompanionMusicTab(
             }
         }
 
-        items(musicState.queue, key = { it.id }) { track ->
+        if (activePlaylist != null && displayedQueue.isEmpty()) {
+            item {
+                Text(
+                    CompanionCopy.t(
+                        lang,
+                        "Cette playlist est vide — appuie sur l'icône Playlist d'une piste dans « Toutes » pour l'ajouter.",
+                        "This playlist is empty—tap the playlist icon on any track in \"All\" to add it.",
+                        "هذه القائمة فارغة — اضغط على أيقونة القائمة في أي مقطع ضمن «الكل» لإضافته.",
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+
+        items(displayedQueue, key = { it.id }) { track ->
             val isCurrent = musicState.currentTrack?.id == track.id
             Surface(
                 shape = RoundedCornerShape(12.dp),
@@ -372,6 +640,20 @@ fun CompanionMusicTab(
                             },
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    IconButton(
+                        onClick = { trackForPlaylistDialog = track },
+                        modifier = Modifier.testTag("music_track_playlist_button_${track.id}"),
+                    ) {
+                        Icon(
+                            Icons.AutoMirrored.Outlined.PlaylistAdd,
+                            contentDescription = CompanionCopy.t(
+                                lang,
+                                "Ajouter à une playlist",
+                                "Add to playlist",
+                                "إضافة إلى قائمة تشغيل",
+                            ),
                         )
                     }
                     if (!track.isAmbient) {
@@ -515,12 +797,20 @@ fun CompanionAutonomyTab(
     onNotifySystemChange: (Boolean) -> Unit,
     onAutoDuckChange: (Boolean) -> Unit,
     onIntervalChange: (Int) -> Unit,
+    onSystemOverlayChange: (Boolean) -> Unit = {},
+    onDictationAiCleanupChange: (Boolean) -> Unit = {},
+    onDictationAutoCopyChange: (Boolean) -> Unit = {},
+    onDictationHandsFreeChange: (Boolean) -> Unit = {},
+    onAddMemory: (String) -> Unit = {},
+    onDeleteMemory: (String) -> Unit = {},
+    onClearMemories: () -> Unit = {},
     onTriggerNow: () -> Unit,
     onEmitSampleNotif: () -> Unit,
 ) {
     val lang = LocalAppLanguage.current
     val s = LocalStrings.current
     var nameDraft by remember(prefs.companionName) { mutableStateOf(prefs.companionName) }
+    var memoryDraft by remember { mutableStateOf("") }
     val notifPermLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
     ) { }
@@ -671,6 +961,206 @@ fun CompanionAutonomyTab(
             onAutoDuckChange,
         )
 
+        val overlayGranted = DoveOverlayService.canDrawOverlays(appContext)
+        AutonomyToggle(
+            title = CompanionCopy.t(
+                lang,
+                "Bulle flottante en arrière-plan",
+                "Floating bubble over other apps",
+                "فقاعة عائمة فوق التطبيقات الأخرى",
+            ),
+            subtitle = if (overlayGranted) {
+                CompanionCopy.t(
+                    lang,
+                    "Affiche Dove par-dessus les autres applis (appuie pour parler, appui long pour masquer).",
+                    "Shows Dove over other apps (tap to talk, long-press to hide).",
+                    "يُظهر Dove فوق التطبيقات (اضغط للتحدث، مطولاً للإخفاء).",
+                )
+            } else {
+                CompanionCopy.t(
+                    lang,
+                    "Autorisation « Afficher par-dessus » requise — toucher pour ouvrir les réglages Android.",
+                    "\"Display over other apps\" permission needed—tap to open Android settings.",
+                    "يتطلب إذن «العرض فوق التطبيقات» — اضغط لفتح إعدادات أندرويد.",
+                )
+            },
+            checked = prefs.systemOverlayEnabled && overlayGranted,
+            onCheckedChange = { enable ->
+                if (enable) {
+                    if (DoveOverlayService.canDrawOverlays(appContext)) {
+                        onSystemOverlayChange(true)
+                        DoveOverlayService.start(appContext)
+                    } else {
+                        onSystemOverlayChange(true)
+                        android.widget.Toast.makeText(
+                            appContext,
+                            CompanionCopy.t(
+                                lang,
+                                "Active « Autoriser la superposition » puis reviens dans MFTH Planner.",
+                                "Enable \"Allow display over other apps\", then return to MFTH Planner.",
+                                "فعّل «السماح بالعرض فوق التطبيقات» ثم ارجع للتطبيق.",
+                            ),
+                            android.widget.Toast.LENGTH_LONG,
+                        ).show()
+                        runCatching { appContext.startActivity(DoveOverlayService.buildOverlaySettingsIntent(appContext)) }
+                    }
+                } else {
+                    onSystemOverlayChange(false)
+                    DoveOverlayService.stop(appContext)
+                }
+            },
+        )
+
+        HorizontalDivider()
+        Text(
+            CompanionCopy.t(lang, "Dictée vocale intelligente", "Smart voice dictation", "الإملاء الصوتي الذكي"),
+            style = MaterialTheme.typography.titleMedium,
+        )
+        AutonomyToggle(
+            CompanionCopy.t(lang, "Dictée mains libres continue", "Hands-free continuous dictation", "إملاء متواصل بدون استخدام اليدين"),
+            CompanionCopy.t(
+                lang,
+                "Garde le micro ouvert jusqu'à « arrête dicter » (permission RECORD_AUDIO optionnelle).",
+                "Keeps the mic listening until you say \"stop dictating\" (optional RECORD_AUDIO).",
+                "يبقي الميكروفون مفتوحاً حتى تقول «توقف عن الإملاء».",
+            ),
+            prefs.dictationHandsFreeEnabled,
+            onDictationHandsFreeChange,
+        )
+        AutonomyToggle(
+            CompanionCopy.t(lang, "Nettoyage & titre IA en fin de dictée", "AI cleanup & title after dictation", "تنظيف وعنوان بالذكاء بعد الإملاء"),
+            CompanionCopy.t(
+                lang,
+                "Corrige ponctuation/fluidité et propose un titre clair (fallback local hors ligne).",
+                "Fixes punctuation/flow and suggests a clear title (local offline fallback).",
+                "يصحّح علامات الترقيم ويقترح عنواناً واضحاً.",
+            ),
+            prefs.dictationAiCleanup,
+            onDictationAiCleanupChange,
+        )
+        AutonomyToggle(
+            CompanionCopy.t(lang, "Copie automatique au presse-papiers", "Auto-copy to clipboard", "نسخ تلقائي إلى الحافظة"),
+            CompanionCopy.t(
+                lang,
+                "Copie chaque dictée enregistrée et l'ajoute au projet « Dictées vocales Dove ».",
+                "Copies every saved dictation and files it in \"Dove Voice Dictations\".",
+                "ينسخ كل إملاء محفوظ ويحفظه في مشروع «إملاءات Dove الصوتية».",
+            ),
+            prefs.dictationAutoCopy,
+            onDictationAutoCopyChange,
+        )
+
+        HorizontalDivider()
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(Icons.Outlined.Psychology, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                Text(
+                    CompanionCopy.t(
+                        lang,
+                        "Mémoire locale de Dove (${prefs.companionMemories.size})",
+                        "Dove local memory (${prefs.companionMemories.size})",
+                        "ذاكرة Dove المحلية (${prefs.companionMemories.size})",
+                    ),
+                    style = MaterialTheme.typography.titleMedium,
+                )
+            }
+            if (prefs.companionMemories.isNotEmpty()) {
+                TextButton(
+                    onClick = onClearMemories,
+                    modifier = Modifier.testTag("memory_clear_all_button"),
+                ) {
+                    Text(CompanionCopy.t(lang, "Tout effacer", "Clear all", "مسح الكل"))
+                }
+            }
+        }
+        Text(
+            CompanionCopy.t(
+                lang,
+                "Dis « souviens-toi que… » ou ajoute tes préférences ici : Dove s'en sert pour te répondre naturellement (100 % local).",
+                "Say \"remember that…\" or add preferences here: Dove uses them to reply naturally (100% local).",
+                "قل «تذكر أن…» أو أضف تفضيلاتك هنا ليستخدمها Dove في ردوده (محلي 100%).",
+            ),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            OutlinedTextField(
+                value = memoryDraft,
+                onValueChange = { memoryDraft = it },
+                placeholder = {
+                    Text(
+                        CompanionCopy.t(
+                            lang,
+                            "Ex : je préfère des réponses courtes",
+                            "e.g. I prefer concise answers",
+                            "مثال: أفضل ردوداً مختصرة",
+                        )
+                    )
+                },
+                singleLine = true,
+                modifier = Modifier.weight(1f).testTag("memory_add_input"),
+            )
+            Button(
+                onClick = {
+                    if (memoryDraft.isNotBlank()) {
+                        onAddMemory(memoryDraft)
+                        memoryDraft = ""
+                    }
+                },
+                enabled = memoryDraft.isNotBlank(),
+                modifier = Modifier.testTag("memory_add_button"),
+            ) {
+                Text(CompanionCopy.t(lang, "Ajouter", "Add", "إضافة"))
+            }
+        }
+        if (prefs.companionMemories.isEmpty()) {
+            Text(
+                CompanionCopy.t(
+                    lang,
+                    "Aucun souvenir enregistré pour le moment.",
+                    "No memories saved yet.",
+                    "لا توجد ذكريات محفوظة بعد.",
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        } else {
+            prefs.companionMemories.forEach { entry ->
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = entry.text,
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.weight(1f),
+                        )
+                        IconButton(
+                            onClick = { onDeleteMemory(entry.id) },
+                            modifier = Modifier.testTag("memory_delete_${entry.id}"),
+                        ) {
+                            Icon(Icons.Outlined.DeleteOutline, contentDescription = s.common.delete)
+                        }
+                    }
+                }
+            }
+        }
+
+        HorizontalDivider()
         Text("${s.companion.intervalLabel} (${prefs.companionIntervalSec} s)", style = MaterialTheme.typography.labelLarge)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             listOf(25, 45, 90, 180).forEach { sec ->

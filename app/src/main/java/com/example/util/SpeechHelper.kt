@@ -350,10 +350,17 @@ class NativeTtsController(context: Context) {
  */
 class NativeSttController(context: Context) {
     private val appContext = context.applicationContext
+    private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private var recognizer: SpeechRecognizer? = null
+    @Volatile
+    private var continuousActive: Boolean = false
+    private var continuousRestartRunnable: Runnable? = null
 
     private val _isListening = MutableStateFlow(false)
     val isListening: StateFlow<Boolean> = _isListening.asStateFlow()
+
+    private val _isContinuousMode = MutableStateFlow(false)
+    val isContinuousMode: StateFlow<Boolean> = _isContinuousMode.asStateFlow()
 
     private val _partialText = MutableStateFlow("")
     val partialText: StateFlow<String> = _partialText.asStateFlow()
@@ -452,7 +459,163 @@ class NativeSttController(context: Context) {
         }
     }
 
+    /**
+     * Démarre une boucle d'écoute continue mains libres (nécessite RECORD_AUDIO).
+     * Retourner `false` depuis [onSegment] arrête immédiatement la boucle (ex: « arrête dicter »).
+     */
+    fun startContinuousListening(
+        languageTag: String,
+        preferOffline: Boolean,
+        appLanguage: AppLanguage = AppLanguage.SYSTEM,
+        onSegment: (String) -> Boolean,
+        onFatalError: (String) -> Unit = {},
+    ): Boolean {
+        stopListening()
+        if (!runCatching { SpeechRecognizer.isRecognitionAvailable(appContext) }.getOrDefault(false)) {
+            return false
+        }
+        continuousActive = true
+        _isContinuousMode.value = true
+        _errorMessage.value = null
+        launchContinuousCycle(languageTag, preferOffline, appLanguage, onSegment, onFatalError)
+        return true
+    }
+
+    private fun launchContinuousCycle(
+        languageTag: String,
+        preferOffline: Boolean,
+        appLanguage: AppLanguage,
+        onSegment: (String) -> Boolean,
+        onFatalError: (String) -> Unit,
+    ) {
+        if (!continuousActive) return
+        val intent = buildRecognizerIntent(languageTag, preferOffline, appLanguage)
+        val ok = runCatching {
+            val sr = SpeechRecognizer.createSpeechRecognizer(appContext)
+            sr.setRecognitionListener(object : RecognitionListener {
+                override fun onReadyForSpeech(params: Bundle?) {
+                    _isListening.value = true
+                    _partialText.value = ""
+                }
+
+                override fun onBeginningOfSpeech() {
+                    _isListening.value = true
+                }
+
+                override fun onRmsChanged(rmsdB: Float) = Unit
+                override fun onBufferReceived(buffer: ByteArray?) = Unit
+
+                override fun onEndOfSpeech() {
+                    _isListening.value = false
+                }
+
+                override fun onError(error: Int) {
+                    _isListening.value = false
+                    _partialText.value = ""
+                    cleanupRecognizer()
+                    val recoverable = error == SpeechRecognizer.ERROR_NO_MATCH ||
+                        error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT ||
+                        error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY
+                    if (continuousActive && recoverable) {
+                        scheduleContinuousRestart(
+                            delayMs = if (error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY) 650L else 220L,
+                            languageTag = languageTag,
+                            preferOffline = preferOffline,
+                            appLanguage = appLanguage,
+                            onSegment = onSegment,
+                            onFatalError = onFatalError,
+                        )
+                    } else if (continuousActive) {
+                        val msg = SpeechTextUtils.resolveSpeechErrorMessage(error, appLanguage)
+                        _errorMessage.value = msg
+                        stopContinuousListening()
+                        onFatalError(msg)
+                    }
+                }
+
+                override fun onResults(results: Bundle?) {
+                    val text = results
+                        ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                        ?.firstOrNull()
+                        .orEmpty()
+                        .trim()
+                    _isListening.value = false
+                    _partialText.value = ""
+                    cleanupRecognizer()
+                    var keepGoing = continuousActive
+                    if (text.isNotEmpty() && continuousActive) {
+                        keepGoing = onSegment(text)
+                    }
+                    if (keepGoing && continuousActive) {
+                        scheduleContinuousRestart(
+                            delayMs = 180L,
+                            languageTag = languageTag,
+                            preferOffline = preferOffline,
+                            appLanguage = appLanguage,
+                            onSegment = onSegment,
+                            onFatalError = onFatalError,
+                        )
+                    } else {
+                        stopContinuousListening()
+                    }
+                }
+
+                override fun onPartialResults(partialResults: Bundle?) {
+                    val text = partialResults
+                        ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                        ?.firstOrNull()
+                        .orEmpty()
+                    if (text.isNotBlank()) {
+                        _partialText.value = text
+                    }
+                }
+
+                override fun onEvent(eventType: Int, params: Bundle?) = Unit
+            })
+            recognizer = sr
+            _isListening.value = true
+            sr.startListening(intent)
+            true
+        }.getOrDefault(false)
+        if (!ok) {
+            stopContinuousListening()
+            onFatalError(SpeechTextUtils.resolveSpeechErrorMessage(SpeechRecognizer.ERROR_CLIENT, appLanguage))
+        }
+    }
+
+    private fun scheduleContinuousRestart(
+        delayMs: Long,
+        languageTag: String,
+        preferOffline: Boolean,
+        appLanguage: AppLanguage,
+        onSegment: (String) -> Boolean,
+        onFatalError: (String) -> Unit,
+    ) {
+        continuousRestartRunnable?.let { mainHandler.removeCallbacks(it) }
+        val r = Runnable {
+            if (continuousActive) {
+                launchContinuousCycle(languageTag, preferOffline, appLanguage, onSegment, onFatalError)
+            }
+        }
+        continuousRestartRunnable = r
+        mainHandler.postDelayed(r, delayMs)
+    }
+
+    fun stopContinuousListening() {
+        continuousActive = false
+        _isContinuousMode.value = false
+        continuousRestartRunnable?.let { mainHandler.removeCallbacks(it) }
+        continuousRestartRunnable = null
+        cleanupRecognizer()
+        _isListening.value = false
+        _partialText.value = ""
+    }
+
     fun stopListening() {
+        continuousActive = false
+        _isContinuousMode.value = false
+        continuousRestartRunnable?.let { mainHandler.removeCallbacks(it) }
+        continuousRestartRunnable = null
         val sr = recognizer
         _isListening.value = false
         _partialText.value = ""
